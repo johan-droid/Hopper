@@ -33,6 +33,8 @@ The local development environment is 100% self-contained (requiring only Postgre
 | **Serverless OAuth State** | **WORKING** | `backend/src/server/routes/auth.ts` | HMAC-signed state tested in `github-auth-sync.test.ts` |
 | **Stripe Billing Lifecycle** | **WORKING** | `backend/src/server/routes/billing.ts` | Webhooks and checkout tested in `stripe-billing.test.ts` |
 | **Next.js 14 App Router** | **WORKING** | `frontend/app/` (20 prerendered routes) | `next build` static export & SSR compilation check (0 errors, 0 warnings) |
+| **Marketing Landing Page** | **WORKING** | `frontend/src/features/marketing/` (modular sections in `landing/`, solar dark theme) | Minimal editorial redesign (hairline rhythm, no card grids); SSR HTML verified via dev-server render |
+| **Login Page (GitHub OAuth)** | **WORKING** | `frontend/app/login/page.tsx` (Next-native) | "Sign in with GitHub" over `/api/auth/github`, code exchange, sanitized redirect; tsc + vitest pass |
 | **HttpOnly Cookie Sessions** | **WORKING** | `backend/src/server/routes/auth.ts`, `frontend/src/features/auth/useSession.ts` | Eliminates tokens in URL; verified cookie extraction |
 | **Minimal OAuth Identity** | **WORKING** | `backend/src/lib/github/user-auth.ts` | Scoped strictly to `read:user,user:email`; tested in `github-auth-sync.test.ts` |
 | **Single-Agent Governance** | **ENFORCED** | `AGENTS.md` | Single primary agent policy documented and enforced |

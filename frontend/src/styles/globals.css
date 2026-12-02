@@ -70,10 +70,45 @@
     --shadow-raised: 0 1px 2px rgb(15 23 42 / 0.06), 0 8px 24px -16px rgb(15 23 42 / 0.2);
   }
 
+  /*
+   * Solar dark — a warm, sun-lit palette scoped to the marketing landing page.
+   * Applied via the .theme-solar wrapper so the app's cool palette is untouched.
+   * Declared after :root/.light so it wins the same-specificity cascade.
+   */
+  .theme-solar {
+    /* Surfaces: deep sun-scorched charcoal, warm rather than blue */
+    --surface-canvas: 14 11 8;
+    --surface-raised: 25 19 13;
+    --surface-overlay: 38 29 20;
+    --surface-inset: 9 7 5;
+
+    /* Text: candlelit whites and sands */
+    --text-primary: 250 243 231;
+    --text-secondary: 203 186 164;
+    --text-muted: 146 128 108;
+
+    /* Lines: warm light instead of cool white */
+    --border-subtle: 255 236 209;
+    --border-subtle-alpha: 0.1;
+    --border-strong-alpha: 0.2;
+
+    /* Accents: amber core with coral heat */
+    --accent: 245 158 11;
+    --accent-contrast: 28 16 4;
+    --success: 163 190 52;
+    --warning: 251 191 36;
+    --danger: 248 113 73;
+    --info: 251 113 133;
+
+    --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 24px -12px rgb(20 10 0 / 0.7);
+  }
+
   html,
   body,
   #root {
     height: 100%;
+    /* `clip` never creates a scroll container the way `hidden` can. */
+    overflow-x: clip;
   }
 
   body {
@@ -82,7 +117,6 @@
     color: rgb(var(--text-primary));
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
-    overflow-x: hidden;
   }
 
   code,

@@ -1,7 +1,7 @@
 'use client';
 
-import LoginPage from '../../src/features/auth/LoginPage';
+import { AuthScreen } from '../../src/features/auth/AuthScreen';
 
 export default function SignupRoute() {
-  return <LoginPage />;
+  return <AuthScreen mode="signup" />;
 }
