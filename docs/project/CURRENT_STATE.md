@@ -57,7 +57,7 @@ The local development environment is 100% self-contained (requiring only Postgre
   - Output: `dist/index.js`, `dist/cli/hopper.js`, `dist/server/index.js`, `dist/workers/worker-entry.js`
   - Result: **Clean build, 0 errors**
 - **Frontend Build (`npm run build:frontend`):**
-  - Compiler: Next.js 14.2.35 App Router (`next build`)
+  - Compiler: Next.js 16.5.0 App Router (`next build`, Turbopack)
   - Output: 20/20 prerendered static & dynamic routes (`.next`)
   - Build Warnings: **0 warnings** (resolved `cache-dir`, `allowScripts` for `esbuild`, and Rollup Zod annotations)
   - Result: **Clean build, 0 errors**
@@ -65,13 +65,13 @@ The local development environment is 100% self-contained (requiring only Postgre
 ### 3.3 Automated Test Execution
 - **Backend Test Suite (`npm test`):**
   - Test runner: Vitest v2.1.9
-  - Result: **34 passed (34 test files)**
-  - Test count: **246 passed (246 tests)**
-  - Duration: ~15.2s
+  - Result: **44 passed (44 test files)**
+  - Test count: **334 passed (334 tests)**
+  - Duration: ~25s
 - **Frontend Test Suite (`npm run test:frontend`):**
   - Test runner: Vitest v2.1.9
   - Result: **4 passed (4 test files)**
-  - Test count: **36 passed (36 tests)**
+  - Test count: **37 passed (37 tests)**
   - Duration: ~0.9s
 
 ### 3.3 Environment Preflight (`npm run doctor`)

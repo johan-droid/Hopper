@@ -36,9 +36,9 @@ main (protected, deployable)
 Before submitting a pull request, ensure every item on this checklist is satisfied:
 
 - [ ] **Typecheck Clean:** `npm run lint` passes with 0 TypeScript compilation errors and 0 implicit `any`s.
-- [ ] **Backend Tests Pass:** `npm test` passes all 33 test files and 226 tests.
-- [ ] **Frontend Tests Pass:** `npm run test:frontend` passes all 4 test files and 34 tests.
-- [ ] **Production Build Clean:** `npm run build` compiles both the backend (`tsup`) and frontend (`vite`) without warnings.
+- [ ] **Backend Tests Pass:** `npm test` passes all 44 test files and 334 tests.
+- [ ] **Frontend Tests Pass:** `npm run test:frontend` passes all 4 test files and 37 tests.
+- [ ] **Production Build Clean:** `npm run build` compiles both the backend (`tsup`) and frontend (`next build`) without warnings.
 - [ ] **No Committed Secrets:** No `.env`, private keys (`.pem`), or genuine credentials committed. Verified by `git status` and pre-commit checks.
 - [ ] **Database Integrity:** Any new table has an accompanying migration in `backend/supabase/migrations/` and explicit Row-Level Security enabled.
 - [ ] **Documentation Updated:** Changes to APIs, schemas, or architecture are reflected in the canonical documents under `docs/`.

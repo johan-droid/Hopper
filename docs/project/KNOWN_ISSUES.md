@@ -22,10 +22,13 @@
 | **ISSUE-014** | MEDIUM | Frontend | Login Button Statically Prerendered Disabled During SSR | **RESOLVED** | Removed `status === 'loading'` check on login button |
 | **ISSUE-015** | MEDIUM | Frontend | Landing Telemetry Fabricated/Wrong-Shaped When Backend Absent | **RESOLVED** | Real `/api/health` metric paths, no invented values |
 | **ISSUE-016** | LOW | Security | Client-Supplied OAuth `redirect_uri` Passthrough | **RESOLVED** | `GET /api/auth/github` no longer accepts `redirect_uri` |
+| **ISSUE-017** | LOW | Frontend | Missing Multi-Resolution Favicon & Squished Login Button | **RESOLVED** | Multi-resolution favicon + explicit `h-12` login button |
+| **ISSUE-018** | MEDIUM | Frontend | Vercel Analytics Script Failure & Aggressive Viewport Prefetch | **RESOLVED** | Removed `<Analytics />`, `prefetch={false}` on links, health response cache |
 | **ISSUE-019** | CRITICAL | Auth / Frontend | Post-Auth Stuck Loading Skeleton & OAuth/Session Waterfall | **RESOLVED** | Mounted `useSessionBootstrap` in `Providers`, aligned `/api/auth/me` schema, seeded RQ cache, batched GitHub sync |
 | **LIMIT-001** | LOW | Deployment | Vercel Hobby Cron Frequency Limited to Daily | **ACTIVE** | Backstop only; primary path is push delivery |
 | **LIMIT-002** | LOW | Queue | Vercel Queues Lacks Native Dead-Letter Queue | **ACTIVE** | Application-level DLQ in PostgreSQL |
 | **LIMIT-003** | LOW | Dev / CI | Local Offline Runs Rely on Mock AI by Default | **ACTIVE** | By design; live keys optional |
+| **LIMIT-004** | LOW | Deployment Docs | `docs/deployment/` Describes Retired Vite/Serverless Setup | **ACTIVE** | Rewrite to multi-service `vercel.json` architecture pending |
 
 ---
 
@@ -45,6 +48,11 @@
 - **Description:** For out-of-the-box local developer convenience, `AI_PROVIDER` can run offline without external API keys.
 - **Impact:** Diagnostic outputs from the ad-hoc API in local dev return deterministic heuristic diagnoses rather than live LLM completions unless `GROQ_API_KEY` or `NVIDIA_NIM_API_KEY` is provided.
 - **Mitigation:** Developers can configure a free Groq API key (`GROQ_API_KEY`) or NVIDIA NIM key (`NVIDIA_NIM_API_KEY`) in `.env` to enable live multi-provider inference with automatic failover. Deterministic fallback ensures no breakage when offline.
+
+### LIMIT-004: Deployment Docs Describe Retired Vite/Serverless Setup
+- **Description:** `docs/deployment/VERCEL_SETUP.md` and `docs/deployment/VERCEL_DEPLOYMENT_RUNBOOK.md` still document the retired single-project Vite SPA deployment (`outputDirectory: frontend/dist`, serverless `/api/index` rewrite, `queue/v2beta` triggers), while the current architecture is the root `vercel.json` multi-service routing (container backend + Next.js frontend).
+- **Impact:** Following those guides would misconfigure a deployment; the authoritative config is the root `vercel.json` and `docs/architecture/SYSTEM_OVERVIEW.md`.
+- **Mitigation:** Treat the deployment guides as historical until rewritten; `VERCEL_MIGRATION_EXECUTION.md` is an execution record and stays as-is.
 
 ---
 

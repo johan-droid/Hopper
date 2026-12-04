@@ -24,8 +24,8 @@ Execute tests across the repository using these commands:
 
 | Command | Subsystem | Description | Target / Suite Count |
 |---|---|---|---|
-| `npm test` | Backend | Runs all Vitest backend suites | 33 test files / 226 tests |
-| `npm run test:frontend` | Frontend | Runs all Vitest frontend unit tests | 4 test files / 34 tests |
+| `npm test` | Backend | Runs all Vitest backend suites | 44 test files / 334 tests |
+| `npm run test:frontend` | Frontend | Runs all Vitest frontend unit tests | 4 test files / 37 tests |
 | `npm run test:smoke` | Backend | Rapid smoke test for backend API | `tests/backend-smoke.test.ts` |
 | `npm run test:e2e` (in `frontend/`) | Frontend | Playwright end-to-end browser tests | Browser user flows & visual regression |
 | `npm run simulate -- -s <type>` | Engine | Offline synthetic diagnosis simulation | `-s timeout`, `-s assertion`, `-s oom` |
@@ -37,7 +37,7 @@ Execute tests across the repository using these commands:
 
 Backend tests are implemented with **Vitest** in `backend/tests/`. All tests run in-process with minimal mocking to ensure genuine subsystem fidelity.
 
-### 3.1 Suite Inventory & Categorization (33 Test Files / 226 Tests)
+### 3.1 Suite Inventory & Categorization (44 Test Files / 334 Tests)
 
 | Category | Test File | Test Count | Key Invariants Verified |
 |---|---|:---:|---|
@@ -51,20 +51,21 @@ Backend tests are implemented with **Vitest** in `backend/tests/`. All tests run
 | **Billing & Quota** | `stripe-billing.test.ts`<br>`quota-guard.test.ts` | 13 | Stripe webhook signature, checkout sessions, tier limit enforcement (30, 250, 1000) |
 | **Workspace & Journey** | `workspace-api.test.ts`<br>`workspace-org-bridge.test.ts`<br>`user-journeys-e2e.test.ts`<br>`phase15-journeys-h-to-j.test.ts` | 16 | Multi-workspace invitations, user journeys from auth to diagnosis, bridge linking |
 | **Smoke & Performance** | `backend-smoke.test.ts`<br>`performance-benchmark.test.ts`<br>`remediation-hardening.test.ts` | 10 | API boot health, sub-100ms endpoint response times, remediation regression guards |
+| **Gap Closure & Lifecycle** | `ai-gateway.test.ts`<br>`auth-gaps.test.ts`<br>`cron-api.test.ts`<br>`ingestion-engine.test.ts`<br>`log-fetcher.test.ts`<br>`queue-consumer.test.ts`<br>`queue-job-store-postgres.test.ts`<br>`queue-lifecycle.test.ts`<br>`slack-alert.test.ts`<br>`user-profile-api.test.ts`<br>`worker-loop.test.ts` | 108 | Multi-provider gateway routing, JWT/auth edge branches, cron drain auth, webhook ingestion validation, log tail extraction, outbox claim/defer/dead-letter, Slack alert dispatch, profile/workspace API, worker loop lifecycle |
 
 ---
 
 ## 4. Frontend Test Architecture (`frontend/`)
 
-### 4.1 Vitest Unit Tests (4 Test Files / 34 Tests)
+### 4.1 Vitest Unit Tests (4 Test Files / 37 Tests)
 Located alongside source files in `frontend/src/`:
 - `src/lib/filters.test.ts` (10 tests): Validates search, category filters, and flakiness threshold sorting.
 - `src/lib/format.test.ts` (8 tests): Validates relative timestamp formatting, duration strings, and badge color mappings.
-- `src/api/schema.test.ts` (10 tests): Validates Zod schema parsers for incoming API payloads (`DiagnosticReport`, `FailureSignature`, `AdhocDiagnoseResponse`).
-- `src/features/auth/auth.test.ts` (6 tests): Validates session storage token persistence and auth state initialization.
+- `src/api/schema.test.ts` (11 tests): Validates Zod schema parsers for incoming API payloads (`DiagnosticReport`, `FailureSignature`, `AdhocDiagnoseResponse`).
+- `src/features/auth/auth.test.ts` (8 tests): Validates session storage token persistence and auth state initialization.
 
 ### 4.2 Playwright E2E Tests
-Located in `frontend/tests/`:
+Located in `frontend/e2e/`:
 - Validates browser user journeys across the landing page, login redirect, dashboard overview, failure detail page, and ad-hoc investigation sandbox.
 - Run with:
   ```bash
@@ -108,9 +109,9 @@ npm run lifecycle
 The lifecycle runner validates:
 1. **System Doctor & Preflight:** Checks Node version, environment variables, and Docker status.
 2. **SDLC Specification Verification:** Validates architecture contracts and component baselines.
-3. **Database Migration & DDL Check:** Verifies all 13 migrations apply cleanly.
+3. **Database Migration & DDL Check:** Verifies all 14 migrations apply cleanly.
 4. **Static Quality & Secret Audit:** Runs strict TypeScript compilation (`tsc --noEmit`).
 5. **Automated Test Suite:** Executes backend and frontend Vitest suites.
-6. **Production Compilation:** Builds production bundles for backend (`tsup`) and frontend (`vite`).
+6. **Production Compilation:** Builds production bundles for backend (`tsup`).
 7. **Synthetic CI Failure Simulation:** Executes an end-to-end diagnosis simulation.
 8. **Containerization Check:** Verifies Docker Compose configuration and health checks.

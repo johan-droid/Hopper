@@ -72,7 +72,7 @@ Run the forward-only SQL migrations against the local database:
 ```bash
 npm run migrate
 ```
-This applies all migrations (`0001` through `0013`) and initial seed data.
+This applies all migrations (`0001` through `0014`) and initial seed data.
 
 ### Step 7: Launch the Development Environment
 Start the full development stack (API Gateway, background queue worker, and Next.js frontend) with a single command:

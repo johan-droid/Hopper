@@ -25,7 +25,7 @@ Hopper ingests failing continuous integration runs, slices and sanitizes raw ter
 graph TD
     GH[GitHub Actions CI] -->|workflow_job.completed| API[Express API Gateway · /api/*]
     ST[Stripe Billing] -->|webhooks| API
-    USER[Developer Browser] -->|React 18 SPA| FE[Static SPA · Same Origin]
+    USER[Developer Browser] -->|React 19 SPA| FE[Static SPA · Same Origin]
     
     API -->|HMAC Verify + Rate Limit| OB[(hopper_job_queue · Durable Outbox)]
     OB -->|SELECT ... FOR UPDATE SKIP LOCKED| WRK[Queue Consumer & Worker]
@@ -41,7 +41,7 @@ graph TD
     WRK -.->|Terminal Failures| DLQ[(hopper_job_dead_letters)]
 ```
 
-> **Platform:** Node.js 20+ · Express 4 · Next.js 14 (App Router) + React 18 · Supabase PostgreSQL 16 + `pgvector` · Vercel Multi-Service Ingress · Multi-Provider AI (Groq, NVIDIA NIM, Claude, OpenAI, Mock).  
+> **Platform:** Node.js 20+ · Express 4 · Next.js 16 (App Router) + React 19 · Supabase PostgreSQL 16 + `pgvector` · Vercel Multi-Service Ingress · Multi-Provider AI (Groq, NVIDIA NIM, Claude, OpenAI, Mock).  
 > **No Redis. No Cloudflare. No BullMQ.**
 
 ---
@@ -98,8 +98,8 @@ npm run dev
 | `npm run doctor` | Comprehensive environment and configuration health audit |
 | `npm run migrate` | Applies pending database migrations |
 | `npm run lint` | Strict TypeScript compilation check across all workspaces |
-| `npm test` | Executes backend Vitest suites (34 test files / 246 tests) |
-| `npm run test:frontend` | Executes frontend Vitest suites (4 test files / 34 tests) |
+| `npm test` | Executes backend Vitest suites (44 test files / 334 tests) |
+| `npm run test:frontend` | Executes frontend Vitest suites (4 test files / 37 tests) |
 | `npm run build` | Compiles production backend (`tsup`) and frontend (`next build`) |
 | `npm run simulate -- -s timeout`| Simulates an offline CI failure diagnosis (timeout, assertion, oom) |
 | `npm run lifecycle` | Executes full 8-stage automated SDLC build and test lifecycle |
@@ -131,5 +131,5 @@ Detailed technical documentation is organized in the [`docs/`](file:///home/ashu
 
 ## License
 
-Hopper is licensed under the Apache License, Version 2.0 (declared in [`package.json`](file:///home/ashutoshsahoo/Downloads/Hopper/package.json)).
+Hopper is licensed under the Apache License, Version 2.0 (see [`LICENSE`](LICENSE)).
 

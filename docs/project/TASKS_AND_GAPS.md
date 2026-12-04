@@ -38,7 +38,7 @@ This document tracks all actionable remaining engineering tasks and operational 
 - **Acceptance Criteria:**
   - Supabase project created in appropriate region (e.g. AWS `us-east-1` or `ap-south-1`).
   - Pooled database URL (`DATABASE_URL`) and direct DDL URL (`DIRECT_URL`) configured in Vercel.
-  - Migrations `0001` through `0013` applied cleanly via `npm run migrate`.
+  - Migrations `0001` through `0014` applied cleanly via `npm run migrate`.
   - Row-Level Security policies active under non-superuser role `hopper_app`.
 - **Verification:** Run `backend/tests/database.test.ts` against the live connection string.
 

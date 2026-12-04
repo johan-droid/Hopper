@@ -70,7 +70,7 @@ flowchart LR
 
 ### Phase 5: Production Account Provisioning & Live SaaS Launch (NEXT)
 - [ ] Commit standard Apache-2.0 `LICENSE` file to repository root.
-- [ ] Create production Supabase project and apply migrations `0001` to `0013`.
+- [ ] Create production Supabase project and apply migrations `0001` to `0014`.
 - [ ] Register official GitHub App in GitHub Developer Settings; generate private key `.pem`.
 - [ ] Configure Stripe production products ($9 Pro Dev, $29 Team) and webhook signing secret.
 - [ ] Deploy preview and production environments to Vercel.

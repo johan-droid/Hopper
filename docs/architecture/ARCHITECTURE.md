@@ -22,9 +22,9 @@ Hopper/
 │   │   ├── queue/                    # PostgreSQL outbox, consumer, coordination, transport
 │   │   ├── server/                   # Express application factory, routes, and middleware
 │   │   └── workers/                  # Queue processors (workflow-job, slack-alert)
-│   ├── supabase/migrations/          # Idempotent forward-only SQL migrations (0001 to 0013)
-│   └── tests/                        # 33 Vitest suites covering all subsystems (226 tests)
-├── frontend/                         # Next.js 14 App Router + React 18 Application
+│   ├── supabase/migrations/          # Idempotent forward-only SQL migrations (0001 to 0014)
+│   └── tests/                        # 44 Vitest suites covering all subsystems (334 tests)
+├── frontend/                         # Next.js 16 App Router + React 19 Application
 │   ├── app/                          # Next.js App Router (layout, providers, 20 routes)
 │   ├── src/
 │   │   ├── api/                      # TanStack Query hooks, API client, Zod schemas
@@ -34,7 +34,7 @@ Hopper/
 │   │   │                             # investigations, repositories, settings, auth, marketing
 │   │   ├── lib/                      # Route helpers, formatters, filters, auth clients
 │   │   └── store/                    # Zustand client application store (useAppStore.ts)
-│   └── tests/                        # Vitest & Playwright E2E suites (34 tests)
+│   └── e2e/                          # Playwright E2E specs (3 files / 28 tests; unit tests colocated in src/)
 ├── scripts/                          # Local orchestration, doctor, infra, recovery scripts
 ├── docs/                             # Authoritative technical documentation
 ├── vercel.json                       # Multi-service routing configuration
@@ -177,10 +177,10 @@ Where:
 
 ## 5. Frontend Architecture
 
-The frontend is a modern web application built with Next.js 14 (App Router), React 18, Tailwind CSS, TanStack Query v5, Zustand, and Lucide React.
+The frontend is a modern web application built with Next.js 16 (App Router), React 19, Tailwind CSS, TanStack Query v5, Zustand, and Lucide React.
 
 ### 5.1 Directory Structure
-- `app/`: Next.js 14 App Router layout, providers, and route endpoints (20 prerendered static/dynamic routes).
+- `app/`: Next.js 16 App Router layout, providers, and route endpoints (20 prerendered static/dynamic routes).
 - `src/lib/router-compat.tsx`: Next.js navigation compatibility adapter providing native `next/link` and `next/navigation` hooks.
 - `src/features/`: Feature modules:
   - `overview/`: Failure metrics, flakiness leaderboards, health telemetry.
