@@ -1,6 +1,6 @@
 # Hopper ⚡
 
-**Next-Generation CI/CD Failure Diagnosis Engine & SDLC Lifecycle Runner.**  
+**Next-Generation CI/CD Failure Diagnosis Engine & SDLC Lifecycle Runner.**
 Hopper ingests failing continuous integration runs, slices and sanitizes raw terminal logs, fingerprints error patterns into a historical cloud moat, scores flakiness across runs, and delivers structured root-cause diagnoses directly to pull requests.
 
 > Named after **Rear Admiral Grace Hopper** — compiler pioneer, programming languages visionary, and finder of the first literal computer bug.
@@ -19,30 +19,59 @@ Hopper ingests failing continuous integration runs, slices and sanitizes raw ter
 
 ---
 
-## Architecture at a Glance
+## How It Works — Failure-to-Fix Stage Progression
+
+Every failed CI run travels through eight verified stages:
 
 ```mermaid
-graph TD
-    GH[GitHub Actions CI] -->|workflow_job.completed| API[Express API Gateway · /api/*]
-    ST[Stripe Billing] -->|webhooks| API
-    USER[Developer Browser] -->|React 19 SPA| FE[Static SPA · Same Origin]
-    
-    API -->|HMAC Verify + Rate Limit| OB[(hopper_job_queue · Durable Outbox)]
-    OB -->|SELECT ... FOR UPDATE SKIP LOCKED| WRK[Queue Consumer & Worker]
-    
-    WRK -->|1. Stream Log tail 300KB| GH
-    WRK -->|2. Slice & Scrub Secrets| PARSER[Parser & Sanitizer]
-    PARSER -->|3. SHA-256 Fingerprint| DB[(PostgreSQL 16 + pgvector)]
-    PARSER -->|4. Flakiness Scoring| FLAKY[Bayesian Engine]
-    
-    WRK -->|5. Structured Diagnosis| AI[AI Gateway: Groq / NVIDIA NIM / Claude / OpenAI / Mock]
-    AI -->|6. Zod Schema Validation| WRK
-    WRK -->|7. Upsert Sticky Comment| GH
-    WRK -.->|Terminal Failures| DLQ[(hopper_job_dead_letters)]
+graph LR
+    S1["1 · Ingest<br/>HMAC-verified<br/>GitHub webhook"] --> S2["2 · Persist<br/>Durable PostgreSQL outbox<br/>at-least-once + replay dedup"]
+    S2 --> S3["3 · Claim<br/>Queue consumer<br/>SKIP LOCKED hand-off"]
+    S3 --> S4["4 · Slice & Scrub<br/>Tail 300 KB · ANSI strip<br/>SecretScrubber redaction"]
+    S4 --> S5["5 · Fingerprint<br/>Canonical SHA-256<br/>signature normalization"]
+    S5 --> S6["6 · Score<br/>Bayesian flakiness<br/>across retries & branches"]
+    S6 --> S7["7 · Diagnose<br/>Multi-provider AI gateway<br/>+ Zod-validated output"]
+    S7 --> S8["8 · Report<br/>Sticky PR comment<br/>with actionable fix"]
+
+    classDef stage fill:#fff1f2,stroke:#f43f5e,stroke-width:1px,color:#111827;
+    class S1,S2,S3,S4,S5,S6,S7,S8 stage;
 ```
 
-> **Platform:** Node.js 20+ · Express 4 · Next.js 16 (App Router) + React 19 · Supabase PostgreSQL 16 + `pgvector` · Vercel Multi-Service Ingress · Multi-Provider AI (Groq, NVIDIA NIM, Claude, OpenAI, Mock).  
+Terminal failures land in `hopper_job_dead_letters` for inspection instead of disappearing.
+
+> **Platform:** Node.js 20+ · Express 4 · Next.js 16 (App Router) + React 19 · PostgreSQL 16 + `pgvector` · Vercel multi-service ingress · Multi-provider AI (Groq, NVIDIA NIM, Claude, OpenAI, deterministic mock).
 > **No Redis. No Cloudflare. No BullMQ.**
+
+---
+
+## Project Stage Progression
+
+Roadmap status across the six delivery phases (details in [`docs/project/ROADMAP.md`](docs/project/ROADMAP.md)):
+
+```mermaid
+graph LR
+    P1["Phase 1<br/>Local Engine Baseline<br/>& Core Moat"] --> P2["Phase 2<br/>Vercel Platform<br/>& Outbox Migration"]
+    P2 --> P3["Phase 3<br/>Multi-Provider<br/>Agentic AI Gateway"]
+    P3 --> P4["Phase 4<br/>Consolidation &<br/>Single-Agent Governance"]
+    P4 --> P5["Phase 5<br/>Production Accounts<br/>& Live SaaS Launch"]
+    P5 --> P6["Phase 6<br/>Auto-Fix PRs &<br/>Ecosystem Expansion"]
+
+    classDef done fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b;
+    classDef current fill:#fef3c7,stroke:#d97706,stroke-width:3px,color:#78350f;
+    classDef future fill:#f3f4f6,stroke:#9ca3af,stroke-width:1px,color:#6b7280,stroke-dasharray: 5 5;
+    class P1,P2,P3 done;
+    class P4 current;
+    class P5,P6 future;
+```
+
+| | Phase | Status |
+|---|---|---|
+| ✅ | Phase 1 — Local Engine Baseline & Core Moat | **Completed** |
+| ✅ | Phase 2 — Vercel Native Platform & Outbox Migration | **Completed** |
+| ✅ | Phase 3 — Multi-Provider Agentic AI Gateway | **Completed** |
+| 🔄 | Phase 4 — Repository Consolidation & Single-Agent Governance | **Current** |
+| ⏳ | Phase 5 — Production Account Provisioning & Live SaaS Launch | **Next** |
+| ✨ | Phase 6 — Automated Fix Pull Requests & Ecosystem Expansion | **Future** |
 
 ---
 
@@ -65,7 +94,7 @@ npm install
 cp .env.example backend/.env
 cp frontend/.env.example frontend/.env
 ```
-*(Default settings run offline with local PostgreSQL and deterministic Mock AI).*
+*(Default settings run offline with local PostgreSQL and deterministic Mock AI.)*
 
 ### 3. Start Database & Run Preflight Checks
 ```bash
@@ -83,6 +112,8 @@ npm run dev
 - **API Gateway:** <http://localhost:3000>
 - **Health Check:** <http://localhost:3000/api/health>
 
+Stop everything with `npm run stop`; inspect ports/processes with `npm run status`.
+
 ---
 
 ## Developer Scripts
@@ -96,40 +127,59 @@ npm run dev
 | `npm run status` | Inspects running processes and port allocations |
 | `npm run stop` | Cleanly terminates all Hopper-owned child processes |
 | `npm run doctor` | Comprehensive environment and configuration health audit |
+| `npm run infra:up` / `infra:down` / `infra:reset` | Manage the local PostgreSQL 16 + pgvector container |
 | `npm run migrate` | Applies pending database migrations |
-| `npm run lint` | Strict TypeScript compilation check across all workspaces |
-| `npm test` | Executes backend Vitest suites (44 test files / 334 tests) |
-| `npm run test:frontend` | Executes frontend Vitest suites (4 test files / 37 tests) |
+| `npm run lint` / `npm run typecheck` | Strict TypeScript compilation across all workspaces |
+| `npm test` | Backend Vitest suites (44 test files / 334 tests) |
+| `npm run test:frontend` | Frontend Vitest suites (4 test files / 37 tests) |
+| `npm --prefix frontend run test:e2e` | Playwright end-to-end suite (28 tests, incl. visual baselines) |
+| `npm --prefix backend run test -- --coverage` | Backend suite with coverage report |
 | `npm run build` | Compiles production backend (`tsup`) and frontend (`next build`) |
-| `npm run simulate -- -s timeout`| Simulates an offline CI failure diagnosis (timeout, assertion, oom) |
-| `npm run lifecycle` | Executes full 8-stage automated SDLC build and test lifecycle |
+| `npm --prefix backend run simulate -- -s timeout` | Offline CI failure simulation (`timeout`, `assertion`, `oom`) |
+| `npm --prefix backend run lifecycle` | Full 8-stage automated SDLC build/test lifecycle |
+
+---
+
+## Testing & Quality Gates
+
+| Gate | Command | Current Result |
+|---|---|---|
+| Backend unit/integration | `npm test` | ✅ 44 files / 334 tests |
+| Frontend unit | `npm run test:frontend` | ✅ 4 files / 37 tests |
+| Browser e2e + visual | `npm --prefix frontend run test:e2e` | ✅ 28/28 |
+| Line coverage | `npm --prefix backend run test -- --coverage` | ✅ 79.55% (queue 87.67%, auth 93.16%) |
+| Type-check / lint | `npm run lint` | ✅ clean |
+| Production build | `npm run build` | ✅ tsup + Next.js |
+| Migration idempotency | `npm run migrate` ×2 | ✅ both pass |
+| Security audit (prod deps) | `npm audit --omit=dev --audit-level=high` | ✅ exit 0 |
+
+Coverage gates: **≥ 75% lines overall, ≥ 85% for `src/queue/` and auth.** The coverage scope excludes dev tooling verified by running it (`src/cli`, `src/lib/ai/evaluation`, `bin`, `src/index.ts`) — see `backend/vitest.config.ts`.
 
 ---
 
 ## Authoritative Documentation
 
-Detailed technical documentation is organized in the [`docs/`](file:///home/ashutoshsahoo/Downloads/Hopper/docs/README.md) directory:
+Detailed technical documentation is organized in the [`docs/`](docs/README.md) directory:
 
-- 📖 **[Product Vision & Philosophy](file:///home/ashutoshsahoo/Downloads/Hopper/docs/product/VISION.md):** Mission, value prop, target users, pricing tiers, and non-goals.
-- 🏛️ **[System Architecture](file:///home/ashutoshsahoo/Downloads/Hopper/docs/architecture/SYSTEM_OVERVIEW.md):** System topology, event lifecycle, and delivery guarantees.
-- ⚙️ **[Subsystems & Engine](file:///home/ashutoshsahoo/Downloads/Hopper/docs/architecture/ARCHITECTURE.md):** Deep dive into backend API, queue worker, and parser pipelines.
-- 🗄️ **[Database Architecture & ERD](file:///home/ashutoshsahoo/Downloads/Hopper/docs/architecture/DATA_MODEL.md):** Entity models, migrations 0001-0014, RLS policies, and SQL functions.
-- 🔌 **[External Integrations](file:///home/ashutoshsahoo/Downloads/Hopper/docs/architecture/INTEGRATIONS.md):** GitHub App, Stripe, Groq, NVIDIA NIM, Vercel, and AI providers.
-- 🚀 **[Getting Started](file:///home/ashutoshsahoo/Downloads/Hopper/docs/development/GETTING_STARTED.md):** Complete developer onboarding and local setup guide.
-- 📏 **[Development Guidelines](file:///home/ashutoshsahoo/Downloads/Hopper/docs/development/DEVELOPMENT_GUIDELINES.md):** Coding conventions, API standards, and migration policies.
-- 🧪 **[Testing Strategy](file:///home/ashutoshsahoo/Downloads/Hopper/docs/development/TESTING.md):** Test suites, adversarial tests, E2E flows, and simulations.
-- 🤝 **[Contributing](file:///home/ashutoshsahoo/Downloads/Hopper/docs/development/CONTRIBUTING.md):** Branching model, PR checklists, and commit standards.
-- 📊 **[Current State Baseline](file:///home/ashutoshsahoo/Downloads/Hopper/docs/project/CURRENT_STATE.md):** Verified capabilities, test metrics, and launch blockers.
-- 🗺️ **[Phased Roadmap](file:///home/ashutoshsahoo/Downloads/Hopper/docs/project/ROADMAP.md):** Completed milestones and future roadmap.
-- 📋 **[Tasks & Gap Register](file:///home/ashutoshsahoo/Downloads/Hopper/docs/project/TASKS_AND_GAPS.md):** Actionable unfinished tasks and acceptance criteria.
-- ⚠️ **[Known Issues](file:///home/ashutoshsahoo/Downloads/Hopper/docs/project/KNOWN_ISSUES.md):** Issue tracking register and architectural limitations.
-- 🔒 **[Security Architecture](file:///home/ashutoshsahoo/Downloads/Hopper/docs/security/SECURITY_OVERVIEW.md):** Threat model, secret scrubbing, and tenant isolation.
-- 📑 **[ADR Index](file:///home/ashutoshsahoo/Downloads/Hopper/docs/decisions/ADR_INDEX.md):** Architecture Decision Records (ADR-001 through ADR-007).
-- 🤖 **[Agent Operating Manual (AGENTS.md)](file:///home/ashutoshsahoo/Downloads/Hopper/AGENTS.md):** Mandatory single-agent governance manual.
+- 📖 **[Product Vision & Philosophy](docs/product/VISION.md):** Mission, value prop, target users, pricing tiers, and non-goals.
+- 🏛️ **[System Architecture](docs/architecture/SYSTEM_OVERVIEW.md):** System topology, event lifecycle, and delivery guarantees.
+- ⚙️ **[Subsystems & Engine](docs/architecture/ARCHITECTURE.md):** Deep dive into backend API, queue worker, and parser pipelines.
+- 🗄️ **[Database Architecture & ERD](docs/architecture/DATA_MODEL.md):** Entity models, migrations 0001-0014, RLS policies, and SQL functions.
+- 🔌 **[External Integrations](docs/architecture/INTEGRATIONS.md):** GitHub App, Stripe, Groq, NVIDIA NIM, Vercel, and AI providers.
+- 🚀 **[Getting Started](docs/development/GETTING_STARTED.md):** Complete developer onboarding and local setup guide.
+- 📏 **[Development Guidelines](docs/development/DEVELOPMENT_GUIDELINES.md):** Coding conventions, API standards, and migration policies.
+- 🧪 **[Testing Strategy](docs/development/TESTING.md):** Test suites, adversarial tests, E2E flows, and simulations.
+- 🤝 **[Contributing](docs/development/CONTRIBUTING.md):** Branching model, PR checklists, and commit standards.
+- 📊 **[Current State Baseline](docs/project/CURRENT_STATE.md):** Verified capabilities, test metrics, and launch blockers.
+- 🗺️ **[Phased Roadmap](docs/project/ROADMAP.md):** Completed milestones and future roadmap.
+- 📋 **[Tasks & Gap Register](docs/project/TASKS_AND_GAPS.md):** Actionable unfinished tasks and acceptance criteria.
+- ⚠️ **[Known Issues](docs/project/KNOWN_ISSUES.md):** Issue tracking register and architectural limitations.
+- 🔒 **[Security Architecture](docs/security/SECURITY_OVERVIEW.md):** Threat model, secret scrubbing, and tenant isolation.
+- 📑 **[ADR Index](docs/decisions/ADR_INDEX.md):** Architecture Decision Records (ADR-001 through ADR-007).
+- 🤖 **[Agent Operating Manual (AGENTS.md)](AGENTS.md):** Mandatory single-agent governance manual.
 
 ---
 
 ## License
 
 Hopper is licensed under the Apache License, Version 2.0 (see [`LICENSE`](LICENSE)).
-
