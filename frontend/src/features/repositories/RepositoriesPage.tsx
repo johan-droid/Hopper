@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
+import { useOnboarding } from '../onboarding/OnboardingProvider';
+import { GUIDANCE_IDS } from '../onboarding/tourDefinitions';
 import { useRepositoriesQuery, queryKeys } from '../../api/hooks';
 import { api, ApiError } from '../../api/client';
 import {
@@ -30,6 +32,13 @@ const RepositoriesPage: React.FC = () => {
   const repositories = repositoriesQuery.data?.repositories ?? [];
   const [query, setQuery] = useState('');
   const [linkTarget, setLinkTarget] = useState<Record<string, string>>({});
+  const { recordMilestone } = useOnboarding();
+
+  useEffect(() => {
+    if (repositories.length > 0) {
+      recordMilestone(GUIDANCE_IDS.visitedRepos);
+    }
+  }, [repositories.length, recordMilestone]);
 
   const linkMutation = useMutation({
     mutationFn: ({ repoId, targetWorkspaceId }: { repoId: string; targetWorkspaceId: string }) =>
@@ -100,6 +109,7 @@ const RepositoriesPage: React.FC = () => {
             <Button
               size="sm"
               variant="secondary"
+              data-tour="repo-sync-button"
               onClick={() => syncMutation.mutate()}
               loading={syncMutation.isPending}
               className="inline-flex items-center gap-1.5"
@@ -114,7 +124,7 @@ const RepositoriesPage: React.FC = () => {
         }
       />
 
-      <Card>
+      <Card data-tour="repository-list">
         <CardHeader
           title={`${filtered.length} ${filtered.length === 1 ? 'repository' : 'repositories'}`}
           description={

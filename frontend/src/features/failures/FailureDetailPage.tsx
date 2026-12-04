@@ -132,17 +132,19 @@ const FailureDetailPage: React.FC = () => {
         </Card>
 
         <div className="space-y-4">
-          <Card>
-            <CardHeader title="Backend contract needed" description="Proposed shape, aligned with the existing feed row." />
-            <div className="px-5 pb-5">
-              <CodeBlock code={CONTRACT} label="http" maxHeight="26rem" />
-            </div>
-          </Card>
           <InlineNotice tone="neutral" title="Tracked, not stubbed">
-            This gap is listed in <code className="font-mono">docs/frontend/FRONTEND_RELEASE_REPORT.md</code>{' '}
-            with the required response fields. No placeholder failure, metric or diagnosis is
-            rendered here.
+            This deep link is reserved for single-failure resolution. No placeholder failure, metric, or diagnosis is rendered here.
           </InlineNotice>
+          <Card>
+            <details className="group">
+              <summary className="cursor-pointer list-none px-5 py-3.5 text-xs font-medium text-ink-secondary hover:text-ink">
+                Developer API contract (GET /api/failures/:failureId) →
+              </summary>
+              <div className="border-t border-hairline px-5 py-4">
+                <CodeBlock code={CONTRACT} label="http" maxHeight="22rem" />
+              </div>
+            </details>
+          </Card>
           <Button variant="ghost" size="sm" onClick={() => window.history.back()}>
             Go back
           </Button>

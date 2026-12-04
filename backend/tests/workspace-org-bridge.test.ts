@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest';
+import crypto from 'node:crypto';
 import { createServer } from '../src/server/index.js';
 import { OrganizationRepository } from '../src/db/repositories/organization.repository.js';
 import { RepositoryRepository } from '../src/db/repositories/repository.repository.js';
 import { DatabaseExecutor } from '../src/db/client.js';
+import { DEFAULT_DEV_JWT_SECRET } from '../src/server/middleware/auth.js';
 
 describe('Phase C: Workspace-Organization Bridge & Decoupled Routers', () => {
   it('links an organization to a workspace and updates repository association', async () => {
@@ -105,12 +107,37 @@ describe('Phase C: Workspace-Organization Bridge & Decoupled Routers', () => {
     try {
       process.env.STRIPE_SECRET_KEY = 'mock_stripe_key';
 
+      const suffix = Math.floor(Math.random() * 899999 + 100000).toString();
+      const userId = `33333333-0000-4000-8000-${suffix}000003`;
+      const h = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+      const p = Buffer.from(
+        JSON.stringify({ sub: userId, email: `bridge_${suffix}@example.com`, aud: 'authenticated', role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 })
+      ).toString('base64url');
+      const sig = crypto.createHmac('sha256', DEFAULT_DEV_JWT_SECRET).update(`${h}.${p}`).digest('base64url');
+      const token = `${h}.${p}.${sig}`;
+
+      await fetch(`http://127.0.0.1:${port}/api/user/profile`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const wsRes = await fetch(`http://127.0.0.1:${port}/api/workspaces`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ name: `Bridge WS ${suffix}`, type: 'personal', isPublic: false }),
+      });
+      const wsId = ((await wsRes.json()) as { workspace: { id: string } }).workspace.id;
+      const org = await new OrganizationRepository().upsert({
+        githubInstallationId: Number(`77${suffix}`),
+        githubAccountLogin: `test-org-${suffix}`,
+        githubAccountType: 'Organization',
+        workspaceId: wsId,
+      });
+
       const res = await fetch(`http://127.0.0.1:${port}/api/billing/checkout`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({
-          orgId: 'org-test-1',
-          orgLogin: 'test-org',
+          orgId: org.id,
+          orgLogin: org.github_account_login,
           plan: 'pro_dev',
         }),
       });

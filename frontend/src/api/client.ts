@@ -25,6 +25,9 @@ import {
   WorkflowFailureSchema,
   DiagnosisHistoryItem,
   DiagnosisHistoryItemSchema,
+  OnboardingStateRecord,
+  OnboardingStateRecordSchema,
+  GuidanceLifecycleStatus,
 } from './schema';
 
 const getApiBaseUrl = (): string => {
@@ -426,5 +429,59 @@ export const api = {
       '/api/auth/logout',
       { method: 'POST' },
       z.object({ success: z.boolean(), message: z.string().optional() })
+    ),
+
+  getOnboardingState: (workspaceId?: string | null): Promise<{
+    success: boolean;
+    records: OnboardingStateRecord[];
+  }> => {
+    const query = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
+    return request(
+      `/api/onboarding${query}`,
+      {},
+      z.object({
+        success: z.boolean(),
+        records: z.array(OnboardingStateRecordSchema),
+      })
+    );
+  },
+
+  upsertOnboardingState: (payload: {
+    workspaceId?: string | null;
+    guidanceId: string;
+    guidanceVersion: number;
+    lifecycleStatus: GuidanceLifecycleStatus;
+    firstShownAt?: string | null;
+    lastShownAt?: string | null;
+    completedAt?: string | null;
+    dismissedAt?: string | null;
+    expiresAt?: string | null;
+  }): Promise<{ success: boolean; record: OnboardingStateRecord }> =>
+    request(
+      '/api/onboarding',
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+      z.object({
+        success: z.boolean(),
+        record: OnboardingStateRecordSchema,
+      })
+    ),
+
+  resetOnboardingState: (workspaceId?: string | null): Promise<{
+    success: boolean;
+    clearedCount: number;
+  }> =>
+    request(
+      '/api/onboarding/reset',
+      {
+        method: 'POST',
+        body: JSON.stringify({ workspaceId: workspaceId ?? null }),
+      },
+      z.object({
+        success: z.boolean(),
+        clearedCount: z.number(),
+      })
     ),
 };

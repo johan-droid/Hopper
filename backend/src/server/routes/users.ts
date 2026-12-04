@@ -1,8 +1,18 @@
 import { Router, Request, Response } from 'express';
+import { z } from 'zod';
 import { UserProfileRepository } from '../../db/repositories/user-profile.repository.js';
 import { WorkspaceRepository } from '../../db/repositories/workspace.repository.js';
 import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../middleware/error-handler.js';
+
+const UpdateProfileSchema = z.object({
+  username: z.string().min(1).max(64).optional(),
+  fullName: z.string().max(120).optional(),
+  avatarUrl: z.string().url().max(500).refine((v) => v.startsWith('https://') || v.startsWith('http://'), {
+    message: 'avatarUrl must use http or https',
+  }).optional(),
+  bio: z.string().max(500).optional(),
+});
 
 export function createUserRouter(
   userProfileRepo: UserProfileRepository = new UserProfileRepository(),
@@ -32,7 +42,11 @@ export function createUserRouter(
   // Upsert profile data
   router.put('/profile', auth, async (req: Request, res: Response, next) => {
     try {
-      const { username, fullName, avatarUrl, bio } = req.body;
+      const parsed = UpdateProfileSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        throw ApiError.badRequest('Invalid profile update payload', parsed.error.flatten());
+      }
+      const { username, fullName, avatarUrl, bio } = parsed.data;
 
       const profile = await userProfileRepo.upsert({
         userId: req.user!.id,

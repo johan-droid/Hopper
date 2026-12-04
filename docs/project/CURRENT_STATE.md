@@ -37,6 +37,8 @@ The local development environment is 100% self-contained (requiring only Postgre
 | **Overview Dashboard (health-led)** | **WORKING** | `frontend/src/features/overview/OverviewPage.tsx`, `overview/health.ts`, `frontend/src/components/ui/Chart.tsx` | Graph-first redesign: health verdict + ring, area trend chart with 7/14/30-day window, stacked category band, repeat-signature meters; dependency-free SVG charts with sr-only data tables; verdict logic unit-tested in `health.test.ts`; tsc + vitest (43) + `next build` + Playwright app-shell/visual suites pass |
 | **Login Page (GitHub OAuth)** | **WORKING** | `frontend/app/login/page.tsx` (Next-native) | "Sign in with GitHub" over `/api/auth/github`, code exchange, sanitized redirect; tsc + vitest pass |
 | **HttpOnly Cookie Sessions** | **WORKING** | `backend/src/server/routes/auth.ts`, `frontend/src/features/auth/useSession.ts` | Eliminates tokens in URL; verified cookie extraction |
+| **Adaptive Onboarding & Tours** | **WORKING** | `backend/src/server/routes/onboarding.ts`, `backend/supabase/migrations/0015_onboarding_guidance_state.sql`, `frontend/src/features/onboarding/` | Welcome modal, 5 spotlight tours, real-state checklist, contextual help, UTC suppression/expiry, RLS (`onboarding-api.test.ts`, `lifecycle.test.ts`, `onboarding.spec.ts`) |
+| **Billing Checkout Hardening** | **WORKING** | `backend/src/server/routes/billing.ts` | Auth + org membership + redirect origin validation (`billing-security.test.ts`) |
 | **Minimal OAuth Identity** | **WORKING** | `backend/src/lib/github/user-auth.ts` | Scoped strictly to `read:user,user:email`; tested in `github-auth-sync.test.ts` |
 | **Single-Agent Governance** | **ENFORCED** | `AGENTS.md` | Single primary agent policy documented and enforced |
 | **Live GitHub App Ingress** | **GATED** | `backend/src/lib/github/` | Requires production `GITHUB_APP_PRIVATE_KEY` |
@@ -66,14 +68,14 @@ The local development environment is 100% self-contained (requiring only Postgre
 ### 3.3 Automated Test Execution
 - **Backend Test Suite (`npm test`):**
   - Test runner: Vitest v2.1.9
-  - Result: **44 passed (44 test files)**
-  - Test count: **334 passed (334 tests)**
-  - Duration: ~25s
+  - Result: **46 passed (46 test files)**
+  - Test count: **344 passed (344 tests)**
+  - Duration: ~24s
 - **Frontend Test Suite (`npm run test:frontend`):**
   - Test runner: Vitest v2.1.9
-  - Result: **4 passed (4 test files)**
-  - Test count: **37 passed (37 tests)**
-  - Duration: ~0.9s
+  - Result: **6 passed (6 test files)**
+  - Test count: **52 passed (52 tests)**
+  - Duration: ~1.0s
 
 ### 3.3 Environment Preflight (`npm run doctor`)
 - 17 passed checks: Node.js (v24), npm, Docker, Docker Compose, root/backend/frontend dependencies, `.env` configs, database connectivity, port availability, and retired Cloudflare artifact guards.

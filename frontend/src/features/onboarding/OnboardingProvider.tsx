@@ -1,0 +1,461 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { api } from '../../api/client';
+import type { GuidanceLifecycleStatus, OnboardingStateRecord } from '../../api/schema';
+import { useSession } from '../auth/useSession';
+import { useWorkspace } from '../workspace/WorkspaceProvider';
+import {
+  buildTransitionRecord,
+  clearLocalOnboardingRecords,
+  evaluateGuidanceEligibility,
+  loadLocalOnboardingRecords,
+  saveLocalOnboardingRecord,
+  SESSION_CAP_STORAGE_KEY,
+  type GuidanceType,
+} from './lifecycle';
+import { GUIDANCE_IDS, TOUR_DEFINITIONS, type TourDefinition, type TourStep } from './tourDefinitions';
+
+interface OnboardingContextValue {
+  records: OnboardingStateRecord[];
+  loading: boolean;
+  welcomeOpen: boolean;
+  helpOpen: boolean;
+  activeTour: TourDefinition | null;
+  activeStepIndex: number;
+  activeStep: TourStep | null;
+  checklistDismissed: boolean;
+  autoTipsDisabled: boolean;
+  setHelpOpen: (open: boolean) => void;
+  startTour: (tourId: string, options?: { isManual?: boolean }) => void;
+  nextStep: () => void;
+  prevStep: () => void;
+  skipTour: () => void;
+  closeTour: () => void;
+  finishTour: () => void;
+  dismissWelcome: (startTourAfter?: boolean) => void;
+  dismissChecklist: () => void;
+  reopenChecklist: () => void;
+  toggleAutoTips: (disabled: boolean) => void;
+  recordMilestone: (guidanceId: string) => void;
+  resetAllOnboarding: () => Promise<void>;
+  getRecord: (guidanceId: string) => OnboardingStateRecord | undefined;
+}
+
+const OnboardingContext = createContext<OnboardingContextValue | null>(null);
+
+export const useOnboarding = (): OnboardingContextValue => {
+  const ctx = useContext(OnboardingContext);
+  if (!ctx) {
+    throw new Error('useOnboarding must be used within <OnboardingProvider>');
+  }
+  return ctx;
+};
+
+function readSessionPromptCount(): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_CAP_STORAGE_KEY);
+    return raw ? Number.parseInt(raw, 10) || 0 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function incrementSessionPromptCount(): number {
+  const next = readSessionPromptCount() + 1;
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.setItem(SESSION_CAP_STORAGE_KEY, String(next));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return next;
+}
+
+export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, isAuthenticated, status: sessionStatus } = useSession();
+  const { workspaceId, loading: workspaceLoading } = useWorkspace();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const [records, setRecords] = useState<OnboardingStateRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [welcomeOpen, setWelcomeOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [activeTourId, setActiveTourId] = useState<string | null>(null);
+  const [activeStepIndex, setActiveStepIndex] = useState(0);
+  const [sessionPrompts, setSessionPrompts] = useState<number>(() => readSessionPromptCount());
+
+  const userId = user?.id ?? null;
+
+  // Load persisted onboarding records (API first, versioned localStorage fallback)
+  useEffect(() => {
+    let cancelled = false;
+    if (!isAuthenticated || sessionStatus !== 'authenticated') {
+      setLoading(false);
+      return;
+    }
+
+    const local = loadLocalOnboardingRecords(userId, workspaceId);
+    setRecords(local);
+
+    api
+      .getOnboardingState(workspaceId)
+      .then((res) => {
+        if (cancelled) return;
+        const map = new Map<string, OnboardingStateRecord>();
+        for (const r of local) map.set(r.guidance_id, r);
+        for (const r of res.records) {
+          map.set(r.guidance_id, r);
+          saveLocalOnboardingRecord(userId, r);
+        }
+        setRecords([...map.values()]);
+      })
+      .catch(() => {
+        // Offline or stubbed API: gracefully retain local fallback records
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, sessionStatus, userId, workspaceId]);
+
+  const persistTransition = useCallback(
+    (params: {
+      guidanceId: string;
+      guidanceVersion: number;
+      type: GuidanceType;
+      scope: 'user' | 'workspace';
+      status: GuidanceLifecycleStatus;
+    }) => {
+      const targetWorkspaceId = params.scope === 'workspace' ? workspaceId : null;
+      setRecords((prev) => {
+        const existing = prev.find((r) => r.guidance_id === params.guidanceId);
+        const nextRecord = buildTransitionRecord({
+          guidanceId: params.guidanceId,
+          guidanceVersion: params.guidanceVersion,
+          type: params.type,
+          workspaceId: targetWorkspaceId,
+          status: params.status,
+          existing,
+        });
+        saveLocalOnboardingRecord(userId, nextRecord);
+        const filtered = prev.filter((r) => r.guidance_id !== params.guidanceId);
+        return [...filtered, nextRecord];
+      });
+
+      if (isAuthenticated) {
+        const existing = records.find((r) => r.guidance_id === params.guidanceId);
+        const nextRecord = buildTransitionRecord({
+          guidanceId: params.guidanceId,
+          guidanceVersion: params.guidanceVersion,
+          type: params.type,
+          workspaceId: targetWorkspaceId,
+          status: params.status,
+          existing,
+        });
+        void api
+          .upsertOnboardingState({
+            workspaceId: targetWorkspaceId,
+            guidanceId: nextRecord.guidance_id,
+            guidanceVersion: nextRecord.guidance_version,
+            lifecycleStatus: nextRecord.lifecycle_status,
+            firstShownAt: nextRecord.first_shown_at ?? null,
+            lastShownAt: nextRecord.last_shown_at ?? null,
+            completedAt: nextRecord.completed_at ?? null,
+            dismissedAt: nextRecord.dismissed_at ?? null,
+            expiresAt: nextRecord.expires_at ?? null,
+          })
+          .catch(() => {
+            // Local fallback already saved
+          });
+      }
+    },
+    [isAuthenticated, records, userId, workspaceId]
+  );
+
+  // Automatic Welcome Eligibility Check (respects session cap, completion, dismissal)
+  useEffect(() => {
+    if (loading || workspaceLoading || !isAuthenticated) return;
+    if (activeTourId || welcomeOpen || helpOpen) return;
+
+    const result = evaluateGuidanceEligibility({
+      records,
+      entry: {
+        guidanceId: GUIDANCE_IDS.welcome,
+        guidanceVersion: 1,
+        type: 'welcome',
+        scope: 'user',
+      },
+      hasActiveOverlay: Boolean(activeTourId || welcomeOpen || helpOpen),
+      autoPromptsShownInSession: sessionPrompts,
+      inRelevantContext: location.pathname.startsWith('/app'),
+    });
+
+    if (result.eligible) {
+      setWelcomeOpen(true);
+      setSessionPrompts(incrementSessionPromptCount());
+      persistTransition({
+        guidanceId: GUIDANCE_IDS.welcome,
+        guidanceVersion: 1,
+        type: 'welcome',
+        scope: 'user',
+        status: 'shown',
+      });
+    }
+  }, [
+    loading,
+    workspaceLoading,
+    isAuthenticated,
+    records,
+    activeTourId,
+    welcomeOpen,
+    helpOpen,
+    sessionPrompts,
+    location.pathname,
+    persistTransition,
+  ]);
+
+  const activeTour = activeTourId ? TOUR_DEFINITIONS[activeTourId] ?? null : null;
+  const activeStep = activeTour ? activeTour.steps[activeStepIndex] ?? null : null;
+
+  // Navigate to step's route if needed when tour step changes
+  useEffect(() => {
+    if (!activeStep) return;
+    if (location.pathname !== activeStep.route) {
+      navigate(activeStep.route);
+    }
+  }, [activeStep, location.pathname, navigate]);
+
+  const startTour = useCallback(
+    (tourId: string, _options?: { isManual?: boolean }) => {
+      const tour = TOUR_DEFINITIONS[tourId];
+      if (!tour) return;
+      setWelcomeOpen(false);
+      setHelpOpen(false);
+      setActiveTourId(tourId);
+      setActiveStepIndex(0);
+      persistTransition({
+        guidanceId: tour.guidanceId,
+        guidanceVersion: tour.guidanceVersion,
+        type: 'tour',
+        scope: tour.scope,
+        status: 'shown',
+      });
+      if (tour.steps[0] && location.pathname !== tour.steps[0].route) {
+        navigate(tour.steps[0].route);
+      }
+    },
+    [location.pathname, navigate, persistTransition]
+  );
+
+  const finishTour = useCallback(() => {
+    if (!activeTour) return;
+    persistTransition({
+      guidanceId: activeTour.guidanceId,
+      guidanceVersion: activeTour.guidanceVersion,
+      type: 'tour',
+      scope: activeTour.scope,
+      status: 'completed',
+    });
+    setActiveTourId(null);
+    setActiveStepIndex(0);
+  }, [activeTour, persistTransition]);
+
+  const nextStep = useCallback(() => {
+    if (!activeTour) return;
+    if (activeStepIndex + 1 >= activeTour.steps.length) {
+      finishTour();
+    } else {
+      setActiveStepIndex((i) => i + 1);
+    }
+  }, [activeTour, activeStepIndex, finishTour]);
+
+  const prevStep = useCallback(() => {
+    setActiveStepIndex((i) => Math.max(0, i - 1));
+  }, []);
+
+  const skipTour = useCallback(() => {
+    if (!activeTour) return;
+    persistTransition({
+      guidanceId: activeTour.guidanceId,
+      guidanceVersion: activeTour.guidanceVersion,
+      type: 'tour',
+      scope: activeTour.scope,
+      status: 'skipped',
+    });
+    setActiveTourId(null);
+    setActiveStepIndex(0);
+  }, [activeTour, persistTransition]);
+
+  const closeTour = useCallback(() => {
+    if (!activeTour) return;
+    persistTransition({
+      guidanceId: activeTour.guidanceId,
+      guidanceVersion: activeTour.guidanceVersion,
+      type: 'tour',
+      scope: activeTour.scope,
+      status: 'dismissed',
+    });
+    setActiveTourId(null);
+    setActiveStepIndex(0);
+  }, [activeTour, persistTransition]);
+
+  const dismissWelcome = useCallback(
+    (startTourAfter = false) => {
+      setWelcomeOpen(false);
+      persistTransition({
+        guidanceId: GUIDANCE_IDS.welcome,
+        guidanceVersion: 1,
+        type: 'welcome',
+        scope: 'user',
+        status: 'completed',
+      });
+      if (startTourAfter) {
+        startTour(GUIDANCE_IDS.workspaceTour, { isManual: true });
+      }
+    },
+    [persistTransition, startTour]
+  );
+
+  const dismissChecklist = useCallback(() => {
+    persistTransition({
+      guidanceId: GUIDANCE_IDS.checklistDismissed,
+      guidanceVersion: 1,
+      type: 'checklist',
+      scope: 'workspace',
+      status: 'dismissed',
+    });
+  }, [persistTransition]);
+
+  const reopenChecklist = useCallback(() => {
+    persistTransition({
+      guidanceId: GUIDANCE_IDS.checklistDismissed,
+      guidanceVersion: 1,
+      type: 'checklist',
+      scope: 'workspace',
+      status: 'not_seen',
+    });
+    setHelpOpen(false);
+  }, [persistTransition]);
+
+  const toggleAutoTips = useCallback(
+    (disabled: boolean) => {
+      persistTransition({
+        guidanceId: GUIDANCE_IDS.autoTipsDisabled,
+        guidanceVersion: 1,
+        type: 'contextual_note',
+        scope: 'user',
+        status: disabled ? 'dismissed' : 'not_seen',
+      });
+    },
+    [persistTransition]
+  );
+
+  const recordMilestone = useCallback(
+    (guidanceId: string) => {
+      const existing = records.find((r) => r.guidance_id === guidanceId);
+      if (existing?.lifecycle_status === 'completed') return;
+      persistTransition({
+        guidanceId,
+        guidanceVersion: 1,
+        type: 'feature_intro',
+        scope: 'workspace',
+        status: 'completed',
+      });
+    },
+    [persistTransition, records]
+  );
+
+  const resetAllOnboarding = useCallback(async () => {
+    setActiveTourId(null);
+    setActiveStepIndex(0);
+    setWelcomeOpen(false);
+    setRecords([]);
+    clearLocalOnboardingRecords(userId, workspaceId);
+    if (typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.removeItem(SESSION_CAP_STORAGE_KEY);
+      } catch {
+        // Ignore
+      }
+    }
+    setSessionPrompts(0);
+    if (isAuthenticated) {
+      await api.resetOnboardingState(workspaceId).catch(() => {});
+    }
+  }, [isAuthenticated, userId, workspaceId]);
+
+  const getRecord = useCallback(
+    (guidanceId: string) => records.find((r) => r.guidance_id === guidanceId),
+    [records]
+  );
+
+  const checklistDismissed = useMemo(() => {
+    const rec = records.find((r) => r.guidance_id === GUIDANCE_IDS.checklistDismissed);
+    return rec?.lifecycle_status === 'dismissed' || rec?.lifecycle_status === 'completed';
+  }, [records]);
+
+  const autoTipsDisabled = useMemo(() => {
+    const rec = records.find((r) => r.guidance_id === GUIDANCE_IDS.autoTipsDisabled);
+    return rec?.lifecycle_status === 'dismissed';
+  }, [records]);
+
+  const value = useMemo<OnboardingContextValue>(
+    () => ({
+      records,
+      loading,
+      welcomeOpen,
+      helpOpen,
+      activeTour,
+      activeStepIndex,
+      activeStep,
+      checklistDismissed,
+      autoTipsDisabled,
+      setHelpOpen,
+      startTour,
+      nextStep,
+      prevStep,
+      skipTour,
+      closeTour,
+      finishTour,
+      dismissWelcome,
+      dismissChecklist,
+      reopenChecklist,
+      toggleAutoTips,
+      recordMilestone,
+      resetAllOnboarding,
+      getRecord,
+    }),
+    [
+      records,
+      loading,
+      welcomeOpen,
+      helpOpen,
+      activeTour,
+      activeStepIndex,
+      activeStep,
+      checklistDismissed,
+      autoTipsDisabled,
+      startTour,
+      nextStep,
+      prevStep,
+      skipTour,
+      closeTour,
+      finishTour,
+      dismissWelcome,
+      dismissChecklist,
+      reopenChecklist,
+      toggleAutoTips,
+      recordMilestone,
+      resetAllOnboarding,
+      getRecord,
+    ]
+  );
+
+  return <OnboardingContext.Provider value={value}>{children}</OnboardingContext.Provider>;
+};
