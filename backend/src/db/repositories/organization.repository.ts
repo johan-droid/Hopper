@@ -112,19 +112,54 @@ export class OrganizationRepository {
       RETURNING *;
     `;
 
-    const res = await this.db.query<Organization>(sql, [
-      input.githubInstallationId,
-      input.githubAccountLogin,
-      input.githubAccountType,
-      input.plan || 'free',
-      defaultLimit,
-      input.workspaceId ?? null,
-      (input as any).installationStatus || 'active',
-      JSON.stringify((input as any).permissions || {}),
-      (input as any).repositorySelection || 'all',
-    ]);
+    try {
+      const res = await this.db.query<Organization>(sql, [
+        input.githubInstallationId,
+        input.githubAccountLogin,
+        input.githubAccountType,
+        input.plan || 'free',
+        defaultLimit,
+        input.workspaceId ?? null,
+        (input as any).installationStatus || 'active',
+        JSON.stringify((input as any).permissions || {}),
+        (input as any).repositorySelection || 'all',
+      ]);
 
-    return res.rows[0];
+      return res.rows[0];
+    } catch (err: any) {
+      // Graceful fallback if migration 0013 (installation_status) has not yet been applied
+      if (err?.code === '42703' || String(err?.message || '').includes('installation_status')) {
+        console.warn('[OrganizationRepository] Column installation_status missing; falling back to pre-0013 upsert. Run `npm run migrate` to apply 0013+.');
+        const legacySql = `
+          INSERT INTO organizations (
+            github_installation_id,
+            github_account_login,
+            github_account_type,
+            plan,
+            monthly_run_limit,
+            workspace_id
+          )
+          VALUES ($1, $2, $3, $4, $5, $6)
+          ON CONFLICT (github_installation_id)
+          DO UPDATE SET
+            github_account_login = EXCLUDED.github_account_login,
+            github_account_type = EXCLUDED.github_account_type,
+            workspace_id = COALESCE(EXCLUDED.workspace_id, organizations.workspace_id),
+            updated_at = NOW()
+          RETURNING *;
+        `;
+        const legacyRes = await this.db.query<Organization>(legacySql, [
+          input.githubInstallationId,
+          input.githubAccountLogin,
+          input.githubAccountType,
+          input.plan || 'free',
+          defaultLimit,
+          input.workspaceId ?? null,
+        ]);
+        return legacyRes.rows[0];
+      }
+      throw err;
+    }
   }
 
   async updateInstallationStatus(

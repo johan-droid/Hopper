@@ -11,6 +11,7 @@ dotenv.config();
 
 import { createApp } from './app.js';
 import { closeDatabasePool } from '../db/client.js';
+import { runMigrations } from '../db/migrator.js';
 
 export { createApp } from './app.js';
 
@@ -26,6 +27,12 @@ if (isExecutedDirectly()) {
   const port = Number(process.env.PORT || 3000);
 
   try {
+    if (process.env.AUTO_MIGRATE !== 'false' && process.env.NODE_ENV !== 'test') {
+      runMigrations()
+        .then((res) => console.log(`[Hopper] Auto-migration check: ${res.details}`))
+        .catch((err) => console.warn(`[Hopper] Auto-migration skipped: ${err?.message || err}`));
+    }
+
     const app = createApp();
     const server = app.listen(port, () => {
       console.log(`[Hopper] API gateway listening on http://localhost:${port}`);
