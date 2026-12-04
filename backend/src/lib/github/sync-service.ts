@@ -109,47 +109,49 @@ export class GitHubSyncService {
 
     if (!isMock && githubToken) {
       try {
-        // Fetch User's Organizations (paginated)
-        let orgPage = 1;
-        let hasMoreOrgs = true;
-        while (hasMoreOrgs && orgPage <= 5) {
-          const orgsRes = await defaultGitHubApiClient.request<any[]>(
-            `https://api.github.com/user/orgs?per_page=100&page=${orgPage}`,
-            {
-              headers: { Authorization: `Bearer ${githubToken}` },
-              priority: RequestPriority.TIER_4_LOW,
+        const fetchAllOrgs = async () => {
+          const collected: Array<{ id: number; login: string; type: string }> = [];
+          let orgPage = 1;
+          while (orgPage <= 5) {
+            const orgsRes = await defaultGitHubApiClient.request<any[]>(
+              `https://api.github.com/user/orgs?per_page=100&page=${orgPage}`,
+              {
+                headers: { Authorization: `Bearer ${githubToken}` },
+                priority: RequestPriority.TIER_4_LOW,
+              }
+            );
+            const orgBatch = orgsRes.data || [];
+            for (const o of orgBatch) {
+              collected.push({ id: o.id, login: o.login, type: 'Organization' });
             }
-          );
-          const orgBatch = orgsRes.data || [];
-          for (const o of orgBatch) {
-            rawOrgs.push({ id: o.id, login: o.login, type: 'Organization' });
-          }
-          if (orgBatch.length < 100) {
-            hasMoreOrgs = false;
-          } else {
+            if (orgBatch.length < 100) break;
             orgPage += 1;
           }
-        }
+          return collected;
+        };
 
-        // Fetch User's Repositories (paginated up to 10 pages / 1000 repos)
-        let repoPage = 1;
-        let hasMoreRepos = true;
-        while (hasMoreRepos && repoPage <= 10) {
-          const reposRes = await defaultGitHubApiClient.request<any[]>(
-            `https://api.github.com/user/repos?per_page=100&page=${repoPage}&sort=updated&affiliation=owner,collaborator,organization_member`,
-            {
-              headers: { Authorization: `Bearer ${githubToken}` },
-              priority: RequestPriority.TIER_4_LOW,
-            }
-          );
-          const repoBatch = reposRes.data || [];
-          rawRepos.push(...repoBatch);
-          if (repoBatch.length < 100) {
-            hasMoreRepos = false;
-          } else {
+        const fetchAllRepos = async () => {
+          const collected: typeof rawRepos = [];
+          let repoPage = 1;
+          while (repoPage <= 10) {
+            const reposRes = await defaultGitHubApiClient.request<any[]>(
+              `https://api.github.com/user/repos?per_page=100&page=${repoPage}&sort=updated&affiliation=owner,collaborator,organization_member`,
+              {
+                headers: { Authorization: `Bearer ${githubToken}` },
+                priority: RequestPriority.TIER_4_LOW,
+              }
+            );
+            const repoBatch = reposRes.data || [];
+            collected.push(...repoBatch);
+            if (repoBatch.length < 100) break;
             repoPage += 1;
           }
-        }
+          return collected;
+        };
+
+        const [fetchedOrgs, fetchedRepos] = await Promise.all([fetchAllOrgs(), fetchAllRepos()]);
+        rawOrgs = fetchedOrgs;
+        rawRepos = fetchedRepos;
       } catch (err: any) {
         if (process.env.NODE_ENV === 'production') {
           throw new Error(`[GitHubSync] Production repository sync failed: ${err.message}`);
@@ -229,45 +231,46 @@ export class GitHubSyncService {
       });
     }
 
-    // 4. Sync Repositories to Hopper Database
+    // 4. Sync Repositories to Hopper Database in bounded concurrent batches
     const syncedRepos: SyncedRepoSummary[] = [];
+    const BATCH_SIZE = 10;
 
-    for (const repo of rawRepos) {
-      const ownerLogin = repo.owner?.login?.toLowerCase() || githubUser.login.toLowerCase();
-      let orgId = orgMap.get(ownerLogin);
+    for (let i = 0; i < rawRepos.length; i += BATCH_SIZE) {
+      const batch = rawRepos.slice(i, i + BATCH_SIZE);
+      const batchResults = await Promise.all(
+        batch.map(async (repo) => {
+          const ownerLogin = repo.owner?.login?.toLowerCase() || githubUser.login.toLowerCase();
+          const orgId = orgMap.get(ownerLogin) ?? personalOrg.id;
 
-      // If org not found in map, link to personal org
-      if (!orgId) {
-        orgId = personalOrg.id;
-      }
+          const synced = await this.repoRepo.upsert({
+            orgId,
+            githubRepoId: repo.id,
+            fullName: repo.full_name,
+            defaultBranch: repo.default_branch || 'main',
+            workspaceId: activeWorkspaceId,
+            isActive: true,
+          });
 
-      const synced = await this.repoRepo.upsert({
-        orgId,
-        githubRepoId: repo.id,
-        fullName: repo.full_name,
-        defaultBranch: repo.default_branch || 'main',
-        workspaceId: activeWorkspaceId,
-        isActive: true,
-      });
+          const visibility: 'public' | 'private' | 'internal' =
+            repo.visibility || (repo.private ? 'private' : 'public');
+          await this.repoRepo.updateSyncMetadata(repo.id, {
+            visibility,
+            isArchived: repo.archived ?? false,
+            lastSyncedAt: new Date(),
+            fullName: repo.full_name,
+            defaultBranch: repo.default_branch || 'main',
+          });
 
-      // Update sync metadata: visibility, archived, last_synced_at
-      const visibility: 'public' | 'private' | 'internal' =
-        repo.visibility || (repo.private ? 'private' : 'public');
-      await this.repoRepo.updateSyncMetadata(repo.id, {
-        visibility,
-        isArchived: repo.archived ?? false,
-        lastSyncedAt: new Date(),
-        fullName: repo.full_name,
-        defaultBranch: repo.default_branch || 'main',
-      });
-
-      syncedRepos.push({
-        id: synced.id,
-        githubRepoId: Number(synced.github_repo_id),
-        fullName: synced.full_name,
-        defaultBranch: synced.default_branch,
-        orgLogin: ownerLogin,
-      });
+          return {
+            id: synced.id,
+            githubRepoId: Number(synced.github_repo_id),
+            fullName: synced.full_name,
+            defaultBranch: synced.default_branch,
+            orgLogin: ownerLogin,
+          };
+        })
+      );
+      syncedRepos.push(...batchResults);
     }
 
     return {

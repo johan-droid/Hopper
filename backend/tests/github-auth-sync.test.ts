@@ -63,11 +63,14 @@ describe('GitHub Authentication & Synchronization Engine', () => {
 
     expect(meRes.status).toBe(200);
     const meData = (await meRes.json()) as any;
+    expect(meData.success).toBe(true);
     expect(meData.authenticated).toBe(true);
     expect(meData.user.login).toBe('johan-droid');
     expect(meData.user.github_user_id).toBe(1029384);
     expect(meData.currentWorkspace).toBeDefined();
     expect(meData.currentWorkspace.id).toBe(data.workspaceId);
+    expect(meData.currentWorkspaceId).toBe(data.workspaceId);
+    expect(Array.isArray(meData.workspaces)).toBe(true);
   });
 
   it('handles GitHub OAuth callback and returns session payload', async () => {

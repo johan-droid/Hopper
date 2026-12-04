@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
+  completeTokenSession,
   initiateGitHubOAuth,
   sanitizeRedirectPath,
   useSession,
@@ -60,11 +61,9 @@ export const LoginPage: React.FC = () => {
     // Direct token handoff (e.g. from server callback redirect)
     if (token) {
       setAuthStep('success');
-      localStorage.setItem('hopper_auth_token', token);
-      const timer = setTimeout(() => {
-        navigate(from, { replace: true });
-      }, 400);
-      return () => clearTimeout(timer);
+      completeTokenSession(token);
+      navigate(from, { replace: true });
+      return;
     }
 
     // Authorization code exchange
@@ -93,10 +92,8 @@ export const LoginPage: React.FC = () => {
         .then((data) => {
           if (data.token) {
             setAuthStep('success');
-            localStorage.setItem('hopper_auth_token', data.token);
-            setTimeout(() => {
-              navigate(from, { replace: true });
-            }, 300);
+            completeTokenSession(data.token, data.user);
+            navigate(from, { replace: true });
           } else {
             throw new Error('No session token returned from GitHub authorization.');
           }

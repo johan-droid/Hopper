@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { create } from 'zustand';
 import { api } from '../../api/client';
+import { queryKeys } from '../../api/hooks';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { ROUTES } from '../../lib/routes';
 
@@ -89,14 +90,36 @@ function parseJwtPayload(token: string): Record<string, any> | null {
   }
 }
 
-function buildHopperSession(token: string, profileUser?: Record<string, any>): HopperSession {
+export function buildHopperSession(
+  token: string,
+  profileUser?: Record<string, any>,
+  profileRecord?: Record<string, any> | null,
+  currentWorkspaceId?: string | null
+): HopperSession {
   const claims = parseJwtPayload(token) || {};
-  const id = profileUser?.profile_id || claims.profile_id || claims.sub || claims.user_id || 'github-user';
-  const userId = claims.sub || claims.user_id || id;
-  const login = profileUser?.login || claims.login || 'developer';
+  const id =
+    profileRecord?.id ||
+    profileUser?.profile_id ||
+    claims.profile_id ||
+    profileUser?.id ||
+    claims.sub ||
+    claims.user_id ||
+    'github-user';
+  const userId = claims.sub || claims.user_id || profileUser?.id || id;
+  const login = profileUser?.login || profileRecord?.username || claims.login || 'developer';
   const email = profileUser?.email || claims.email || (login ? `${login}@users.noreply.github.com` : null);
-  const name = profileUser?.name || claims.name || login;
-  const avatarUrl = profileUser?.avatarUrl || profileUser?.avatar_url || claims.avatar_url || `https://github.com/${login}.png`;
+  const name = profileRecord?.full_name || profileUser?.name || claims.name || login;
+  const avatarUrl =
+    profileUser?.avatarUrl ||
+    profileUser?.avatar_url ||
+    profileRecord?.avatar_url ||
+    claims.avatar_url ||
+    `https://github.com/${login}.png`;
+  const resolvedWorkspaceId =
+    currentWorkspaceId ||
+    profileRecord?.current_workspace_id ||
+    claims.current_workspace_id ||
+    profileUser?.current_workspace_id;
 
   const user: HopperUser = {
     id,
@@ -106,8 +129,8 @@ function buildHopperSession(token: string, profileUser?: Record<string, any>): H
     name,
     avatar_url: avatarUrl,
     avatarUrl,
-    role: claims.role || 'authenticated',
-    currentWorkspaceId: claims.current_workspace_id || profileUser?.current_workspace_id,
+    role: profileUser?.role || claims.role || 'authenticated',
+    currentWorkspaceId: resolvedWorkspaceId,
     user_metadata: {
       user_name: login,
       name,
@@ -123,6 +146,19 @@ function buildHopperSession(token: string, profileUser?: Record<string, any>): H
     user,
     expires_at: claims.exp,
   };
+}
+
+/**
+ * Synchronously persists a Hopper JWT and updates the session store so route
+ * guards immediately see `authenticated` without waiting for a re-bootstrap.
+ */
+export function completeTokenSession(token: string, profileUser?: Record<string, any>): HopperSession {
+  if (typeof window !== 'undefined') {
+    localStorage.setItem('hopper_auth_token', token);
+  }
+  const session = buildHopperSession(token, profileUser);
+  useSessionStore.getState().setSession(session);
+  return session;
 }
 
 /**
@@ -145,6 +181,12 @@ export function useSessionBootstrap(): void {
         const callbackToken = urlParams.get('token');
         const callbackCode = urlParams.get('code');
         const callbackState = urlParams.get('state');
+        const pathname = window.location.pathname;
+        const isAuthRoute =
+          pathname === ROUTES.login ||
+          pathname === ROUTES.signup ||
+          pathname === '/auth' ||
+          pathname === '/login/callback';
 
         if (callbackToken) {
           localStorage.setItem('hopper_auth_token', callbackToken);
@@ -153,7 +195,7 @@ export function useSessionBootstrap(): void {
           urlParams.delete('login');
           const cleanSearch = urlParams.toString() ? `?${urlParams.toString()}` : '';
           window.history.replaceState({}, '', `${window.location.pathname}${cleanSearch}`);
-        } else if (callbackCode) {
+        } else if (callbackCode && !isAuthRoute) {
           try {
             const callbackUrl = `/api/auth/github/callback?code=${encodeURIComponent(callbackCode)}${callbackState ? `&state=${encodeURIComponent(callbackState)}` : ''}`;
             const res = await fetch(callbackUrl, { headers: { Accept: 'application/json' } });
@@ -178,8 +220,30 @@ export function useSessionBootstrap(): void {
       const storedToken = typeof window !== 'undefined' ? localStorage.getItem('hopper_auth_token') : null;
       try {
         const authMe = await api.getAuthMe();
-        if (active && authMe.success) {
-          const hopperSession = buildHopperSession(storedToken || 'cookie-session', authMe.user);
+        if (active && (authMe.success || authMe.authenticated)) {
+          const resolvedWorkspaceId = authMe.currentWorkspaceId ?? authMe.currentWorkspace?.id ?? null;
+          const hopperSession = buildHopperSession(
+            storedToken || 'cookie-session',
+            authMe.user,
+            authMe.profile,
+            resolvedWorkspaceId
+          );
+
+          // Seed React Query cache from /api/auth/me so WorkspaceProvider renders immediately without extra roundtrips
+          if (authMe.workspaces && authMe.workspaces.length > 0) {
+            queryClient.setQueryData(queryKeys.workspaces(hopperSession.user.id), {
+              success: true,
+              count: authMe.workspaces.length,
+              workspaces: authMe.workspaces,
+            });
+          }
+          if (authMe.profile) {
+            queryClient.setQueryData(queryKeys.profile(hopperSession.user.id), {
+              success: true,
+              profile: authMe.profile,
+            });
+          }
+
           setSession(hopperSession);
           return;
         }

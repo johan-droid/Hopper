@@ -353,16 +353,28 @@ export function createAuthRouter(
    */
   router.get('/me', auth, async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const profile = req.userProfileId ? await userProfileRepo.findById(req.userProfileId) : null;
-      const workspaces = req.userProfileId ? await workspaceRepo.listByUserId(req.userProfileId) : [];
-      const currentWorkspace = profile?.current_workspace_id
-        ? await workspaceRepo.findById(profile.current_workspace_id)
-        : workspaces[0] || null;
+      const [profile, workspaces] = req.userProfileId
+        ? await Promise.all([
+            userProfileRepo.findById(req.userProfileId),
+            workspaceRepo.listByUserId(req.userProfileId),
+          ])
+        : [null, []];
+
+      const preferredWorkspaceId = profile?.current_workspace_id ?? null;
+      const currentWorkspace =
+        (preferredWorkspaceId
+          ? workspaces.find((w) => w.id === preferredWorkspaceId) ??
+            (await workspaceRepo.findById(preferredWorkspaceId))
+          : null) ||
+        workspaces[0] ||
+        null;
 
       res.json({
+        success: true,
         authenticated: true,
         user: req.user,
         profile,
+        currentWorkspaceId: currentWorkspace?.id ?? preferredWorkspaceId,
         currentWorkspace,
         workspaces,
       });

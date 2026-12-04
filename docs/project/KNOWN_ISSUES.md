@@ -22,6 +22,7 @@
 | **ISSUE-014** | MEDIUM | Frontend | Login Button Statically Prerendered Disabled During SSR | **RESOLVED** | Removed `status === 'loading'` check on login button |
 | **ISSUE-015** | MEDIUM | Frontend | Landing Telemetry Fabricated/Wrong-Shaped When Backend Absent | **RESOLVED** | Real `/api/health` metric paths, no invented values |
 | **ISSUE-016** | LOW | Security | Client-Supplied OAuth `redirect_uri` Passthrough | **RESOLVED** | `GET /api/auth/github` no longer accepts `redirect_uri` |
+| **ISSUE-019** | CRITICAL | Auth / Frontend | Post-Auth Stuck Loading Skeleton & OAuth/Session Waterfall | **RESOLVED** | Mounted `useSessionBootstrap` in `Providers`, aligned `/api/auth/me` schema, seeded RQ cache, batched GitHub sync |
 | **LIMIT-001** | LOW | Deployment | Vercel Hobby Cron Frequency Limited to Daily | **ACTIVE** | Backstop only; primary path is push delivery |
 | **LIMIT-002** | LOW | Queue | Vercel Queues Lacks Native Dead-Letter Queue | **ACTIVE** | Application-level DLQ in PostgreSQL |
 | **LIMIT-003** | LOW | Dev / CI | Local Offline Runs Rely on Mock AI by Default | **ACTIVE** | By design; live keys optional |
@@ -93,3 +94,13 @@
 - **Symptom:** Console reported `Loading failed for script https://hopper-rho.vercel.app/_vercel/insights/script.js` and `[Vercel Web Analytics] Failed to load script` because Web Analytics was not activated on the Vercel project. In parallel, Next.js `<Link>` components in the viewport automatically initiated 15+ concurrent prefetch requests for deep app routes (such as Monaco editor bundles), saturating network bandwidth and causing initial page sluggishness.
 - **Resolution:** Removed `<Analytics />` from `Providers` and `AppRoot`. Defaulted `prefetch={false}` on `Link` and `NavLink` in `router-compat.tsx`. Added a 10-second server cache with HTTP edge caching (`s-maxage=10, stale-while-revalidate=30`) on `/api/health` to eliminate multi-query database latency on health polling.
 - **Verification:** Verified with `npm run lint`, `npm test` (226/226), `npm run test:frontend` (34/34), and `npm run build` (21/21 static pages).
+
+### ISSUE-019: Post-Auth Stuck Loading Skeleton & OAuth/Session Waterfall
+- **Symptom:** After authenticating via GitHub OAuth, `/app/overview` remained stuck on the `RequireAuth` loading skeleton indefinitely and experienced slow post-auth loading.
+- **Root Causes:**
+  1. `frontend/app/providers.tsx` (Next.js App Router root) never mounted `useSessionBootstrap()` or `useThemeApplication()`, leaving `useSessionStore.status` permanently at `'loading'`.
+  2. `GET /api/auth/me` returned `{ authenticated: true, ... }` without `success: true`, failing `api.getAuthMe()` Zod validation for HttpOnly cookie sessions (`hopper_session`).
+  3. `LoginPage.tsx` navigated without updating `useSessionStore`, and `useSessionBootstrap()` raced with auth routes on single-use OAuth `code` params.
+  4. `WorkspaceProvider` re-fetched `/api/workspaces` and `/api/user/profile` after `/api/auth/me` already returned them, and `GitHubSyncService.syncUserGitHubResources` fetched orgs/repos and executed repository DB upserts sequentially.
+- **Resolution:** Mounted `useSessionBootstrap()` and `useThemeApplication()` in `frontend/app/providers.tsx`; aligned `/api/auth/me` and `api.getAuthMe()` schemas (and parallelized backend `/api/auth/me` queries); seeded React Query `workspaces` and `profile` caches during session bootstrap; resolved `WorkspaceProvider` workspace synchronously; added `completeTokenSession()` for `LoginPage.tsx`; skipped duplicate `code` exchange on auth routes; parallelized GitHub org/repo fetching and batched DB upserts in `GitHubSyncService`.
+- **Verification:** Verified with `npm run lint`, `npm test` (34 files, 246/246), `npm run test:frontend` (4 files, 36/36), and `npm run build` (21/21 Next.js routes).

@@ -3,6 +3,8 @@ import {
   sanitizeRedirectPath,
   useSessionStore,
   initiateGitHubOAuth,
+  buildHopperSession,
+  completeTokenSession,
 } from './useSession';
 import { ROUTES } from '../../lib/routes';
 
@@ -102,6 +104,59 @@ describe('Auth Security & Session Management', () => {
           (globalThis as any).window = originalWindow;
         } else {
           delete (globalThis as any).window;
+        }
+      }
+    });
+  });
+
+  describe('buildHopperSession & completeTokenSession', () => {
+    it('hydrates cookie-session from profile record and workspace id', () => {
+      const session = buildHopperSession(
+        'cookie-session',
+        { id: 'uuid-sub', login: 'octocat', email: 'octocat@github.com' },
+        {
+          id: 'profile-123',
+          username: 'octocat',
+          full_name: 'The Octocat',
+          avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4',
+          current_workspace_id: 'ws-456',
+        },
+        'ws-456'
+      );
+
+      expect(session.access_token).toBe('cookie-session');
+      expect(session.user.id).toBe('profile-123');
+      expect(session.user.name).toBe('The Octocat');
+      expect(session.user.currentWorkspaceId).toBe('ws-456');
+    });
+
+    it('synchronously persists token and marks session authenticated', () => {
+      const originalWindow = (globalThis as any).window;
+      const originalLocalStorage = (globalThis as any).localStorage;
+      const store = new Map<string, string>();
+      const storageMock = {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+        removeItem: (k: string) => void store.delete(k),
+      };
+      (globalThis as any).window = { localStorage: storageMock };
+      (globalThis as any).localStorage = storageMock;
+
+      try {
+        const session = completeTokenSession('jwt-abc', { login: 'octocat', profile_id: 'p-1' });
+        expect(store.get('hopper_auth_token')).toBe('jwt-abc');
+        expect(session.user.id).toBe('p-1');
+        expect(useSessionStore.getState().status).toBe('authenticated');
+      } finally {
+        if (originalWindow !== undefined) {
+          (globalThis as any).window = originalWindow;
+        } else {
+          delete (globalThis as any).window;
+        }
+        if (originalLocalStorage !== undefined) {
+          (globalThis as any).localStorage = originalLocalStorage;
+        } else {
+          delete (globalThis as any).localStorage;
         }
       }
     });

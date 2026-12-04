@@ -3,6 +3,14 @@
 import React, { useState, Suspense } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastProvider } from '../src/components/ui/feedback';
+import { useSessionBootstrap } from '../src/features/auth/useSession';
+import { useThemeApplication } from '../src/components/layout/Sidebar';
+
+function AppRuntimeEffects() {
+  useSessionBootstrap();
+  useThemeApplication();
+  return null;
+}
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
@@ -25,6 +33,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <AppRuntimeEffects />
       <ToastProvider>
         <Suspense fallback={null}>{children}</Suspense>
       </ToastProvider>

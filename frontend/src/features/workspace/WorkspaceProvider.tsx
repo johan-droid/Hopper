@@ -49,10 +49,13 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setSelectedWorkspaceId(fallback.id);
   }, [workspaces, selectedWorkspaceId, profileQuery.data, setSelectedWorkspaceId]);
 
-  const workspace = useMemo(
-    () => workspaces.find((item) => item.id === selectedWorkspaceId) ?? null,
-    [workspaces, selectedWorkspaceId]
-  );
+  const workspace = useMemo(() => {
+    if (workspaces.length === 0) return null;
+    const selected = workspaces.find((item) => item.id === selectedWorkspaceId);
+    if (selected) return selected;
+    const preferred = profileQuery.data?.profile.current_workspace_id ?? null;
+    return workspaces.find((item) => item.id === preferred) ?? workspaces[0];
+  }, [workspaces, selectedWorkspaceId, profileQuery.data]);
 
   const value: WorkspaceContextValue = {
     workspaces,
@@ -61,7 +64,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setWorkspaceId: setSelectedWorkspaceId,
     profile: profileQuery.data?.profile ?? null,
     userId,
-    loading: workspacesQuery.isLoading || profileQuery.isLoading,
+    loading: workspacesQuery.isLoading,
     errorMessage:
       workspacesQuery.isError
         ? 'Could not load workspaces. Check that your account has a workspace and that the API is reachable.'

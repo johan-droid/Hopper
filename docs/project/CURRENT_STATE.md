@@ -71,8 +71,8 @@ The local development environment is 100% self-contained (requiring only Postgre
 - **Frontend Test Suite (`npm run test:frontend`):**
   - Test runner: Vitest v2.1.9
   - Result: **4 passed (4 test files)**
-  - Test count: **34 passed (34 tests)**
-  - Duration: ~1.1s
+  - Test count: **36 passed (36 tests)**
+  - Duration: ~0.9s
 
 ### 3.3 Environment Preflight (`npm run doctor`)
 - 17 passed checks: Node.js (v24), npm, Docker, Docker Compose, root/backend/frontend dependencies, `.env` configs, database connectivity, port availability, and retired Cloudflare artifact guards.

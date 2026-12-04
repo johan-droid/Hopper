@@ -300,20 +300,24 @@ export const api = {
   },
 
   getAuthMe: (): Promise<{
-    success: boolean;
+    success?: boolean;
+    authenticated?: boolean;
     user: Record<string, any>;
     profile: UserProfile | null;
     currentWorkspaceId?: string | null;
+    currentWorkspace?: Workspace | null;
     workspaces: Workspace[];
   }> =>
     request(
       '/api/auth/me',
       { method: 'GET' },
       z.object({
-        success: z.boolean(),
+        success: z.boolean().optional(),
+        authenticated: z.boolean().optional(),
         user: z.record(z.string(), z.any()),
         profile: UserProfileSchema.nullable(),
         currentWorkspaceId: z.string().nullable().optional(),
+        currentWorkspace: WorkspaceSchema.nullable().optional(),
         workspaces: z.array(WorkspaceSchema).optional().default([]),
       })
     ),
