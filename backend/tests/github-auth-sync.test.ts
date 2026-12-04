@@ -181,4 +181,17 @@ describe('GitHub Authentication & Synchronization Engine', () => {
     });
     expect(syncRes.status).toBe(200);
   });
+
+  it('redirects browser OAuth callback errors to /login instead of returning raw JSON', async () => {
+    const res = await fetch(`${baseUrl}/api/auth/github/callback`, {
+      method: 'GET',
+      headers: { Accept: 'text/html,application/xhtml+xml' },
+      redirect: 'manual',
+    });
+
+    expect(res.status).toBe(302);
+    const location = res.headers.get('location') || '';
+    expect(location).toContain('/login?error=');
+    expect(location).toContain('Missing%20GitHub%20authorization%20code');
+  });
 });

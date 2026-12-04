@@ -146,8 +146,11 @@ export function createAuthRouter(
       // 8. Complete login without leaking session tokens into URL query strings
       const frontendUrl = process.env.FRONTEND_URL || '';
       const redirectTarget = `${frontendUrl}/app/overview`;
+      const wantsJson = Boolean(
+        req.headers.accept?.includes('application/json') || req.query.format === 'json'
+      );
 
-      if (req.headers.accept?.includes('application/json') || req.query.format === 'json') {
+      if (wantsJson) {
         res.json({
           success: true,
           token,
@@ -158,8 +161,21 @@ export function createAuthRouter(
       } else {
         res.redirect(redirectTarget);
       }
-    } catch (err) {
-      next(err);
+    } catch (err: any) {
+      const wantsJson = Boolean(
+        req.headers.accept?.includes('application/json') || req.query.format === 'json'
+      );
+      if (wantsJson) {
+        next(err);
+        return;
+      }
+      const frontendUrl = process.env.FRONTEND_URL || '';
+      const rawMessage = err instanceof Error ? err.message : 'GitHub authorization failed';
+      const safeDescription = rawMessage.slice(0, 200);
+      const errorCode = err instanceof ApiError ? err.code : 'oauth_callback_failed';
+      res.redirect(
+        `${frontendUrl}/login?error=${encodeURIComponent(errorCode)}&error_description=${encodeURIComponent(safeDescription)}`
+      );
     }
   });
 
