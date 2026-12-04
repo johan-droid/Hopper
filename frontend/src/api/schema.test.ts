@@ -195,4 +195,17 @@ describe('API contracts', () => {
     expect(parsed.flakinessScore).toBe(0);
     expect(parsed.repoFullName).toBeUndefined();
   });
+
+  it('coerces PostgreSQL BIGINT string github_repo_id in RepositorySchema', () => {
+    const parsed = RepositorySchema.parse({
+      id: 'repo-1',
+      org_id: 'org-1',
+      workspace_id: 'ws-1',
+      github_repo_id: '88291024',
+      full_name: 'johan-droid/Hopper',
+      default_branch: 'main',
+      is_active: true,
+    });
+    expect(parsed.github_repo_id).toBe(88291024);
+  });
 });
