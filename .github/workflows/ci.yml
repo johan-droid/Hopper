@@ -90,8 +90,41 @@ jobs:
           set -euo pipefail
           test -f backend/dist/server/index.js
           test -f backend/dist/workers/worker-entry.js
-          test -f frontend/dist/index.html
+          test -f frontend/.next/BUILD_ID
           echo "Build artifacts present."
+
+  # ---------------------------------------------------------------------------
+  # End-to-end browser tests (Playwright against the production Next build)
+  # ---------------------------------------------------------------------------
+  e2e:
+    name: End-to-End (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: cd frontend && npx playwright install --with-deps chromium
+
+      - name: Run e2e suite
+        run: npm --prefix frontend run test:e2e
+
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-test-results
+          path: frontend/test-results/
+          retention-days: 7
 
   # ---------------------------------------------------------------------------
   # Fresh-database migration validation (forward-only, idempotent)
@@ -182,8 +215,8 @@ jobs:
             if (!cfg.services?.backend || cfg.services.backend.runtime !== "container") {
               throw new Error("Backend container service missing in vercel.json");
             }
-            if (!cfg.services?.frontend || cfg.services.frontend.framework !== "vite") {
-              throw new Error("Frontend vite service missing in vercel.json");
+            if (!cfg.services?.frontend || cfg.services.frontend.framework !== "nextjs") {
+              throw new Error("Frontend nextjs service missing in vercel.json");
             }
             if (!cfg.rewrites?.some((r) => r.source === "/api/(.*)" && r.destination?.service === "backend")) {
               throw new Error("API backend service rewrite missing in vercel.json");
@@ -191,7 +224,7 @@ jobs:
             if (!cfg.rewrites?.some((r) => r.source === "/(.*)" && r.destination?.service === "frontend")) {
               throw new Error("Frontend service rewrite missing in vercel.json");
             }
-            console.log("vercel.json valid: multi-service container backend + vite frontend verified.");
+            console.log("vercel.json valid: multi-service container backend + nextjs frontend verified.");
           '
 
       - name: Verify no Cloudflare deployment artifacts

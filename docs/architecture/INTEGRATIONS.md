@@ -198,7 +198,7 @@ Hopper's deployment architecture is defined in `vercel.json`:
     },
     "frontend": {
       "root": "frontend",
-      "framework": "vite"
+      "framework": "nextjs"
     }
   },
   "rewrites": [

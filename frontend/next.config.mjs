@@ -1,25 +1,16 @@
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  eslint: {
-    ignoreDuringBuilds: true,
-  },
   typescript: {
     ignoreBuildErrors: false,
   },
-  webpack: (config) => {
-    config.resolve.alias['react-router-dom'] = path.resolve(
-      __dirname,
-      'src/lib/router-compat.tsx'
-    );
-    return config;
+  // Next 16 builds with Turbopack by default; webpack() config is not
+  // recognized, so the react-router-dom -> compat shim alias lives here.
+  turbopack: {
+    resolveAlias: {
+      'react-router-dom': './src/lib/router-compat.tsx',
+    },
   },
   async rewrites() {
     return [
