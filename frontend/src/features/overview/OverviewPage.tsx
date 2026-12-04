@@ -25,6 +25,9 @@ import { ROUTES } from '../../lib/routes';
 import type { Tone } from '../../components/ui/primitives';
 import { computeHealthSummary, splitByWindow } from './health';
 import type { WorkflowFailure } from '../../api/schema';
+import { GettingStartedChecklist } from '../onboarding/GettingStartedChecklist';
+import { ContextualHelp } from '../onboarding/ContextualHelp';
+import { CONTEXTUAL_HELP_COPY } from '../onboarding/tourDefinitions';
 
 const MAX_REPOS_FOR_AGGREGATE = 8;
 
@@ -159,17 +162,82 @@ const OverviewPage: React.FC = () => {
         }
       />
 
-      {/* Health hero: one verdict, one score, one trend chart. */}
-      <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-start justify-between gap-3 px-5 pt-4">
-          <div>
-            <h2 className="text-sm font-semibold text-ink">Workspace health</h2>
-            <p className="mt-0.5 text-xs text-ink-secondary">Derived from recorded failures and diagnoses.</p>
-          </div>
+      {/* Getting Started Checklist (persisted, dismissible, reopenable from Help) */}
+      <GettingStartedChecklist
+        repositoryCount={repositories.length}
+        failureCount={failures.length}
+        diagnosisCount={diagnoses.length}
+      />
+
+      {/* Compact Workspace Health Verdict Strip */}
+      <Card className="overflow-hidden" data-tour="overview-health">
+        <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+          {loadingFeed ? (
+            <div className="flex flex-1 items-center gap-4">
+              <Skeleton className="h-14 w-14 shrink-0 rounded-full" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-5 w-44" />
+                <Skeleton className="h-3.5 w-full max-w-md" />
+              </div>
+            </div>
+          ) : summary.score === null ? (
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-hairline bg-inset text-xs font-mono text-ink-muted">
+                —
+              </span>
+              <div>
+                <h2 className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink">
+                  Workspace health
+                  <ContextualHelp
+                    title={CONTEXTUAL_HELP_COPY.workspaceHealth.title}
+                    body={CONTEXTUAL_HELP_COPY.workspaceHealth.body}
+                  />
+                </h2>
+                <p className="mt-0.5 text-xs text-ink-secondary">
+                  No signal yet. Connect a repository and record a workflow run to compute health.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="flex min-w-0 flex-1 items-center gap-4">
+              <HealthRing percent={summary.score} tone={summary.verdict.tone} size={56} />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink">
+                    {summary.verdict.label}
+                    <TrendIcon
+                      className={
+                        'h-3.5 w-3.5 ' +
+                        (summary.trend === 'worsening'
+                          ? 'text-danger'
+                          : summary.trend === 'improving'
+                            ? 'text-success'
+                            : 'text-ink-muted')
+                      }
+                      aria-hidden
+                    />
+                  </h2>
+                  <ContextualHelp
+                    title={CONTEXTUAL_HELP_COPY.workspaceHealth.title}
+                    body={CONTEXTUAL_HELP_COPY.workspaceHealth.body}
+                  />
+                  {summary.repeatShare !== null && summary.repeatShare > 0 ? (
+                    <Badge tone="warning">
+                      {Math.round(summary.repeatShare * 100)}% repeat signatures
+                    </Badge>
+                  ) : null}
+                </div>
+                <p className="mt-0.5 text-xs text-ink-secondary">
+                  {summary.verdict.sentence} <span className="text-ink-muted">· {summary.trendSentence}</span>
+                </p>
+              </div>
+            </div>
+          )}
+
           <div
             role="group"
             aria-label="Time window"
-            className="flex overflow-hidden rounded-md border border-hairline"
+            className="flex shrink-0 overflow-hidden rounded-md border border-hairline"
           >
             {WINDOWS.map((option) => (
               <button
@@ -189,78 +257,30 @@ const OverviewPage: React.FC = () => {
             ))}
           </div>
         </div>
-
-        <div className="grid gap-6 px-5 pb-5 pt-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-8">
-          {loadingFeed ? (
-            <>
-              <div className="flex items-center gap-5">
-                <Skeleton className="h-24 w-24 shrink-0 rounded-full" />
-                <div className="flex-1 space-y-2">
-                  <Skeleton className="h-6 w-40" />
-                  <Skeleton className="h-4 w-full max-w-xs" />
-                  <Skeleton className="h-4 w-56" />
-                </div>
-              </div>
-              <Skeleton className="h-40 w-full" />
-            </>
-          ) : summary.score === null ? (
-            <div className="lg:col-span-2">
-              <EmptyState
-                title="No signal yet"
-                description="Health appears once Hopper has recorded failures or diagnoses for this workspace. Connect a repository and let one workflow run through."
-              />
-            </div>
-          ) : (
-            <>
-              <div className="flex items-center gap-5">
-                <HealthRing
-                  percent={summary.score}
-                  tone={summary.verdict.tone}
-                  caption="health"
-                  size={96}
-                />
-                <div className="min-w-0">
-                  <p className="flex items-center gap-2 text-lg font-semibold text-ink">
-                    {summary.verdict.label}
-                    <TrendIcon
-                      className={
-                        'h-4 w-4 ' +
-                        (summary.trend === 'worsening'
-                          ? 'text-danger'
-                          : summary.trend === 'improving'
-                            ? 'text-success'
-                            : 'text-ink-muted')
-                      }
-                      aria-hidden
-                    />
-                  </p>
-                  <p className="mt-1 text-sm leading-relaxed text-ink-secondary">{summary.verdict.sentence}</p>
-                  <p className="mt-1.5 text-xs text-ink-muted">{summary.trendSentence}</p>
-                  {summary.repeatShare !== null && summary.repeatShare > 0 ? (
-                    <Badge tone="warning" className="mt-2.5">
-                      {Math.round(summary.repeatShare * 100)}% of diagnoses repeat a signature
-                    </Badge>
-                  ) : null}
-                </div>
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-ink-secondary">Failures over the last {windowDays} days</p>
-                <AreaChart
-                  data={windowBuckets}
-                  title={`Failures over the last ${windowDays} days`}
-                  valueLabel="Failures"
-                  tone={summary.verdict.tone === 'danger' ? 'danger' : 'accent'}
-                  height={140}
-                  emptyMessage="No failures were recorded in this window — the flat line you want."
-                />
-              </div>
-            </>
-          )}
-        </div>
       </Card>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <Card>
+      {/* Failure Activity Timeline + Category Distribution */}
+      <div className="mt-4 grid gap-4 lg:grid-cols-12" data-tour="overview-trends">
+        <Card className="lg:col-span-7">
+          <CardHeader
+            title={`Failure activity (${windowDays} days)`}
+            description="Recorded workflow failures over the selected window."
+          />
+          {loadingFeed ? (
+            <Skeleton className="mx-5 mb-5 h-40" />
+          ) : (
+            <AreaChart
+              data={windowBuckets}
+              title={`Failures over the last ${windowDays} days`}
+              valueLabel="Failures"
+              tone={summary.verdict.tone === 'danger' ? 'danger' : 'accent'}
+              height={145}
+              emptyMessage="No failures were recorded in this window — the flat line you want."
+            />
+          )}
+        </Card>
+
+        <Card className="lg:col-span-5">
           <CardHeader title="What is failing" description="Mix of error categories across stored diagnoses." />
           {diagnosesQuery.isLoading ? (
             <Skeleton className="mx-5 mb-5 h-24" />
@@ -271,10 +291,21 @@ const OverviewPage: React.FC = () => {
             />
           )}
         </Card>
+      </div>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
 
         <Card>
           <CardHeader
-            title="Repeat offenders"
+            title={
+              <span className="inline-flex items-center gap-1.5">
+                Repeat offenders
+                <ContextualHelp
+                  title={CONTEXTUAL_HELP_COPY.failureSignature.title}
+                  body={CONTEXTUAL_HELP_COPY.failureSignature.body}
+                />
+              </span>
+            }
             description="Signatures seen more than once deserve the attention first."
             actions={
               <Link to={ROUTES.trends} className="inline-flex items-center gap-1 text-xs text-accent hover:underline">

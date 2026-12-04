@@ -142,10 +142,15 @@ export const StatusDot: React.FC<{ tone?: Tone; pulse?: boolean; className?: str
 /* Surfaces                                                                   */
 /* -------------------------------------------------------------------------- */
 
-export const Card: React.FC<{ className?: string; children: React.ReactNode }> = ({
+export const Card: React.FC<React.HTMLAttributes<HTMLElement>> = ({
   className,
   children,
-}) => <section className={cn('surface rounded-lg shadow-raised', className)}>{children}</section>;
+  ...props
+}) => (
+  <section className={cn('surface rounded-lg shadow-raised', className)} {...props}>
+    {children}
+  </section>
+);
 
 export const CardHeader: React.FC<{
   title: React.ReactNode;

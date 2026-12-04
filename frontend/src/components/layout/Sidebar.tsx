@@ -40,6 +40,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
         <div className="flex h-14 items-center justify-between gap-2 border-b border-hairline px-3">
           <NavLink
             to={ROUTES.overview}
+            data-tour="hopper-logo"
             className="flex min-w-0 items-center gap-2 rounded-md px-1 py-1 hover:bg-overlay/60"
             onClick={onCloseMobile}
           >
@@ -75,7 +76,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
           </div>
         </div>
 
-        <div className="border-b border-hairline px-3 py-3">
+        <div className="border-b border-hairline px-3 py-3" data-tour="workspace-selector">
           <label
             htmlFor="workspace-selector"
             className={cn('mb-1 block text-[10px] font-medium uppercase tracking-wide text-ink-muted', collapsed && 'md:sr-only')}
@@ -112,7 +113,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
           ) : null}
         </div>
 
-        <nav aria-label="Primary" className="flex-1 overflow-y-auto px-2 py-3">
+        <nav aria-label="Primary" data-tour="sidebar-nav" className="flex-1 overflow-y-auto px-2 py-3">
           {NAV_GROUPS.map((group) => (
             <div key={group.label} className="mb-4">
               <p
@@ -131,6 +132,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                       <NavLink
                         to={item.to}
                         end={item.end}
+                        data-tour={item.to === ROUTES.investigations ? 'nav-investigations' : undefined}
                         onClick={onCloseMobile}
                         title={collapsed ? item.label : undefined}
                         className={({ isActive }) =>
@@ -164,9 +166,9 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
           ))}
         </nav>
 
-        <div className={cn('border-t border-hairline px-3 py-2 text-[10px] text-ink-muted flex items-center justify-between', collapsed && 'md:sr-only')}>
-          <span>CI/CD intelligence</span>
-          <span className="text-[10px] text-ink-muted">Groq + NVIDIA NIM gateway</span>
+        <div className={cn('border-t border-hairline px-3 py-2.5 text-[10px] text-ink-muted flex items-center justify-between', collapsed && 'md:sr-only')}>
+          <span>Hopper Engine</span>
+          <span className="font-mono text-[10px] text-ink-muted">⌘K</span>
         </div>
       </aside>
     </>

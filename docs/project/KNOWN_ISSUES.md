@@ -25,6 +25,7 @@
 | **ISSUE-017** | LOW | Frontend | Missing Multi-Resolution Favicon & Squished Login Button | **RESOLVED** | Multi-resolution favicon + explicit `h-12` login button |
 | **ISSUE-018** | MEDIUM | Frontend | Vercel Analytics Script Failure & Aggressive Viewport Prefetch | **RESOLVED** | Removed `<Analytics />`, `prefetch={false}` on links, health response cache |
 | **ISSUE-019** | CRITICAL | Auth / Frontend | Post-Auth Stuck Loading Skeleton & OAuth/Session Waterfall | **RESOLVED** | Mounted `useSessionBootstrap` in `Providers`, aligned `/api/auth/me` schema, seeded RQ cache, batched GitHub sync |
+| **ISSUE-020** | HIGH | Security / Billing | Unauthenticated `POST /api/billing/checkout` & Unvalidated Redirect URLs | **RESOLVED** | Added `requireAuth`, org/workspace membership check, Zod validation, and origin allowlist in `billing.ts` |
 | **LIMIT-001** | LOW | Deployment | Vercel Hobby Cron Frequency Limited to Daily | **ACTIVE** | Backstop only; primary path is push delivery |
 | **LIMIT-002** | LOW | Queue | Vercel Queues Lacks Native Dead-Letter Queue | **ACTIVE** | Application-level DLQ in PostgreSQL |
 | **LIMIT-003** | LOW | Dev / CI | Local Offline Runs Rely on Mock AI by Default | **ACTIVE** | By design; live keys optional |

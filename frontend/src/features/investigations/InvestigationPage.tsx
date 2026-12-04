@@ -1,5 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { useOnboarding } from '../onboarding/OnboardingProvider';
+import { ContextualHelp } from '../onboarding/ContextualHelp';
+import { CONTEXTUAL_HELP_COPY, GUIDANCE_IDS } from '../onboarding/tourDefinitions';
 import {
   useAdhocDiagnoseMutation,
   useSignatureQuery,
@@ -72,6 +75,13 @@ const InvestigationPage: React.FC = () => {
   const [stepName, setStepName] = useState(SAMPLE_LOGS[0].step);
   const [formError, setFormError] = useState<string | null>(null);
   const [usedSample, setUsedSample] = useState(true);
+  const { recordMilestone } = useOnboarding();
+
+  useEffect(() => {
+    if (diagnoseMutation.isSuccess && diagnoseMutation.data) {
+      recordMilestone(GUIDANCE_IDS.completedDiagnosis);
+    }
+  }, [diagnoseMutation.isSuccess, diagnoseMutation.data, recordMilestone]);
 
   const applySample = (id: string) => {
     const sample = SAMPLE_LOGS.find((item) => item.id === id);
@@ -306,6 +316,7 @@ const InvestigationPage: React.FC = () => {
             >
               <Textarea
                 id="raw-log"
+                data-tour="diagnose-log"
                 rows={9}
                 value={rawLog}
                 onChange={(event) => {
@@ -318,12 +329,16 @@ const InvestigationPage: React.FC = () => {
             </Field>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] text-ink-muted">
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-ink-muted">
+                <ContextualHelp
+                  title={CONTEXTUAL_HELP_COPY.secretScrubbing.title}
+                  body={CONTEXTUAL_HELP_COPY.secretScrubbing.body}
+                />
                 {usedSample
                   ? 'Example content is loaded — edit or replace it before relying on the result.'
                   : `${rawLog.length.toLocaleString()} characters`}
               </span>
-              <Button type="submit" variant="primary" loading={isDiagnosing}>
+              <Button type="submit" variant="primary" loading={isDiagnosing} data-tour="diagnose-submit">
                 <Sparkles className="h-3.5 w-3.5" aria-hidden />
                 {isDiagnosing ? 'Diagnosing…' : 'Run diagnosis'}
               </Button>

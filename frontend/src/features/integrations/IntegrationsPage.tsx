@@ -14,6 +14,8 @@ import {
 import { formatNumber } from '../../lib/format';
 import { CircleDashed, Sparkles, CreditCard, Database } from 'lucide-react';
 import { GithubIcon } from '../../components/ui/primitives';
+import { ContextualHelp } from '../onboarding/ContextualHelp';
+import { CONTEXTUAL_HELP_COPY } from '../onboarding/tourDefinitions';
 
 type IntegrationState = 'verified' | 'unverified' | 'unavailable';
 
@@ -99,7 +101,7 @@ const IntegrationsPage: React.FC = () => {
         description="Service status as reported by the API. Anything the browser cannot verify is labelled as such — no integration is shown as connected on assumption."
       />
 
-      <Card>
+      <Card data-tour="api-runtime-health">
         <CardHeader
           title="API runtime"
           description={
@@ -152,8 +154,19 @@ const IntegrationsPage: React.FC = () => {
         )}
       </Card>
 
-      <Card className="mt-4">
-        <CardHeader title="Connected services" description="What each integration is responsible for." />
+      <Card className="mt-4" data-tour="connected-services">
+        <CardHeader
+          title={
+            <span className="inline-flex items-center gap-1.5">
+              Connected services
+              <ContextualHelp
+                title={CONTEXTUAL_HELP_COPY.aiProvider.title}
+                body={CONTEXTUAL_HELP_COPY.aiProvider.body}
+              />
+            </span>
+          }
+          description="What each integration is responsible for."
+        />
         <ul className="divide-y divide-hairline">
           {rows.map(({ name, purpose, icon: Icon, state, detail }) => (
             <li key={name} className="flex flex-wrap items-start gap-3 px-5 py-3.5">

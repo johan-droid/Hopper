@@ -61,6 +61,7 @@ export const AreaChart: React.FC<{
   emptyMessage?: string;
 }> = ({ data, title, valueLabel, tone = 'accent', height = 160, className, emptyMessage }) => {
   const gradientId = React.useId();
+  const [hoveredIdx, setHoveredIdx] = React.useState<number | null>(null);
 
   if (data.length === 0) {
     return (
@@ -71,62 +72,104 @@ export const AreaChart: React.FC<{
   }
 
   const max = Math.max(...data.map((point) => point.value), 1);
+  const mid = Math.round(max / 2);
   const W = 100;
   const H = 40;
   const top = 2;
   const usable = H - top - 2;
   const stepX = data.length > 1 ? W / (data.length - 1) : 0;
   const points = data.map((point, index) => {
-    const x = index * stepX;
+    const x = data.length === 1 ? W / 2 : index * stepX;
     const y = top + usable - (point.value / max) * usable;
     return [x, y] as const;
   });
   const line = points.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
   const area = `0,${H} ${line} ${W},${H}`;
+  const hovered = hoveredIdx !== null ? data[hoveredIdx] : null;
+  const hoveredPoint = hoveredIdx !== null ? points[hoveredIdx] : null;
 
   return (
     <figure className={cn('px-5 pb-4 pt-2', className)}>
       <figcaption className="sr-only">
         {title}. {valueLabel}.
       </figcaption>
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        preserveAspectRatio="none"
-        style={{ height }}
-        className="w-full"
-        aria-hidden
-      >
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" className={TONE_STOP[tone]} stopOpacity="0.32" />
-            <stop offset="100%" stopColor="transparent" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        {[0.25, 0.5, 0.75].map((fraction) => (
-          <line
-            key={fraction}
-            x1="0"
-            x2={W}
-            y1={top + usable * fraction}
-            y2={top + usable * fraction}
-            className="stroke-hairline"
-            strokeWidth="1"
-            vectorEffect="non-scaling-stroke"
-          />
-        ))}
-        <polygon points={area} fill={`url(#${gradientId})`} />
-        <polyline
-          points={line}
-          fill="none"
-          strokeWidth="2"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-          vectorEffect="non-scaling-stroke"
-          className={TONE_STROKE[tone]}
-        />
-      </svg>
-      <div className="mt-2 flex justify-between text-[10px] text-ink-muted">
+      <div className="mb-1.5 flex items-center justify-between text-[10px] font-mono text-ink-muted">
+        <span>Peak: {max}</span>
+        {hovered ? (
+          <span className="text-ink">
+            {hovered.label} · {hovered.value} {valueLabel.toLowerCase()}
+          </span>
+        ) : (
+          <span>Hover chart to inspect</span>
+        )}
+      </div>
+      <div className="flex items-stretch gap-2">
+        <div className="flex flex-col justify-between py-0.5 text-right font-mono text-[9px] text-ink-muted tabular-nums">
+          <span>{max}</span>
+          <span>{mid}</span>
+          <span>0</span>
+        </div>
+        <div className="relative flex-1">
+          <svg
+            viewBox={`0 0 ${W} ${H}`}
+            preserveAspectRatio="none"
+            style={{ height }}
+            className="w-full cursor-crosshair"
+            onMouseLeave={() => setHoveredIdx(null)}
+            onMouseMove={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+              const idx = Math.round(ratio * (data.length - 1));
+              setHoveredIdx(idx);
+            }}
+            aria-hidden
+          >
+            <defs>
+              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" className={TONE_STOP[tone]} stopOpacity="0.28" />
+                <stop offset="100%" stopColor="transparent" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            {[0.25, 0.5, 0.75].map((fraction) => (
+              <line
+                key={fraction}
+                x1="0"
+                x2={W}
+                y1={top + usable * fraction}
+                y2={top + usable * fraction}
+                className="stroke-hairline"
+                strokeWidth="1"
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+            <polygon points={area} fill={`url(#${gradientId})`} />
+            <polyline
+              points={line}
+              fill="none"
+              strokeWidth="2"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              vectorEffect="non-scaling-stroke"
+              className={TONE_STROKE[tone]}
+            />
+            {hoveredPoint ? (
+              <line
+                x1={hoveredPoint[0]}
+                x2={hoveredPoint[0]}
+                y1={0}
+                y2={H}
+                className="stroke-ink-muted"
+                strokeWidth="1"
+                strokeDasharray="2 2"
+                vectorEffect="non-scaling-stroke"
+              />
+            ) : null}
+          </svg>
+        </div>
+      </div>
+      <div className="mt-2 flex justify-between pl-5 font-mono text-[10px] text-ink-muted">
         <span>{data[0]?.label}</span>
+        {data.length > 2 ? <span>{data[Math.floor(data.length / 2)]?.label}</span> : null}
         <span>{data[data.length - 1]?.label}</span>
       </div>
       <table className="sr-only">
@@ -200,12 +243,13 @@ export const StackedBand: React.FC<{
 export const HealthRing: React.FC<{
   percent: number;
   tone: Tone;
-  caption: string;
+  caption?: string;
   size?: number;
   className?: string;
 }> = ({ percent, tone, caption, size = 96, className }) => {
   const clamped = Math.min(100, Math.max(0, Math.round(percent)));
   const radius = 15.9155; // circumference === 100, so dash lengths are percents
+  const compact = size <= 64;
 
   return (
     <div className={cn('relative shrink-0', className)} style={{ width: size, height: size }}>
@@ -224,8 +268,12 @@ export const HealthRing: React.FC<{
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className={cn('font-mono text-xl font-semibold leading-none', TONE_TEXT[tone])}>{clamped}</span>
-        <span className="mt-1 max-w-[80%] text-center text-[10px] leading-tight text-ink-muted">{caption}</span>
+        <span className={cn('font-mono font-semibold leading-none tabular-nums', compact ? 'text-sm' : 'text-xl', TONE_TEXT[tone])}>
+          {clamped}
+        </span>
+        {caption && !compact ? (
+          <span className="mt-1 max-w-[80%] text-center text-[10px] leading-tight text-ink-muted">{caption}</span>
+        ) : null}
       </div>
     </div>
   );

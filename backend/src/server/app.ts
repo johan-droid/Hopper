@@ -35,6 +35,8 @@ import { createWorkspaceRouter } from './routes/workspaces.js';
 import { createUserRouter } from './routes/users.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createCronRouter } from './routes/cron.js';
+import { createOnboardingRouter } from './routes/onboarding.js';
+import { OnboardingRepository } from '../db/repositories/onboarding.repository.js';
 
 export interface RuntimeConfig {
   isProduction: boolean;
@@ -209,6 +211,7 @@ export function createApp(options: CreateAppOptions = {}) {
   const diagnosticReportRepo = new DiagnosticReportRepository();
   const workspaceRepo = new WorkspaceRepository();
   const userProfileRepo = new UserProfileRepository();
+  const onboardingRepo = new OnboardingRepository();
 
   // ---------------------------------------------------------------------------
   // Health
@@ -267,7 +270,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api/auth', createAuthRouter(userProfileRepo, workspaceRepo, orgRepo, repoRepo));
   app.use('/api/cron', createCronRouter());
   app.use('/api/webhooks', createWebhooksRouter());
-  app.use('/api/billing', createBillingRouter());
+  app.use('/api/billing', createBillingRouter(orgRepo, workspaceRepo, userProfileRepo));
   app.use(
     '/api/diagnose',
     createDiagnoseRouter(diagnosticReportRepo, workspaceRepo, userProfileRepo)
@@ -296,6 +299,7 @@ export function createApp(options: CreateAppOptions = {}) {
     createWorkspaceRouter(workspaceRepo, userProfileRepo, orgRepo, repoRepo)
   );
   app.use('/api/user', createUserRouter(userProfileRepo, workspaceRepo));
+  app.use('/api/onboarding', createOnboardingRouter(onboardingRepo, userProfileRepo, workspaceRepo));
 
   // OAuth fallback: handle /auth redirects and forward to the authoritative callback
   app.get('/auth', (req: Request, res: Response) => {

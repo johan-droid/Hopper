@@ -10,14 +10,14 @@
   :root {
     color-scheme: dark;
 
-    /* Surfaces */
-    --surface-canvas: 10 15 29;
-    --surface-raised: 15 21 35;
-    --surface-overlay: 21 30 50;
-    --surface-inset: 6 9 19;
+    /* Surfaces — Matte Obsidian & Slate */
+    --surface-canvas: 9 11 16;
+    --surface-raised: 15 18 26;
+    --surface-overlay: 22 27 38;
+    --surface-inset: 6 8 12;
 
     /* Text */
-    --text-primary: 248 250 252;
+    --text-primary: 244 246 250;
     --text-secondary: 148 163 184;
     --text-muted: 100 116 139;
 
@@ -27,8 +27,8 @@
     --border-strong-alpha: 0.16;
 
     /* Accents */
-    --accent: 6 182 212;
-    --accent-contrast: 8 15 25;
+    --accent: 16 185 129;
+    --accent-contrast: 6 12 10;
     --success: 16 185 129;
     --warning: 245 158 11;
     --danger: 244 63 94;
@@ -60,7 +60,7 @@
     --border-subtle-alpha: 0.1;
     --border-strong-alpha: 0.18;
 
-    --accent: 8 145 178;
+    --accent: 5 150 105;
     --accent-contrast: 255 255 255;
     --success: 5 150 105;
     --warning: 180 83 9;

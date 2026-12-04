@@ -1,21 +1,24 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { signOut, useSession, syncGitHub } from '../../features/auth/useSession';
 import { useHealthQuery, queryKeys } from '../../api/hooks';
 import { useUiStore } from '../../store/useAppStore';
 import { useWorkspace } from '../../features/workspace/WorkspaceProvider';
-import { Badge, Button, IconButton, Kbd, StatusDot, GithubIcon } from '../ui/primitives';
+import { Button, IconButton, Kbd, StatusDot, GithubIcon } from '../ui/primitives';
 import { Tooltip, useToast } from '../ui/feedback';
-import { ROUTES } from '../../lib/routes';
-import { Command, LogOut, Menu, Moon, Search, Sun, User, RefreshCw } from 'lucide-react';
+import { NAV_GROUPS, ROUTES } from '../../lib/routes';
+import { Command, HelpCircle, LogOut, Menu, Moon, Search, Sun, User, RefreshCw } from 'lucide-react';
+import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
 
 export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobileNav }) => {
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const toast = useToast();
   const { user, isAuthenticated } = useSession();
-  const { workspace, workspaceId } = useWorkspace();
+  const { workspaceId } = useWorkspace();
+  const { setHelpOpen } = useOnboarding();
   const { data: health, isLoading: healthLoading, isError: healthError } = useHealthQuery();
   const setCommandPaletteOpen = useUiStore((state) => state.setCommandPaletteOpen);
   const theme = useUiStore((state) => state.theme);
@@ -61,15 +64,18 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
     navigate(ROUTES.landing, { replace: true });
   };
 
+  const currentNavLabel =
+    NAV_GROUPS.flatMap((g) => g.items).find((item) => location.pathname.startsWith(item.to))?.label ??
+    'Console';
+
   return (
-    <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-hairline bg-raised/90 px-3 backdrop-blur md:px-5">
+    <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-hairline bg-raised/95 px-3 backdrop-blur md:px-5">
       <IconButton label="Open navigation" className="md:hidden" onClick={onOpenMobileNav}>
         <Menu className="h-4 w-4" aria-hidden />
       </IconButton>
 
       <div className="hidden min-w-0 items-center gap-2 md:flex">
-        <span className="truncate text-sm font-medium text-ink">{workspace?.name ?? 'Workspace'}</span>
-        {workspace ? <Badge tone="neutral">{workspace.type}</Badge> : null}
+        <span className="truncate text-xs font-medium text-ink-secondary">{currentNavLabel}</span>
       </div>
 
       <div className="flex-1" />
@@ -104,23 +110,18 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
         </IconButton>
       </Tooltip>
 
-      {isAuthenticated ? (
-        <Tooltip label="Synchronize organizations and repositories from GitHub">
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={handleSyncGitHub}
-            disabled={syncing}
-            className="hidden sm:inline-flex items-center gap-1.5 h-8 text-xs font-normal"
-          >
-            <RefreshCw className={`h-3 w-3 ${syncing ? 'animate-spin text-accent' : ''}`} />
-            <span>{syncing ? 'Syncing…' : 'Sync GitHub'}</span>
-          </Button>
-        </Tooltip>
-      ) : null}
+      <Tooltip label="Help & Guided Onboarding">
+        <IconButton
+          label="Help and onboarding"
+          data-tour="help-button"
+          onClick={() => setHelpOpen(true)}
+        >
+          <HelpCircle className="h-4 w-4" aria-hidden />
+        </IconButton>
+      </Tooltip>
 
       {isAuthenticated ? (
-        <div className="relative">
+        <div className="relative" data-tour="user-menu">
           <button
             type="button"
             onClick={() => setUserMenuOpen((open) => !open)}
@@ -198,6 +199,18 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
                 >
                   <Command className="h-3.5 w-3.5" aria-hidden />
                   Command palette
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-overlay hover:text-ink"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    setHelpOpen(true);
+                  }}
+                >
+                  <HelpCircle className="h-3.5 w-3.5" aria-hidden />
+                  Help &amp; onboarding
                 </button>
                 <button
                   type="button"

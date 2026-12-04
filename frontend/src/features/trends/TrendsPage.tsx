@@ -13,7 +13,6 @@ import {
   EmptyState,
   ErrorState,
   InlineNotice,
-  MetricCard,
   PageHeader,
   Skeleton,
 } from '../../components/ui/primitives';
@@ -79,30 +78,37 @@ const TrendsPage: React.FC = () => {
         description="Derived from stored events in this workspace. Charts only include buckets that have data, so an empty chart means no failures were recorded — not zero activity."
       />
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard
-          label="Recorded events"
-          value={loading ? '…' : formatNumber(failures.length)}
-          hint={`Across ${sampled.length} sampled repositor${sampled.length === 1 ? 'y' : 'ies'}`}
-        />
-        <MetricCard
-          label="Failed events"
-          value={loading ? '…' : formatNumber(failCount)}
-          hint="Rows whose exit code was not zero"
-          tone={failCount > 0 ? 'danger' : 'neutral'}
-        />
-        <MetricCard
-          label="Pass rate (sampled)"
-          value={loading ? '…' : formatPercent(passRate, 0)}
-          hint="Failed feed rows with a zero exit code"
-          tone="accent"
-        />
-        <MetricCard
-          label="Distinct error categories"
-          value={diagnosesQuery.isLoading ? '…' : formatNumber(categories.length)}
-          hint="From stored diagnoses"
-        />
-      </div>
+      <Card className="px-5 py-3.5">
+        <dl className="flex flex-wrap items-center gap-x-8 gap-y-2 text-xs">
+          <div>
+            <dt className="text-[10px] uppercase tracking-wide text-ink-muted">Sampled events</dt>
+            <dd className="mt-0.5 font-mono text-sm font-semibold text-ink tabular-nums">
+              {loading ? '…' : formatNumber(failures.length)}
+              <span className="ml-1.5 text-[11px] font-normal text-ink-muted">
+                ({sampled.length} repo{sampled.length === 1 ? '' : 's'})
+              </span>
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[10px] uppercase tracking-wide text-ink-muted">Failed events</dt>
+            <dd className="mt-0.5 font-mono text-sm font-semibold text-danger tabular-nums">
+              {loading ? '…' : formatNumber(failCount)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[10px] uppercase tracking-wide text-ink-muted">Pass rate (sampled)</dt>
+            <dd className="mt-0.5 font-mono text-sm font-semibold text-accent tabular-nums">
+              {loading ? '…' : formatPercent(passRate, 0)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[10px] uppercase tracking-wide text-ink-muted">Distinct categories</dt>
+            <dd className="mt-0.5 font-mono text-sm font-semibold text-ink tabular-nums">
+              {diagnosesQuery.isLoading ? '…' : formatNumber(categories.length)}
+            </dd>
+          </div>
+        </dl>
+      </Card>
 
       {repositoriesQuery.isError ? (
         <div className="mt-4">

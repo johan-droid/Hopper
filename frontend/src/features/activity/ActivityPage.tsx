@@ -1,6 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
+import { useOnboarding } from '../onboarding/OnboardingProvider';
+import { GUIDANCE_IDS } from '../onboarding/tourDefinitions';
 import { useRepositoriesQuery, useRepoFailuresQuery } from '../../api/hooks';
 import {
   Badge,
@@ -41,6 +43,13 @@ const ActivityPage: React.FC = () => {
   const [status, setStatus] = useState<'all' | 'failed' | 'success'>('all');
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<WorkflowFailure | null>(null);
+  const { recordMilestone } = useOnboarding();
+
+  useEffect(() => {
+    if (selected) {
+      recordMilestone(GUIDANCE_IDS.openedFailure);
+    }
+  }, [selected, recordMilestone]);
 
   const filtered = useMemo(
     () => filterFailures(failures, { query, range, status }),
@@ -80,7 +89,7 @@ const ActivityPage: React.FC = () => {
         }
       />
 
-      <Card>
+      <Card data-tour="activity-feed">
         <CardHeader
           title={activeRepo ? activeRepo.full_name : 'Select a repository'}
           description={
@@ -89,7 +98,7 @@ const ActivityPage: React.FC = () => {
               : 'Activity is fetched per repository because the API scopes the failure feed by repository.'
           }
           actions={
-            <>
+            <div className="flex flex-wrap items-center gap-2" data-tour="activity-filters">
               <label className="sr-only" htmlFor="activity-repo">
                 Repository
               </label>
@@ -143,7 +152,7 @@ const ActivityPage: React.FC = () => {
                 <option value="failed">Failed</option>
                 <option value="success">Passed</option>
               </Select>
-            </>
+            </div>
           }
         />
 

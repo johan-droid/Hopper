@@ -1,0 +1,348 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, Check, X } from 'lucide-react';
+import { Button, IconButton } from '../../components/ui/primitives';
+import { useOnboarding } from './OnboardingProvider';
+
+interface TargetRect {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+const PADDING = 8;
+const POPOVER_WIDTH = 340;
+const POPOVER_GAP = 12;
+
+export function computePopoverPosition(
+  rect: TargetRect | null,
+  viewport: { width: number; height: number },
+  popoverHeight = 220,
+  preferred: 'top' | 'bottom' | 'left' | 'right' | 'auto' = 'auto'
+): { top: number; left: number; isMobile: boolean } {
+  const isMobile = viewport.width < 640;
+  if (isMobile || !rect) {
+    return {
+      top: Math.max(16, Math.round((viewport.height - popoverHeight) / 2)),
+      left: Math.max(16, Math.round((viewport.width - Math.min(POPOVER_WIDTH, viewport.width - 32)) / 2)),
+      isMobile,
+    };
+  }
+
+  const maxLeft = viewport.width - POPOVER_WIDTH - 16;
+  const maxTop = viewport.height - popoverHeight - 16;
+
+  const tryPlace = (dir: 'bottom' | 'top' | 'right' | 'left') => {
+    if (dir === 'bottom' && rect.top + rect.height + POPOVER_GAP + popoverHeight <= viewport.height - 12) {
+      return {
+        top: rect.top + rect.height + POPOVER_GAP,
+        left: Math.min(Math.max(16, rect.left), maxLeft),
+      };
+    }
+    if (dir === 'top' && rect.top - POPOVER_GAP - popoverHeight >= 12) {
+      return {
+        top: rect.top - POPOVER_GAP - popoverHeight,
+        left: Math.min(Math.max(16, rect.left), maxLeft),
+      };
+    }
+    if (dir === 'right' && rect.left + rect.width + POPOVER_GAP + POPOVER_WIDTH <= viewport.width - 12) {
+      return {
+        top: Math.min(Math.max(16, rect.top), maxTop),
+        left: rect.left + rect.width + POPOVER_GAP,
+      };
+    }
+    if (dir === 'left' && rect.left - POPOVER_GAP - POPOVER_WIDTH >= 12) {
+      return {
+        top: Math.min(Math.max(16, rect.top), maxTop),
+        left: rect.left - POPOVER_GAP - POPOVER_WIDTH,
+      };
+    }
+    return null;
+  };
+
+  const order: Array<'bottom' | 'top' | 'right' | 'left'> =
+    preferred === 'auto'
+      ? ['bottom', 'right', 'top', 'left']
+      : [preferred, 'bottom', 'top', 'right', 'left'];
+
+  for (const dir of order) {
+    const placed = tryPlace(dir);
+    if (placed) return { ...placed, isMobile: false };
+  }
+
+  return {
+    top: Math.min(Math.max(16, rect.top + rect.height + POPOVER_GAP), maxTop),
+    left: Math.min(Math.max(16, rect.left), maxLeft),
+    isMobile: false,
+  };
+}
+
+export const TourSpotlightOverlay: React.FC = () => {
+  const { activeTour, activeStep, activeStepIndex, nextStep, prevStep, skipTour, closeTour, finishTour } =
+    useOnboarding();
+
+  const [targetRect, setTargetRect] = useState<TargetRect | null>(null);
+  const [viewport, setViewport] = useState<{ width: number; height: number }>({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    height: typeof window !== 'undefined' ? window.innerHeight : 800,
+  });
+  const [popoverHeight, setPopoverHeight] = useState(220);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Measure target element whenever step changes, viewport resizes, or page scrolls
+  useEffect(() => {
+    if (!activeTour || !activeStep) {
+      setTargetRect(null);
+      return;
+    }
+
+    let rafId = 0;
+    let retryTimer: number | null = null;
+    let attempts = 0;
+
+    const measure = () => {
+      setViewport({ width: window.innerWidth, height: window.innerHeight });
+      const el = document.querySelector(`[data-tour="${activeStep.target}"]`) as HTMLElement | null;
+      if (el) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 || r.height > 0) {
+          setTargetRect({
+            top: Math.max(0, r.top - PADDING),
+            left: Math.max(0, r.left - PADDING),
+            width: r.width + PADDING * 2,
+            height: r.height + PADDING * 2,
+          });
+          return true;
+        }
+      }
+      setTargetRect(null);
+      return false;
+    };
+
+    const locateAndScroll = () => {
+      const el = document.querySelector(`[data-tour="${activeStep.target}"]`) as HTMLElement | null;
+      if (el) {
+        if (typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({
+            behavior: reducedMotion ? 'auto' : 'smooth',
+            block: 'center',
+            inline: 'nearest',
+          });
+        }
+        measure();
+      } else if (attempts < 10) {
+        attempts += 1;
+        retryTimer = window.setTimeout(locateAndScroll, 120);
+      } else {
+        setTargetRect(null);
+      }
+    };
+
+    locateAndScroll();
+
+    const onViewportChange = () => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        measure();
+      });
+    };
+
+    window.addEventListener('resize', onViewportChange, { passive: true });
+    window.addEventListener('scroll', onViewportChange, { passive: true, capture: true });
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      window.removeEventListener('resize', onViewportChange);
+      window.removeEventListener('scroll', onViewportChange, { capture: true });
+    };
+  }, [activeTour, activeStep, reducedMotion]);
+
+  // Measure popover height after render to prevent bottom clipping
+  useLayoutEffect(() => {
+    if (!popoverRef.current) return;
+    const h = popoverRef.current.getBoundingClientRect().height;
+    if (h > 0 && Math.abs(h - popoverHeight) > 4) {
+      setPopoverHeight(h);
+    }
+  }, [activeStep, popoverHeight]);
+
+  // Keyboard handling (Escape closes tour, ArrowRight/ArrowLeft navigates when not typing)
+  useEffect(() => {
+    if (!activeTour) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeTour();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [activeTour, closeTour]);
+
+  if (!activeTour || !activeStep) return null;
+
+  const totalSteps = activeTour.steps.length;
+  const isFirst = activeStepIndex === 0;
+  const isLast = activeStepIndex + 1 >= totalSteps;
+  const progressPct = Math.round(((activeStepIndex + 1) / totalSteps) * 100);
+  const pos = computePopoverPosition(targetRect, viewport, popoverHeight, activeStep.placement ?? 'auto');
+
+  const transitionClass = reducedMotion ? '' : 'transition-all duration-200 ease-out';
+
+  return (
+    <div className="pointer-events-none fixed inset-0 z-50" data-testid="tour-overlay">
+      {/* 4-pane dim backdrop leaving the target element unobstructed & clickable */}
+      {targetRect ? (
+        <>
+          <div
+            className={`pointer-events-auto fixed inset-x-0 top-0 bg-black/55 ${transitionClass}`}
+            style={{ height: Math.max(0, targetRect.top) }}
+            onClick={closeTour}
+            aria-hidden
+          />
+          <div
+            className={`pointer-events-auto fixed left-0 bg-black/55 ${transitionClass}`}
+            style={{
+              top: targetRect.top,
+              height: targetRect.height,
+              width: Math.max(0, targetRect.left),
+            }}
+            onClick={closeTour}
+            aria-hidden
+          />
+          <div
+            className={`pointer-events-auto fixed right-0 bg-black/55 ${transitionClass}`}
+            style={{
+              top: targetRect.top,
+              height: targetRect.height,
+              left: targetRect.left + targetRect.width,
+            }}
+            onClick={closeTour}
+            aria-hidden
+          />
+          <div
+            className={`pointer-events-auto fixed inset-x-0 bottom-0 bg-black/55 ${transitionClass}`}
+            style={{ top: targetRect.top + targetRect.height }}
+            onClick={closeTour}
+            aria-hidden
+          />
+          {/* Subtle spotlight ring */}
+          <div
+            data-testid="tour-spotlight"
+            className={`pointer-events-none fixed rounded-lg border-2 border-accent shadow-[0_0_0_2px_rgba(6,182,212,0.18)] ${transitionClass}`}
+            style={{
+              top: targetRect.top,
+              left: targetRect.left,
+              width: targetRect.width,
+              height: targetRect.height,
+            }}
+            aria-hidden
+          />
+        </>
+      ) : (
+        <div
+          className="pointer-events-auto fixed inset-0 bg-black/55"
+          onClick={closeTour}
+          aria-hidden
+        />
+      )}
+
+      {/* Floating Tour Callout (Desktop/Tablet) or Bottom Sheet (Mobile) */}
+      <div
+        ref={popoverRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tour-step-title"
+        aria-describedby="tour-step-body"
+        data-testid="tour-popover"
+        style={
+          pos.isMobile
+            ? undefined
+            : {
+                top: pos.top,
+                left: pos.left,
+                width: POPOVER_WIDTH,
+              }
+        }
+        className={
+          pos.isMobile
+            ? `pointer-events-auto fixed inset-x-3 bottom-3 z-50 rounded-lg border border-hairline bg-raised p-4 shadow-raised ${transitionClass}`
+            : `pointer-events-auto fixed z-50 rounded-lg border border-hairline bg-raised p-4 shadow-raised ${transitionClass}`
+        }
+      >
+        {/* Header & Progress */}
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[10px] font-medium uppercase tracking-wider text-accent">
+              {activeTour.title}
+            </p>
+            <h3 id="tour-step-title" className="mt-0.5 text-sm font-semibold text-ink">
+              {activeStep.title}
+            </h3>
+          </div>
+          <IconButton label="Close tour" size="sm" onClick={closeTour}>
+            <X className="h-3.5 w-3.5" aria-hidden />
+          </IconButton>
+        </div>
+
+        <p id="tour-step-body" className="mt-2 text-xs leading-relaxed text-ink-secondary">
+          {activeStep.body}
+        </p>
+
+        {!targetRect && activeStep.missingTargetHint ? (
+          <p className="mt-2 rounded border border-hairline bg-inset px-2.5 py-1.5 text-[11px] text-ink-muted">
+            {activeStep.missingTargetHint}
+          </p>
+        ) : null}
+
+        {/* Progress Bar */}
+        <div className="mt-3">
+          <div className="flex items-center justify-between text-[11px] text-ink-muted" aria-live="polite">
+            <span>
+              Step {activeStepIndex + 1} of {totalSteps}
+            </span>
+            <span>{progressPct}%</span>
+          </div>
+          <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-inset">
+            <div
+              className={`h-full rounded-full bg-accent ${transitionClass}`}
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Navigation Controls */}
+        <div className="mt-4 flex items-center justify-between gap-2">
+          <Button variant="ghost" size="sm" onClick={skipTour}>
+            Skip
+          </Button>
+          <div className="flex items-center gap-1.5">
+            {!isFirst ? (
+              <Button variant="secondary" size="sm" onClick={prevStep}>
+                <ArrowLeft className="h-3 w-3" aria-hidden />
+                Back
+              </Button>
+            ) : null}
+            {isLast ? (
+              <Button variant="primary" size="sm" onClick={finishTour}>
+                <Check className="h-3 w-3" aria-hidden />
+                Finish
+              </Button>
+            ) : (
+              <Button variant="primary" size="sm" onClick={nextStep}>
+                Next
+                <ArrowRight className="h-3 w-3" aria-hidden />
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

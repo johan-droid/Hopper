@@ -290,3 +290,34 @@ export const DiagnosisHistoryItemSchema = z.object({
   createdAt: z.string(),
 });
 export type DiagnosisHistoryItem = z.infer<typeof DiagnosisHistoryItemSchema>;
+
+// ---------------------------------------------------------------------------
+// 9. Adaptive Onboarding State
+// ---------------------------------------------------------------------------
+
+export const GuidanceLifecycleStatusSchema = z.enum([
+  'not_seen',
+  'shown',
+  'dismissed',
+  'skipped',
+  'completed',
+  'expired',
+  'superseded',
+]);
+export type GuidanceLifecycleStatus = z.infer<typeof GuidanceLifecycleStatusSchema>;
+
+export const OnboardingStateRecordSchema = z.object({
+  id: z.string().optional(),
+  user_profile_id: z.string().optional(),
+  workspace_id: z.string().nullable().optional(),
+  guidance_id: z.string(),
+  guidance_version: z.number().int().default(1),
+  lifecycle_status: GuidanceLifecycleStatusSchema,
+  first_shown_at: z.string().nullable().optional(),
+  last_shown_at: z.string().nullable().optional(),
+  completed_at: z.string().nullable().optional(),
+  dismissed_at: z.string().nullable().optional(),
+  expires_at: z.string().nullable().optional(),
+  updated_at: z.string().optional(),
+});
+export type OnboardingStateRecord = z.infer<typeof OnboardingStateRecordSchema>;
