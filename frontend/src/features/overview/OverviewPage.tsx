@@ -254,7 +254,7 @@ const OverviewPage: React.FC = () => {
                 aria-pressed={windowDays === option.days}
                 onClick={() => setWindowDays(option.days)}
                 className={
-                  'px-2.5 py-1 text-[11px] font-medium transition-colors ' +
+                  'px-2.5 py-1 text-[11px] font-medium transition-[color,background-color] duration-fast ease-standard ' +
                   (windowDays === option.days
                     ? 'bg-overlay text-ink'
                     : 'text-ink-muted hover:bg-overlay/50 hover:text-ink-secondary')

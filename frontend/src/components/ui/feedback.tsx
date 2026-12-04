@@ -66,7 +66,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     <ToastContext.Provider value={api}>
       {children}
       <div
-        className="pointer-events-none fixed bottom-4 right-4 z-50 flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2"
+        className="pointer-events-none fixed bottom-4 right-4 z-layer-toast flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2"
         aria-live="polite"
         aria-atomic="false"
       >
@@ -76,7 +76,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             <div
               key={toast.id}
               className={cn(
-                'pointer-events-auto flex items-start gap-2 rounded-md border bg-raised px-3 py-2.5 shadow-raised',
+                'toast-enter pointer-events-auto flex items-start gap-2 rounded-md border bg-raised px-3 py-2.5 shadow-raised',
                 tone.className
               )}
             >
@@ -124,9 +124,13 @@ export const Tooltip: React.FC<{
     <span
       role="tooltip"
       className={cn(
-        'pointer-events-none absolute left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded border border-hairline bg-raised px-2 py-1 text-[10px] text-ink-secondary opacity-0 shadow-raised transition-opacity duration-100',
-        'group-hover/tooltip:opacity-100 group-focus-within/tooltip:opacity-100',
-        side === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+        'pointer-events-none absolute left-1/2 z-layer-floating -translate-x-1/2 whitespace-nowrap rounded border border-hairline bg-raised px-2 py-1 text-[10px] text-ink-secondary opacity-0 shadow-raised',
+        'transition-[opacity,transform] duration-fast ease-standard',
+        'group-hover/tooltip:translate-y-0 group-hover/tooltip:opacity-100 group-hover/tooltip:delay-100',
+        'group-focus-within/tooltip:translate-y-0 group-focus-within/tooltip:opacity-100 group-focus-within/tooltip:delay-0',
+        side === 'top'
+          ? 'bottom-full mb-1.5 motion-safe:translate-y-1'
+          : 'top-full mt-1.5 motion-safe:-translate-y-1'
       )}
     >
       {label}

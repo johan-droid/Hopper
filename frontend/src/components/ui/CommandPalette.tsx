@@ -23,7 +23,10 @@ export const CommandPalette: React.FC = () => {
   const setTheme = useUiStore((state) => state.setTheme);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [mounted, setMounted] = useState(open);
+  const [closing, setClosing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const previouslyFocused = useRef<HTMLElement | null>(null);
 
   const commands = useMemo<Command[]>(() => {
     const navigation = NAV_GROUPS.flatMap((group) =>
@@ -91,12 +94,27 @@ export const CommandPalette: React.FC = () => {
 
   useEffect(() => {
     if (open) {
+      previouslyFocused.current = document.activeElement as HTMLElement | null;
+      setMounted(true);
+      setClosing(false);
       setQuery('');
-      window.setTimeout(() => inputRef.current?.focus(), 0);
+      const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 0);
+      return () => window.clearTimeout(focusTimer);
     }
-  }, [open]);
+    if (!mounted) return;
+    setClosing(true);
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const closeTimer = window.setTimeout(() => {
+      setMounted(false);
+      setClosing(false);
+      previouslyFocused.current?.focus();
+    }, reduced ? 80 : 140);
+    return () => window.clearTimeout(closeTimer);
+  }, [open, mounted]);
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   const handleKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === 'ArrowDown') {
@@ -116,13 +134,21 @@ export const CommandPalette: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 p-4 pt-[12vh] backdrop-blur-sm">
+    <div
+      className={cn(
+        'fixed inset-0 z-layer-modal flex items-start justify-center overscroll-contain bg-black/60 p-4 pt-[12vh] backdrop-blur-[2px]',
+        closing ? 'modal-backdrop-exit pointer-events-none' : 'modal-backdrop-enter'
+      )}
+    >
       <div className="absolute inset-0" aria-hidden onClick={() => setOpen(false)} />
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
-        className="relative w-full max-w-xl overflow-hidden rounded-lg border border-hairline bg-raised shadow-raised"
+        className={cn(
+          'relative w-full max-w-xl overflow-hidden rounded-lg border border-hairline bg-raised shadow-raised',
+          closing ? 'modal-panel-exit' : 'modal-panel-enter'
+        )}
       >
         <div className="flex items-center gap-2 border-b border-hairline px-3">
           <Search className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
@@ -160,7 +186,7 @@ export const CommandPalette: React.FC = () => {
                       setOpen(false);
                     }}
                     className={cn(
-                      'flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs',
+                      'flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs transition-colors duration-instant ease-standard',
                       index === activeIndex ? 'bg-overlay text-ink' : 'text-ink-secondary'
                     )}
                   >

@@ -56,7 +56,7 @@ export const ContextualHelp: React.FC<ContextualHelpProps> = ({ title, body, cla
           id={id}
           role="dialog"
           aria-label={title}
-          className="absolute left-0 top-full z-40 mt-1.5 w-64 max-w-[calc(100vw-2rem)] rounded-md border border-hairline bg-raised p-3 text-left shadow-raised sm:w-72"
+          className="dropdown-enter absolute left-0 top-full z-layer-floating mt-1.5 w-64 max-w-[calc(100vw-2rem)] origin-top-left rounded-md border border-hairline bg-raised p-3 text-left shadow-raised sm:w-72"
         >
           <div className="flex items-start justify-between gap-2">
             <p className="text-xs font-semibold text-ink">{title}</p>

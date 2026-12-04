@@ -165,8 +165,8 @@ const RepositoriesPage: React.FC = () => {
               loading={syncMutation.isPending}
               className="inline-flex items-center gap-1.5"
             >
-              <RefreshCw className={`h-3 w-3 ${syncMutation.isPending ? 'animate-spin' : ''}`} />
-              Sync with GitHub
+              {!syncMutation.isPending ? <RefreshCw className="h-3 w-3" aria-hidden /> : null}
+              {syncMutation.isPending ? 'Syncing…' : 'Sync with GitHub'}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => void repositoriesQuery.refetch()} loading={repositoriesQuery.isFetching}>
               Refresh
@@ -175,7 +175,16 @@ const RepositoriesPage: React.FC = () => {
         }
       />
 
-      <Card data-tour="repository-list">
+      <Card data-tour="repository-list" className="relative overflow-hidden">
+        {syncMutation.isPending ? (
+          <div
+            role="status"
+            aria-label="Synchronizing repositories with GitHub"
+            className="h-0.5 w-full overflow-hidden bg-inset"
+          >
+            <div className="animate-indeterminate h-full w-1/2 bg-accent" />
+          </div>
+        ) : null}
         <CardHeader
           title={
             filtered.length !== repositories.length

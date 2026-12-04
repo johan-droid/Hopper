@@ -38,7 +38,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
       {/* Mobile scrim */}
       <div
         className={cn(
-          'fixed inset-0 z-30 bg-black/60 backdrop-blur-sm transition-opacity md:hidden',
+          'fixed inset-0 z-layer-scrim bg-black/60 backdrop-blur-[2px] transition-opacity duration-sidebar ease-standard md:hidden',
           mobileOpen ? 'opacity-100' : 'pointer-events-none opacity-0'
         )}
         aria-hidden
@@ -50,8 +50,8 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
         aria-hidden={!isDesktop && !mobileOpen ? true : undefined}
         inert={!isDesktop && !mobileOpen ? true : undefined}
         className={cn(
-          'fixed inset-y-0 left-0 z-40 flex flex-col border-r border-hairline bg-raised',
-          'transition-[width,transform] duration-200 ease-standard md:static md:translate-x-0',
+          'fixed inset-y-0 left-0 z-layer-modal flex flex-col border-r border-hairline bg-raised md:z-layer-shell',
+          'transition-[width,transform] duration-sidebar ease-standard md:static md:translate-x-0',
           collapsed ? 'md:w-[68px]' : 'md:w-60',
           'w-64',
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
@@ -61,15 +61,20 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
           <NavLink
             to={ROUTES.overview}
             data-tour="hopper-logo"
-            className="flex min-w-0 items-center gap-2 rounded-md px-1 py-1 hover:bg-overlay/60"
+            className="flex min-w-0 items-center gap-2 rounded-md px-1 py-1 transition-colors duration-fast hover:bg-overlay/60"
             onClick={onCloseMobile}
           >
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-accent text-accent-contrast">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-accent text-accent-contrast transition-transform duration-instant motion-safe:group-hover:scale-105">
               <Zap className="h-4 w-4" aria-hidden />
             </span>
-            {!collapsed ? (
-              <span className="truncate text-sm font-semibold tracking-tight text-ink">Hopper</span>
-            ) : null}
+            <span
+              className={cn(
+                'truncate text-sm font-semibold tracking-tight text-ink transition-[opacity,transform] duration-fast ease-standard',
+                collapsed && 'md:w-0 md:overflow-hidden md:opacity-0'
+              )}
+            >
+              Hopper
+            </span>
           </NavLink>
 
           <div className="flex items-center gap-1">
@@ -157,7 +162,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                         title={collapsed ? item.label : undefined}
                         className={({ isActive }) =>
                           cn(
-                            'group relative flex items-center gap-2.5 rounded-md px-2 py-1.5 text-xs transition-colors',
+                            'group relative flex items-center gap-2.5 rounded-md px-2 py-1.5 text-xs transition-[color,background-color] duration-fast ease-standard',
                             'focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
                             isActive
                               ? 'bg-accent/10 font-medium text-ink'
@@ -170,18 +175,27 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                             <span
                               aria-hidden
                               className={cn(
-                                'absolute inset-y-1 left-0 w-0.5 rounded-full bg-accent transition-opacity',
-                                isActive ? 'opacity-100' : 'opacity-0'
+                                'absolute inset-y-1 left-0 w-0.5 rounded-full bg-accent transition-[opacity,transform] duration-fast ease-standard',
+                                isActive ? 'scale-y-100 opacity-100' : 'scale-y-50 opacity-0'
                               )}
                             />
                             <Icon
                               className={cn(
-                                'h-4 w-4 shrink-0',
-                                isActive ? 'text-accent' : 'text-ink-muted group-hover:text-ink-secondary'
+                                'h-4 w-4 shrink-0 transition-[color,transform] duration-fast ease-standard',
+                                isActive
+                                  ? 'text-accent'
+                                  : 'text-ink-muted group-hover:text-ink-secondary motion-safe:group-hover:translate-x-[1px]'
                               )}
                               aria-hidden
                             />
-                            <span className={cn('truncate', collapsed && 'md:sr-only')}>{item.label}</span>
+                            <span
+                              className={cn(
+                                'truncate transition-[opacity,transform] duration-fast ease-standard',
+                                collapsed && 'md:sr-only'
+                              )}
+                            >
+                              {item.label}
+                            </span>
                           </>
                         )}
                       </NavLink>

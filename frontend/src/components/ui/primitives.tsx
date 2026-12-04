@@ -38,15 +38,15 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function 
       ref={ref}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex items-center justify-center rounded-md font-medium transition-colors duration-[var(--motion-fast)]',
-        'disabled:cursor-not-allowed',
+        'inline-flex items-center justify-center rounded-md font-medium transition-[color,background-color,border-color,transform,box-shadow] duration-instant ease-standard',
+        'motion-safe:active:scale-[0.98] disabled:cursor-not-allowed disabled:active:scale-100',
         BUTTON_VARIANTS[variant],
         BUTTON_SIZES[size],
         className
       )}
       {...props}
     >
-      {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null}
+      {loading ? <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden /> : null}
       {children}
     </button>
   );
@@ -68,8 +68,8 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(f
       aria-label={label}
       title={label}
       className={cn(
-        'inline-flex items-center justify-center rounded-md text-ink-secondary transition-colors',
-        'hover:bg-overlay hover:text-ink disabled:cursor-not-allowed disabled:text-ink-muted',
+        'inline-flex items-center justify-center rounded-md text-ink-secondary transition-[color,background-color,transform] duration-instant ease-standard',
+        'hover:bg-overlay hover:text-ink motion-safe:active:scale-[0.96] disabled:cursor-not-allowed disabled:text-ink-muted disabled:active:scale-100',
         size === 'sm' ? 'h-7 w-7' : 'h-8 w-8',
         className
       )}
@@ -130,9 +130,9 @@ export const StatusDot: React.FC<{ tone?: Tone; pulse?: boolean; className?: str
   <span
     aria-hidden
     className={cn(
-      'inline-block h-1.5 w-1.5 shrink-0 rounded-full',
+      'inline-block h-1.5 w-1.5 shrink-0 rounded-full transition-colors duration-fast',
       DOT_COLORS[tone],
-      pulse && 'animate-pulse',
+      pulse && 'motion-safe:animate-pulse',
       className
     )}
   />
@@ -280,13 +280,13 @@ export const Spinner: React.FC<{ className?: string; label?: string }> = ({
   label = 'Loading',
 }) => (
   <span role="status" aria-label={label} className={cn('inline-flex items-center gap-2', className)}>
-    <Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden />
+    <Loader2 className="h-4 w-4 motion-safe:animate-spin text-accent" aria-hidden />
     <span className="sr-only">{label}</span>
   </span>
 );
 
 export const Skeleton: React.FC<{ className?: string }> = ({ className }) => (
-  <div className={cn('animate-pulse rounded-md bg-overlay', className)} aria-hidden />
+  <div className={cn('motion-safe:animate-pulse rounded-md bg-overlay', className)} aria-hidden />
 );
 
 export const EmptyState: React.FC<{

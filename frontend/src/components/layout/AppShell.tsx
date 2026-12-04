@@ -17,7 +17,7 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
       <div className="flex min-h-screen bg-canvas">
         <a
           href="#main-content"
-          className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-raised focus:px-3 focus:py-2 focus:text-xs focus:text-ink"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-layer-modal focus:rounded-md focus:bg-raised focus:px-3 focus:py-2 focus:text-xs focus:text-ink"
         >
           Skip to content
         </a>

@@ -25,6 +25,20 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
   const setTheme = useUiStore((state) => state.setTheme);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const userMenuTriggerRef = React.useRef<HTMLButtonElement>(null);
+
+  React.useEffect(() => {
+    if (!userMenuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setUserMenuOpen(false);
+        userMenuTriggerRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [userMenuOpen]);
 
   const healthy = health?.status === 'healthy';
   const statusTone = healthLoading ? 'neutral' : healthError ? 'danger' : healthy ? 'success' : 'warning';
@@ -69,7 +83,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
     'Console';
 
   return (
-    <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-hairline bg-raised/95 px-3 backdrop-blur md:px-5">
+    <header className="sticky top-0 z-layer-shell flex h-14 items-center gap-3 border-b border-hairline bg-raised/95 px-3 backdrop-blur-sm md:px-5">
       <IconButton label="Open navigation" className="md:hidden" onClick={onOpenMobileNav}>
         <Menu className="h-4 w-4" aria-hidden />
       </IconButton>
@@ -124,11 +138,12 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
       {isAuthenticated ? (
         <div className="relative" data-tour="user-menu">
           <button
+            ref={userMenuTriggerRef}
             type="button"
             onClick={() => setUserMenuOpen((open) => !open)}
             aria-haspopup="menu"
             aria-expanded={userMenuOpen}
-            className="flex h-8 items-center gap-2 rounded-md border border-hairline px-2 text-xs text-ink-secondary hover:text-ink"
+            className="flex h-8 items-center gap-2 rounded-md border border-hairline px-2 text-xs text-ink-secondary transition-colors duration-fast hover:text-ink"
           >
             {user?.avatar_url || user?.avatarUrl ? (
               <img
@@ -148,10 +163,10 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
 
           {userMenuOpen ? (
             <>
-              <div className="fixed inset-0 z-10" aria-hidden onClick={() => setUserMenuOpen(false)} />
+              <div className="fixed inset-0 z-layer-floating" aria-hidden onClick={() => setUserMenuOpen(false)} />
               <div
                 role="menu"
-                className="absolute right-0 z-20 mt-1 w-56 overflow-hidden rounded-md border border-hairline bg-raised py-1 shadow-raised"
+                className="dropdown-enter absolute right-0 z-layer-floating mt-1 w-56 origin-top-right overflow-hidden rounded-md border border-hairline bg-raised py-1 shadow-raised"
               >
                 <div className="border-b border-hairline px-3 py-2">
                   <p className="truncate text-xs font-medium text-ink">
@@ -174,7 +189,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
                     void handleSyncGitHub();
                   }}
                 >
-                  <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                  <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'motion-safe:animate-spin' : ''}`} />
                   Sync GitHub Resources
                 </button>
                 <button

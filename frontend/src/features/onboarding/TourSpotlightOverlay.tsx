@@ -193,10 +193,12 @@ export const TourSpotlightOverlay: React.FC = () => {
   const progressPct = Math.round(((activeStepIndex + 1) / totalSteps) * 100);
   const pos = computePopoverPosition(targetRect, viewport, popoverHeight, activeStep.placement ?? 'auto');
 
-  const transitionClass = reducedMotion ? '' : 'transition-all duration-200 ease-out';
+  const transitionClass = reducedMotion
+    ? 'transition-opacity duration-fast ease-standard'
+    : 'transition-[top,left,width,height,opacity,transform] duration-panel ease-enter';
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-50" data-testid="tour-overlay">
+    <div className="pointer-events-none fixed inset-0 z-layer-modal" data-testid="tour-overlay">
       {/* 4-pane dim backdrop leaving the target element unobstructed & clickable */}
       {targetRect ? (
         <>
@@ -272,8 +274,8 @@ export const TourSpotlightOverlay: React.FC = () => {
         }
         className={
           pos.isMobile
-            ? `pointer-events-auto fixed inset-x-3 bottom-3 z-50 rounded-lg border border-hairline bg-raised p-4 shadow-raised ${transitionClass}`
-            : `pointer-events-auto fixed z-50 rounded-lg border border-hairline bg-raised p-4 shadow-raised ${transitionClass}`
+            ? `pointer-events-auto fixed inset-x-3 bottom-3 z-layer-modal rounded-lg border border-hairline bg-raised p-4 shadow-raised ${transitionClass}`
+            : `pointer-events-auto fixed z-layer-modal rounded-lg border border-hairline bg-raised p-4 shadow-raised ${transitionClass}`
         }
       >
         {/* Header & Progress */}
@@ -311,7 +313,11 @@ export const TourSpotlightOverlay: React.FC = () => {
           </div>
           <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-inset">
             <div
-              className={`h-full rounded-full bg-accent ${transitionClass}`}
+              className={
+                reducedMotion
+                  ? 'h-full rounded-full bg-accent'
+                  : 'h-full rounded-full bg-accent transition-[width] duration-panel ease-standard'
+              }
               style={{ width: `${progressPct}%` }}
             />
           </div>

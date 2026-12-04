@@ -1,7 +1,7 @@
 import React from 'react';
 import { cn } from '../../lib/cn';
 import { Button, Skeleton } from './primitives';
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react';
 
 export interface Column<T> {
   id: string;
@@ -99,7 +99,7 @@ export function DataTable<T>({
                 className={cn(
                   'border-b border-hairline/60 last:border-0',
                   interactive &&
-                    'cursor-pointer transition-colors hover:bg-overlay/50 focus-visible:bg-overlay/60'
+                    'cursor-pointer transition-colors duration-fast ease-standard hover:bg-overlay/50 focus-visible:bg-overlay/60'
                 )}
               >
                 {columns.map((column) => (
@@ -138,18 +138,20 @@ export const SortHeader: React.FC<SortHeaderProps> = ({ label, direction, onTogg
     type="button"
     onClick={onToggle}
     className={cn(
-      'group inline-flex items-center gap-1 rounded text-[11px] font-medium uppercase tracking-wide transition-colors',
+      'group inline-flex items-center gap-1 rounded text-[11px] font-medium uppercase tracking-wide transition-colors duration-fast ease-standard',
       direction ? 'text-ink' : 'text-ink-muted hover:text-ink-secondary'
     )}
   >
     {label}
-    {direction === 'ascending' ? (
-      <ArrowUp className="h-3 w-3" aria-hidden />
-    ) : direction === 'descending' ? (
-      <ArrowDown className="h-3 w-3" aria-hidden />
-    ) : (
-      <ArrowUp className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-40" aria-hidden />
-    )}
+    <ArrowUp
+      className={cn(
+        'h-3 w-3 transition-[transform,opacity] duration-fast ease-standard',
+        direction === 'ascending' && 'rotate-0 opacity-100',
+        direction === 'descending' && 'rotate-180 opacity-100',
+        !direction && 'opacity-0 group-hover:opacity-40'
+      )}
+      aria-hidden
+    />
   </button>
 );
 

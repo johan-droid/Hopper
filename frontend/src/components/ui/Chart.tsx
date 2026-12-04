@@ -218,7 +218,11 @@ export const StackedBand: React.FC<{
         {segments.map((segment) => (
           <div
             key={segment.label}
-            className={cn('h-full min-w-[3%]', TONE_FILL_SOFT[segment.tone], 'opacity-80')}
+            className={cn(
+              'h-full min-w-[3%] transition-[width] duration-panel ease-standard',
+              TONE_FILL_SOFT[segment.tone],
+              'opacity-80'
+            )}
             style={{ width: `${(segment.value / total) * 100}%` }}
           />
         ))}
@@ -264,7 +268,7 @@ export const HealthRing: React.FC<{
           strokeLinecap="round"
           strokeDasharray={`${clamped} ${100 - clamped}`}
           strokeDashoffset="25"
-          className={cn(TONE_STROKE[tone], 'transition-[stroke-dasharray] duration-500')}
+          className={cn(TONE_STROKE[tone], 'transition-[stroke-dasharray] duration-panel ease-enter')}
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">

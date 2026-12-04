@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { cn } from '../../lib/cn';
 import { IconButton } from './primitives';
 import { X } from 'lucide-react';
@@ -14,9 +14,13 @@ export interface DialogProps {
   initialFocusRef?: React.RefObject<HTMLElement>;
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 /**
- * Accessible modal: labelled by its heading, closes on Escape, traps the initial
- * focus, and restores focus to the trigger on close.
+ * Accessible modal: labelled by its heading, closes on Escape, traps focus
+ * within the dialog, animates entry/exit without body scroll-lock layout shift,
+ * and restores focus to the trigger on close.
  */
 export const Dialog: React.FC<DialogProps> = ({
   open,
@@ -28,36 +32,83 @@ export const Dialog: React.FC<DialogProps> = ({
   className,
   initialFocusRef,
 }) => {
+  const titleId = useId();
+  const descriptionId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
+  const [mounted, setMounted] = useState(open);
+  const [closing, setClosing] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      setClosing(false);
+      return;
+    }
+    if (!mounted) return;
+    setClosing(true);
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const timer = window.setTimeout(() => {
+      setMounted(false);
+      setClosing(false);
+    }, reduced ? 80 : 150);
+    return () => window.clearTimeout(timer);
+  }, [open, mounted]);
 
   useEffect(() => {
     if (!open) return;
     previouslyFocused.current = document.activeElement as HTMLElement | null;
-    const target = initialFocusRef?.current ?? containerRef.current;
-    target?.focus();
+    const focusTimer = window.setTimeout(() => {
+      const target = initialFocusRef?.current ?? containerRef.current;
+      target?.focus();
+    }, 0);
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
         onClose();
+        return;
+      }
+      if (event.key === 'Tab' && containerRef.current) {
+        const focusable = Array.from(
+          containerRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+        ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+        if (focusable.length === 0) {
+          event.preventDefault();
+          containerRef.current.focus();
+          return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && (document.activeElement === first || document.activeElement === containerRef.current)) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     };
     document.addEventListener('keydown', onKeyDown);
-    const { overflow } = document.body.style;
-    document.body.style.overflow = 'hidden';
 
     return () => {
+      window.clearTimeout(focusTimer);
       document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = overflow;
       previouslyFocused.current?.focus();
     };
   }, [open, onClose, initialFocusRef]);
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 pt-[10vh] backdrop-blur-sm">
+    <div
+      className={cn(
+        'fixed inset-0 z-layer-modal flex items-start justify-center overflow-y-auto overscroll-contain bg-black/60 p-4 pt-[10vh] backdrop-blur-[2px]',
+        closing ? 'modal-backdrop-exit pointer-events-none' : 'modal-backdrop-enter'
+      )}
+    >
       <div
         className="absolute inset-0"
         aria-hidden
@@ -67,22 +118,23 @@ export const Dialog: React.FC<DialogProps> = ({
         ref={containerRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="dialog-title"
-        aria-describedby={description ? 'dialog-description' : undefined}
+        aria-labelledby={titleId}
+        aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
         className={cn(
           'relative w-full max-w-lg rounded-lg border border-hairline bg-raised shadow-raised',
           'focus:outline-none',
+          closing ? 'modal-panel-exit' : 'modal-panel-enter',
           className
         )}
       >
         <div className="flex items-start justify-between gap-4 border-b border-hairline px-5 py-3.5">
           <div>
-            <h2 id="dialog-title" className="text-sm font-semibold text-ink">
+            <h2 id={titleId} className="text-sm font-semibold text-ink">
               {title}
             </h2>
             {description ? (
-              <p id="dialog-description" className="mt-0.5 text-xs text-ink-secondary">
+              <p id={descriptionId} className="mt-0.5 text-xs text-ink-secondary">
                 {description}
               </p>
             ) : null}
