@@ -124,7 +124,7 @@ npm run lint
 # 2. Backend test suite (33 test files / 226 tests)
 npm test
 
-# 3. Frontend test suite (4 test files / 34 tests)
+# 3. Frontend test suite (5 test files / 43 tests)
 npm run test:frontend
 
 # 4. Production build check

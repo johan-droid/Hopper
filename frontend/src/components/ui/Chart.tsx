@@ -1,10 +1,235 @@
 import React from 'react';
 import { cn } from '../../lib/cn';
+import type { Tone } from './primitives';
 
 export interface SeriesPoint {
   label: string;
   value: number;
 }
+
+const TONE_STROKE: Record<Tone, string> = {
+  neutral: 'stroke-ink-muted',
+  accent: 'stroke-accent',
+  success: 'stroke-success',
+  warning: 'stroke-warning',
+  danger: 'stroke-danger',
+  info: 'stroke-info',
+};
+
+const TONE_TEXT: Record<Tone, string> = {
+  neutral: 'text-ink-secondary',
+  accent: 'text-accent',
+  success: 'text-success',
+  warning: 'text-warning',
+  danger: 'text-danger',
+  info: 'text-info',
+};
+
+const TONE_FILL_SOFT: Record<Tone, string> = {
+  neutral: 'bg-ink-muted',
+  accent: 'bg-accent',
+  success: 'bg-success',
+  warning: 'bg-warning',
+  danger: 'bg-danger',
+  info: 'bg-info',
+};
+
+/* SVG gradient stops need explicit stop-color, not background utilities. */
+const TONE_STOP: Record<Tone, string> = {
+  neutral: '[stop-color:rgb(var(--text-muted))]',
+  accent: '[stop-color:rgb(var(--accent))]',
+  success: '[stop-color:rgb(var(--success))]',
+  warning: '[stop-color:rgb(var(--warning))]',
+  danger: '[stop-color:rgb(var(--danger))]',
+  info: '[stop-color:rgb(var(--info))]',
+};
+
+/**
+ * Dependency-free SVG area chart for trends. The viewBox is stretched with
+ * `preserveAspectRatio="none"` so the plot fills its container; strokes opt out
+ * of that distortion via `vector-effect="non-scaling-stroke"`. Like BarChart,
+ * the data is mirrored in a screen-reader table so the chart is not
+ * imagery-only.
+ */
+export const AreaChart: React.FC<{
+  data: SeriesPoint[];
+  title: string;
+  valueLabel: string;
+  tone?: Tone;
+  height?: number;
+  className?: string;
+  emptyMessage?: string;
+}> = ({ data, title, valueLabel, tone = 'accent', height = 160, className, emptyMessage }) => {
+  const gradientId = React.useId();
+
+  if (data.length === 0) {
+    return (
+      <p className={cn('px-5 py-10 text-center text-xs text-ink-muted', className)}>
+        {emptyMessage ?? 'No data for this period.'}
+      </p>
+    );
+  }
+
+  const max = Math.max(...data.map((point) => point.value), 1);
+  const W = 100;
+  const H = 40;
+  const top = 2;
+  const usable = H - top - 2;
+  const stepX = data.length > 1 ? W / (data.length - 1) : 0;
+  const points = data.map((point, index) => {
+    const x = index * stepX;
+    const y = top + usable - (point.value / max) * usable;
+    return [x, y] as const;
+  });
+  const line = points.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
+  const area = `0,${H} ${line} ${W},${H}`;
+
+  return (
+    <figure className={cn('px-5 pb-4 pt-2', className)}>
+      <figcaption className="sr-only">
+        {title}. {valueLabel}.
+      </figcaption>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        preserveAspectRatio="none"
+        style={{ height }}
+        className="w-full"
+        aria-hidden
+      >
+        <defs>
+          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" className={TONE_STOP[tone]} stopOpacity="0.32" />
+            <stop offset="100%" stopColor="transparent" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {[0.25, 0.5, 0.75].map((fraction) => (
+          <line
+            key={fraction}
+            x1="0"
+            x2={W}
+            y1={top + usable * fraction}
+            y2={top + usable * fraction}
+            className="stroke-hairline"
+            strokeWidth="1"
+            vectorEffect="non-scaling-stroke"
+          />
+        ))}
+        <polygon points={area} fill={`url(#${gradientId})`} />
+        <polyline
+          points={line}
+          fill="none"
+          strokeWidth="2"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          vectorEffect="non-scaling-stroke"
+          className={TONE_STROKE[tone]}
+        />
+      </svg>
+      <div className="mt-2 flex justify-between text-[10px] text-ink-muted">
+        <span>{data[0]?.label}</span>
+        <span>{data[data.length - 1]?.label}</span>
+      </div>
+      <table className="sr-only">
+        <caption>{title}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Bucket</th>
+            <th scope="col">{valueLabel}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.map((point) => (
+            <tr key={point.label}>
+              <th scope="row">{point.label}</th>
+              <td>{point.value}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </figure>
+  );
+};
+
+/**
+ * A single proportional band showing the composition of a whole (e.g. failure
+ * categories). Deliberately shows relative shares, not absolute counts — the
+ * shapes matter more than the digits.
+ */
+export const StackedBand: React.FC<{
+  segments: Array<{ label: string; value: number; tone: Tone }>;
+  className?: string;
+  emptyMessage?: string;
+}> = ({ segments, className, emptyMessage }) => {
+  const total = segments.reduce((sum, segment) => sum + segment.value, 0);
+  if (total === 0 || segments.length === 0) {
+    return <p className={cn('px-5 py-8 text-center text-xs text-ink-muted', className)}>{emptyMessage ?? 'No data.'}</p>;
+  }
+
+  return (
+    <div className={cn('px-5 pb-5 pt-2', className)}>
+      <div
+        className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full"
+        role="img"
+        aria-label={segments.map((segment) => `${segment.label} ${Math.round((segment.value / total) * 100)}%`).join(', ')}
+      >
+        {segments.map((segment) => (
+          <div
+            key={segment.label}
+            className={cn('h-full min-w-[3%]', TONE_FILL_SOFT[segment.tone], 'opacity-80')}
+            style={{ width: `${(segment.value / total) * 100}%` }}
+          />
+        ))}
+      </div>
+      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5">
+        {segments.map((segment) => (
+          <li key={segment.label} className="flex items-center gap-1.5 text-[11px] text-ink-secondary">
+            <span className={cn('h-2 w-2 rounded-full', TONE_FILL_SOFT[segment.tone])} aria-hidden />
+            <span className="max-w-[10rem] truncate">{segment.label}</span>
+            <span className="font-mono text-ink-muted">{Math.round((segment.value / total) * 100)}%</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+};
+
+/**
+ * Radial gauge for a single 0-100 score. The numeric score is the only figure
+ * on the dashboard hero; everything around it stays qualitative.
+ */
+export const HealthRing: React.FC<{
+  percent: number;
+  tone: Tone;
+  caption: string;
+  size?: number;
+  className?: string;
+}> = ({ percent, tone, caption, size = 96, className }) => {
+  const clamped = Math.min(100, Math.max(0, Math.round(percent)));
+  const radius = 15.9155; // circumference === 100, so dash lengths are percents
+
+  return (
+    <div className={cn('relative shrink-0', className)} style={{ width: size, height: size }}>
+      <svg viewBox="0 0 36 36" width={size} height={size} aria-hidden>
+        <circle cx="18" cy="18" r={radius} fill="none" className="stroke-hairline" strokeWidth="3.6" />
+        <circle
+          cx="18"
+          cy="18"
+          r={radius}
+          fill="none"
+          strokeWidth="3.6"
+          strokeLinecap="round"
+          strokeDasharray={`${clamped} ${100 - clamped}`}
+          strokeDashoffset="25"
+          className={cn(TONE_STROKE[tone], 'transition-[stroke-dasharray] duration-500')}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className={cn('font-mono text-xl font-semibold leading-none', TONE_TEXT[tone])}>{clamped}</span>
+        <span className="mt-1 max-w-[80%] text-center text-[10px] leading-tight text-ink-muted">{caption}</span>
+      </div>
+    </div>
+  );
+};
 
 /**
  * Minimal SVG bar chart. Deliberately dependency-free: the app must not pull a

@@ -1,6 +1,7 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueries } from '@tanstack/react-query';
+import { Minus, Search, TrendingDown, TrendingUp } from 'lucide-react';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useDiagnosisHistoryQuery, useRepositoriesQuery } from '../../api/hooks';
 import { api, ApiError } from '../../api/client';
@@ -13,23 +14,33 @@ import {
   EmptyState,
   ErrorState,
   InlineNotice,
-  MetricCard,
   PageHeader,
   Skeleton,
 } from '../../components/ui/primitives';
+import { AreaChart, HealthRing, StackedBand } from '../../components/ui/Chart';
 import { DataTable } from '../../components/ui/DataTable';
-import { BarChart } from '../../components/ui/Chart';
 import { bucketByDay } from '../../lib/filters';
-import { formatNumber, formatRelativeTime, flakinessLabel, shortSha } from '../../lib/format';
+import { flakinessLabel, formatRelativeTime, shortSha } from '../../lib/format';
 import { ROUTES } from '../../lib/routes';
+import type { Tone } from '../../components/ui/primitives';
+import { computeHealthSummary, splitByWindow } from './health';
 import type { WorkflowFailure } from '../../api/schema';
-import { Activity, ArrowRight, GitBranch, Plus, Search } from 'lucide-react';
 
 const MAX_REPOS_FOR_AGGREGATE = 8;
+
+const WINDOWS = [
+  { days: 7, label: '7 days' },
+  { days: 14, label: '14 days' },
+  { days: 30, label: '30 days' },
+] as const;
+
+/** Rank-based hues for the category mix band: shape first, categories second. */
+const CATEGORY_TONES: Tone[] = ['accent', 'info', 'warning', 'danger', 'neutral'];
 
 const OverviewPage: React.FC = () => {
   const navigate = useNavigate();
   const { workspaceId, workspace, errorMessage, refetch } = useWorkspace();
+  const [windowDays, setWindowDays] = useState<number>(14);
 
   const repositoriesQuery = useRepositoriesQuery(workspaceId);
   const repositories = repositoriesQuery.data?.repositories ?? [];
@@ -57,7 +68,21 @@ const OverviewPage: React.FC = () => {
     return rows.sort((a, b) => new Date(b.failedAt).getTime() - new Date(a.failedAt).getTime());
   }, [failureQueries, sampledRepos]);
 
-  const loadingFailures = failureQueries.some((query) => query.isLoading);
+  const loadingFeed = repositoriesQuery.isLoading || failureQueries.some((query) => query.isLoading);
+
+  const summary = useMemo(
+    () => computeHealthSummary({ failures, diagnoses, windowDays }),
+    [failures, diagnoses, windowDays]
+  );
+
+  const windowBuckets = useMemo(() => {
+    const now = new Date();
+    const { recent, previous } = splitByWindow(failures, now, windowDays);
+    return bucketByDay([...recent, ...previous]).map((bucket) => ({
+      label: bucket.date.slice(5),
+      value: bucket.count,
+    }));
+  }, [failures, windowDays]);
 
   const signatures = useMemo(() => {
     const map = new Map<string, { hash: string; count: number; score: number; category: string }>();
@@ -76,16 +101,26 @@ const OverviewPage: React.FC = () => {
         });
       }
     }
-    return [...map.values()].sort((a, b) => b.count - a.count).slice(0, 6);
+    return [...map.values()].sort((a, b) => b.count - a.count).slice(0, 5);
   }, [diagnoses]);
 
-  const dailyBuckets = useMemo(
-    () =>
-      bucketByDay(failures)
-        .slice(-14)
-        .map((bucket) => ({ label: bucket.date.slice(5), value: bucket.count })),
-    [failures]
-  );
+  const categorySegments = useMemo(() => {
+    const total = diagnoses.length;
+    const top = summary.topCategories;
+    const covered = top.reduce((sum, item) => sum + item.count, 0);
+    const segments = top.map((item, index) => ({
+      label: item.category,
+      value: item.count,
+      tone: CATEGORY_TONES[index % CATEGORY_TONES.length],
+    }));
+    if (total > covered) {
+      segments.push({ label: 'everything else', value: total - covered, tone: 'neutral' });
+    }
+    return segments;
+  }, [diagnoses.length, summary.topCategories]);
+
+  const TrendIcon =
+    summary.trend === 'improving' ? TrendingDown : summary.trend === 'worsening' ? TrendingUp : Minus;
 
   if (repositoriesQuery.isError) {
     const error = repositoriesQuery.error;
@@ -108,8 +143,8 @@ const OverviewPage: React.FC = () => {
         title="Overview"
         description={
           workspace
-            ? `Recorded CI activity and diagnoses for ${workspace.name}.`
-            : 'Recorded CI activity and diagnoses.'
+            ? `How CI is behaving across ${workspace.name} — shape first, numbers only where they earn their place.`
+            : 'How CI is behaving across your repositories — shape first, numbers only where they earn their place.'
         }
         actions={
           <>
@@ -124,157 +159,237 @@ const OverviewPage: React.FC = () => {
         }
       />
 
-      <section aria-label="Workspace metrics" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard
-          label="Repositories"
-          value={formatNumber(repositories.length)}
-          hint="Connected to this workspace"
-          tone={repositories.length > 0 ? 'success' : 'neutral'}
-        />
-        <MetricCard
-          label="Failures recorded"
-          value={loadingFailures ? '…' : formatNumber(failures.length)}
-          hint={
-            repositories.length > MAX_REPOS_FOR_AGGREGATE
-              ? `Across the ${MAX_REPOS_FOR_AGGREGATE} most recent of ${repositories.length} repositories`
-              : 'Across connected repositories'
-          }
-          tone={failures.length > 0 ? 'warning' : 'neutral'}
-        />
-        <MetricCard
-          label="Diagnoses stored"
-          value={diagnosesQuery.isLoading ? '…' : formatNumber(diagnoses.length)}
-          hint="Persisted diagnosis records"
-          tone={diagnoses.length > 0 ? 'accent' : 'neutral'}
-        />
-        <MetricCard
-          label="Mean time to recovery"
-          unavailableReason="The API does not expose run durations or recovery timestamps, so this cannot be computed."
-        />
-      </section>
+      {/* Health hero: one verdict, one score, one trend chart. */}
+      <Card className="overflow-hidden">
+        <div className="flex flex-wrap items-start justify-between gap-3 px-5 pt-4">
+          <div>
+            <h2 className="text-sm font-semibold text-ink">Workspace health</h2>
+            <p className="mt-0.5 text-xs text-ink-secondary">Derived from recorded failures and diagnoses.</p>
+          </div>
+          <div
+            role="group"
+            aria-label="Time window"
+            className="flex overflow-hidden rounded-md border border-hairline"
+          >
+            {WINDOWS.map((option) => (
+              <button
+                key={option.days}
+                type="button"
+                aria-pressed={windowDays === option.days}
+                onClick={() => setWindowDays(option.days)}
+                className={
+                  'px-2.5 py-1 text-[11px] font-medium transition-colors ' +
+                  (windowDays === option.days
+                    ? 'bg-overlay text-ink'
+                    : 'text-ink-muted hover:bg-overlay/50 hover:text-ink-secondary')
+                }
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
-      <div className="mt-6 grid gap-4 lg:grid-cols-[1.6fr_1fr]">
+        <div className="grid gap-6 px-5 pb-5 pt-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-8">
+          {loadingFeed ? (
+            <>
+              <div className="flex items-center gap-5">
+                <Skeleton className="h-24 w-24 shrink-0 rounded-full" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-6 w-40" />
+                  <Skeleton className="h-4 w-full max-w-xs" />
+                  <Skeleton className="h-4 w-56" />
+                </div>
+              </div>
+              <Skeleton className="h-40 w-full" />
+            </>
+          ) : summary.score === null ? (
+            <div className="lg:col-span-2">
+              <EmptyState
+                title="No signal yet"
+                description="Health appears once Hopper has recorded failures or diagnoses for this workspace. Connect a repository and let one workflow run through."
+              />
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-5">
+                <HealthRing
+                  percent={summary.score}
+                  tone={summary.verdict.tone}
+                  caption="health"
+                  size={96}
+                />
+                <div className="min-w-0">
+                  <p className="flex items-center gap-2 text-lg font-semibold text-ink">
+                    {summary.verdict.label}
+                    <TrendIcon
+                      className={
+                        'h-4 w-4 ' +
+                        (summary.trend === 'worsening'
+                          ? 'text-danger'
+                          : summary.trend === 'improving'
+                            ? 'text-success'
+                            : 'text-ink-muted')
+                      }
+                      aria-hidden
+                    />
+                  </p>
+                  <p className="mt-1 text-sm leading-relaxed text-ink-secondary">{summary.verdict.sentence}</p>
+                  <p className="mt-1.5 text-xs text-ink-muted">{summary.trendSentence}</p>
+                  {summary.repeatShare !== null && summary.repeatShare > 0 ? (
+                    <Badge tone="warning" className="mt-2.5">
+                      {Math.round(summary.repeatShare * 100)}% of diagnoses repeat a signature
+                    </Badge>
+                  ) : null}
+                </div>
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-ink-secondary">Failures over the last {windowDays} days</p>
+                <AreaChart
+                  data={windowBuckets}
+                  title={`Failures over the last ${windowDays} days`}
+                  valueLabel="Failures"
+                  tone={summary.verdict.tone === 'danger' ? 'danger' : 'accent'}
+                  height={140}
+                  emptyMessage="No failures were recorded in this window — the flat line you want."
+                />
+              </div>
+            </>
+          )}
+        </div>
+      </Card>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader title="What is failing" description="Mix of error categories across stored diagnoses." />
+          {diagnosesQuery.isLoading ? (
+            <Skeleton className="mx-5 mb-5 h-24" />
+          ) : (
+            <StackedBand
+              segments={categorySegments}
+              emptyMessage="No diagnoses stored yet, so no mix can be derived."
+            />
+          )}
+        </Card>
+
         <Card>
           <CardHeader
-            title="Recent failures"
-            description="Newest first, from the repositories in this workspace."
+            title="Repeat offenders"
+            description="Signatures seen more than once deserve the attention first."
             actions={
-              <Link
-                to={ROUTES.activity}
-                className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
-              >
-                All activity <ArrowRight className="h-3 w-3" aria-hidden />
+              <Link to={ROUTES.trends} className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
+                Full reliability <span aria-hidden>→</span>
               </Link>
             }
           />
-          <DataTable
-            caption="Recent CI failures"
-            columns={[
-              {
-                id: 'repo',
-                header: 'Repository',
-                cell: (row) => (
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-ink">{row.repoFullName}</p>
-                    <p className="truncate text-[11px] text-ink-muted">
-                      {row.workflowName ?? 'Workflow'} · {row.jobName ?? 'job'}
-                    </p>
-                  </div>
-                ),
-              },
-              {
-                id: 'commit',
-                header: 'Commit',
-                hideOnMobile: true,
-                cell: (row) => (
-                  <span className="font-mono text-ink-secondary">
-                    {shortSha(row.commitSha)}
-                    {row.prNumber ? <span className="ml-1.5 text-ink-muted">#{row.prNumber}</span> : null}
-                  </span>
-                ),
-              },
-              {
-                id: 'step',
-                header: 'Failed step',
-                hideOnMobile: true,
-                cell: (row) =>
-                  row.failedStepName ? (
-                    <Badge tone="danger">{row.failedStepName}</Badge>
-                  ) : (
-                    <span className="text-ink-muted">—</span>
-                  ),
-              },
-              {
-                id: 'when',
-                header: 'When',
-                className: 'text-right',
-                cell: (row) => <span className="text-ink-muted">{formatRelativeTime(row.failedAt)}</span>,
-              },
-            ]}
-            rows={failures.slice(0, 8)}
-            rowKey={(row) => row.id}
-            loading={repositoriesQuery.isLoading || loadingFailures}
-            empty={
-              <EmptyState
-                icon={<Activity className="h-5 w-5" />}
-                title="No failures recorded yet"
-                description="Hopper has not stored a workflow failure for these repositories. Failures appear here once the GitHub App delivers a completed failing run."
-              />
-            }
-          />
-        </Card>
-
-        <div className="space-y-4">
-          <Card>
-            <CardHeader title="Failures per day" description="Last 14 days that have data." />
-            <BarChart
-              data={dailyBuckets}
-              title="Recorded failures per day"
-              valueLabel="Failures"
-              tone="danger"
-              emptyMessage="No failures in the sampled repositories."
+          {diagnosesQuery.isLoading ? (
+            <div className="space-y-2 px-5 pb-5">
+              {Array.from({ length: 3 }).map((_, index) => (
+                <Skeleton key={index} className="h-9 w-full" />
+              ))}
+            </div>
+          ) : signatures.length === 0 ? (
+            <EmptyState
+              title="No signatures yet"
+              description="Signatures are created when a failure is fingerprinted. Run an ad-hoc diagnosis to see one."
             />
-          </Card>
-
-          <Card>
-            <CardHeader
-              title="Recurring signatures"
-              description="Grouped by fingerprint across stored diagnoses."
-            />
-            {diagnosesQuery.isLoading ? (
-              <div className="space-y-2 px-5 pb-5">
-                {Array.from({ length: 3 }).map((_, index) => (
-                  <Skeleton key={index} className="h-8 w-full" />
-                ))}
-              </div>
-            ) : signatures.length === 0 ? (
-              <EmptyState
-                title="No signatures yet"
-                description="Signatures are created when a failure is fingerprinted. Run an ad-hoc diagnosis to see one."
-              />
-            ) : (
-              <ul className="divide-y divide-hairline">
-                {signatures.map((signature) => {
-                  const tone = flakinessLabel(signature.score);
-                  return (
-                    <li key={signature.hash} className="flex items-center justify-between gap-3 px-5 py-2.5">
-                      <div className="min-w-0">
-                        <p className="truncate font-mono text-[11px] text-ink-secondary">{signature.hash}</p>
-                        <p className="mt-0.5 text-[10px] text-ink-muted">
-                          {signature.category} · {signature.count} diagnosis{signature.count === 1 ? '' : 'es'}
-                        </p>
+          ) : (
+            <ul className="divide-y divide-hairline">
+              {signatures.map((signature) => {
+                const tone = flakinessLabel(signature.score);
+                return (
+                  <li key={signature.hash} className="px-5 py-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="min-w-0 truncate font-mono text-[11px] text-ink-secondary">{signature.hash}</p>
+                      <Badge tone={tone.tone}>{tone.label}</Badge>
+                    </div>
+                    <div className="mt-2 flex items-center gap-3">
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-overlay" aria-hidden>
+                        <div
+                          className={
+                            'h-full rounded-full ' +
+                            (tone.tone === 'danger' ? 'bg-danger/70' : tone.tone === 'warning' ? 'bg-warning/70' : 'bg-ink-muted/50')
+                          }
+                          style={{ width: `${Math.min(100, Math.max(3, signature.score))}%` }}
+                        />
                       </div>
-                      <Badge tone={tone.tone === 'danger' ? 'danger' : tone.tone === 'warning' ? 'warning' : 'neutral'}>
-                        {tone.label}
-                      </Badge>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Card>
-        </div>
+                      <span className="shrink-0 text-[10px] text-ink-muted">
+                        {signature.category} · seen {signature.count}×
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
       </div>
+
+      <Card className="mt-4">
+        <CardHeader
+          title="Recent failures"
+          description="Newest first, from the repositories in this workspace."
+          actions={
+            <Link to={ROUTES.activity} className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
+              All activity <span aria-hidden>→</span>
+            </Link>
+          }
+        />
+        <DataTable
+          caption="Recent CI failures"
+          columns={[
+            {
+              id: 'repo',
+              header: 'Repository',
+              cell: (row) => (
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-ink">{row.repoFullName}</p>
+                  <p className="truncate text-[11px] text-ink-muted">
+                    {row.workflowName ?? 'Workflow'} · {row.jobName ?? 'job'}
+                  </p>
+                </div>
+              ),
+            },
+            {
+              id: 'commit',
+              header: 'Commit',
+              hideOnMobile: true,
+              cell: (row) => (
+                <span className="font-mono text-ink-secondary">
+                  {shortSha(row.commitSha)}
+                  {row.prNumber ? <span className="ml-1.5 text-ink-muted">#{row.prNumber}</span> : null}
+                </span>
+              ),
+            },
+            {
+              id: 'step',
+              header: 'Failed step',
+              hideOnMobile: true,
+              cell: (row) =>
+                row.failedStepName ? (
+                  <Badge tone="danger">{row.failedStepName}</Badge>
+                ) : (
+                  <span className="text-ink-muted">—</span>
+                ),
+            },
+            {
+              id: 'when',
+              header: 'When',
+              className: 'text-right',
+              cell: (row) => <span className="text-ink-muted">{formatRelativeTime(row.failedAt)}</span>,
+            },
+          ]}
+          rows={failures.slice(0, 8)}
+          rowKey={(row) => row.id}
+          loading={loadingFeed}
+          empty={
+            <EmptyState
+              title="No failures recorded yet"
+              description="Hopper has not stored a workflow failure for these repositories. Failures appear here once the GitHub App delivers a completed failing run."
+            />
+          }
+        />
+      </Card>
 
       {repositories.length === 0 && !repositoriesQuery.isLoading ? (
         <div className="mt-4">
@@ -286,41 +401,6 @@ const OverviewPage: React.FC = () => {
             </Link>
             .
           </InlineNotice>
-        </div>
-      ) : null}
-
-      {repositories.length > 0 ? (
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          <Link
-            to={ROUTES.repositories}
-            className="surface flex items-center gap-3 rounded-lg px-4 py-3 transition-colors hover:bg-overlay/50"
-          >
-            <GitBranch className="h-4 w-4 text-accent" aria-hidden />
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-ink">Repositories</p>
-              <p className="truncate text-[11px] text-ink-muted">Branches, connection state, failures</p>
-            </div>
-          </Link>
-          <Link
-            to={ROUTES.investigations}
-            className="surface flex items-center gap-3 rounded-lg px-4 py-3 transition-colors hover:bg-overlay/50"
-          >
-            <Search className="h-4 w-4 text-accent" aria-hidden />
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-ink">Investigate</p>
-              <p className="truncate text-[11px] text-ink-muted">Paste a log for an ad-hoc diagnosis</p>
-            </div>
-          </Link>
-          <Link
-            to={ROUTES.trends}
-            className="surface flex items-center gap-3 rounded-lg px-4 py-3 transition-colors hover:bg-overlay/50"
-          >
-            <Plus className="h-4 w-4 text-accent" aria-hidden />
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-ink">Reliability</p>
-              <p className="truncate text-[11px] text-ink-muted">Categories and daily distribution</p>
-            </div>
-          </Link>
         </div>
       ) : null}
     </>
