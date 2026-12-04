@@ -37,7 +37,7 @@ export interface EnqueueInput {
   payload: WorkflowJobEventData;
   idempotencyKey?: string;
   queueName?: string;
-  jobType?: 'process-workflow-job';
+  jobType?: 'process-workflow-job' | 'process-slack-alert';
   maxAttempts?: number;
 }
 

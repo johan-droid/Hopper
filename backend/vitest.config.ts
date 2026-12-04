@@ -9,5 +9,26 @@ export default defineConfig({
     fileParallelism: false,
     testTimeout: 30000,
     hookTimeout: 30000,
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'json-summary'],
+      // Coverage gates apply to runtime application code. Dev tooling that the
+      // project verifies by RUNNING it (`npm run lifecycle`, the local worker,
+      // offline evaluation scripts) is excluded so the percentage reflects the
+      // code unit tests are meant to exercise.
+      exclude: [
+        '**/node_modules/**',
+        '**/dist/**',
+        'tests/**',
+        'coverage/**',
+        '**/*.d.ts',
+        '**/{karma,rollup,webpack,vite,vitest,jest,ava,babel,nyc,cypress,tsup,build,eslint,prettier}.config.*',
+        'bin/**',
+        'src/index.ts',
+        'src/cli/**',
+        'src/lib/ai/evaluation/**',
+        'src/workers/worker-entry.ts',
+      ],
+    },
   },
 });

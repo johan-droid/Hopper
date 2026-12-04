@@ -104,7 +104,7 @@ The gateway incorporates 5 defensive architectural subsystems to guarantee fault
 | **Circuit Breaker** | `src/lib/ai/gateway/resilience/circuit-breaker.ts` | Closed/Open/Half-Open state machine per provider. Trips after 3 consecutive failures. Fast-fails requests during 30s cooldown before probing with a canary request. |
 | **Bulkhead** | `src/lib/ai/gateway/resilience/bulkhead.ts` | Concurrency isolation limiter (default 8 concurrent executions per provider). Prevents runaway model requests from exhausting database connection pools or socket file descriptors. |
 | **Retry Policy** | `src/lib/ai/gateway/resilience/retry.ts` | Exponential backoff with jitter (`initialDelayMs: 250`, `maxRetries: 2`). Enforces standard HTTP `Retry-After` headers on 429 rate limit responses. Fails immediately on 401/404 permanent errors. |
-| **Timeout Policy** | `src/lib/ai/gateway/resilience/timeout-policy.ts` | Enforces total task deadline (`AI_REQUEST_TIMEOUT_MS: 30000`) across all retry attempts using linked `AbortSignal` instances. |
+| **Timeout Policy** | `src/lib/ai/gateway/gateway.ts` (gateway-level) | Enforces total task deadline (`AI_REQUEST_TIMEOUT_MS: 30000`) per provider attempt; the timeout is passed to every adapter call from the gateway. |
 | **Provider Health** | `src/lib/ai/gateway/resilience/provider-health.ts` | Tracks live success rates, failure classes, and latency percentiles per provider for introspection and dynamic model ranking. |
 
 ---

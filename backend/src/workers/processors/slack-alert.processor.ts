@@ -7,6 +7,7 @@ import { WorkflowJobEventData } from '../../queue/types.js';
 import { DatabaseExecutor } from '../../db/client.js';
 import { ErrorCategory } from '../../db/types.js';
 import { OrganizationRepository } from '../../db/repositories/organization.repository.js';
+import { RepositoryRepository } from '../../db/repositories/repository.repository.js';
 import { FailureSignatureRepository } from '../../db/repositories/failure-signature.repository.js';
 import { WorkflowFailureRepository } from '../../db/repositories/workflow-failure.repository.js';
 
@@ -19,6 +20,7 @@ interface Job<T> {
 export interface SlackAlertProcessorDependencies {
   executor?: DatabaseExecutor;
   orgRepo?: OrganizationRepository;
+  repoRepo?: RepositoryRepository;
   failureSigRepo?: FailureSignatureRepository;
   workflowFailureRepo?: WorkflowFailureRepository;
 }
@@ -39,8 +41,10 @@ export interface ErrorSignature {
 /**
  * Threshold for considering a test "highly flaky" and triggering Slack alerts.
  * Tests with a flakiness score above this threshold will trigger notifications.
+ * Tunable via SLACK_ALERT_THRESHOLD because the heuristic ceiling is well
+ * below the historical default of 80 for single-occurrence failures.
  */
-export const HIGH_FLAKINESS_THRESHOLD = 80;
+export const HIGH_FLAKINESS_THRESHOLD = Number(process.env.SLACK_ALERT_THRESHOLD || 80);
 
 async function sendSlackAlert(
   flakinessScore: number,
@@ -117,13 +121,13 @@ export async function processSlackAlert(
       githubAccountType: jobData.accountType,
     });
 
-    const repo = await new (await import('../../db/repositories/repository.repository.js'))
-      .RepositoryRepository(deps.executor || undefined).upsert({
-        orgId: org.id,
-        githubRepoId: jobData.githubRepoId,
-        fullName: jobData.repoFullName,
-        defaultBranch: jobData.branch,
-      });
+    const repoRepo = deps.repoRepo || new RepositoryRepository(deps.executor || undefined);
+    const repo = await repoRepo.upsert({
+      orgId: org.id,
+      githubRepoId: jobData.githubRepoId,
+      fullName: jobData.repoFullName,
+      defaultBranch: jobData.branch,
+    });
 
     const { sliceFailedStepLog } = await import('../../lib/parser/log-slicer.js');
     const { computeFailureSignature } = await import('../../lib/parser/fingerprinter.js');

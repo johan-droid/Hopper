@@ -20,6 +20,7 @@ import { claimProcessedEvent } from './coordination.js';
 import { QueueMessageSchema, JobDiagnosticResult, QueueMessage } from './types.js';
 import { releaseProcessedEvent } from './coordination.js';
 import { processWorkflowJob, ProcessorDependencies } from '../workers/processors/workflow-job.processor.js';
+import { processSlackAlert } from '../workers/processors/slack-alert.processor.js';
 import { getDatabaseExecutor } from '../db/client.js';
 
 export interface ConsumeOptions {
@@ -56,6 +57,17 @@ export async function handleQueueMessage(
   }
 
   try {
+    // Slack alerts share the idempotency claim so a redelivered message can
+    // never notify twice; they carry the same payload schema.
+    if (message.jobType === 'process-slack-alert') {
+      await processSlackAlert(message.payload, options.deps);
+      return {
+        result: { status: 'skipped', reason: 'Slack alert dispatched' },
+        duplicate: false,
+        deferred: false,
+      };
+    }
+
     const result = await processWorkflowJob(message.payload, options.deps || {});
 
     if (result.status === 'deferred') {

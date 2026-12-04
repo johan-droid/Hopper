@@ -56,6 +56,38 @@ export async function enqueueWorkflowJob(
 }
 
 /**
+ * Enqueue a high-flakiness Slack alert for a failed job. The alert job shares
+ * the payload schema but uses its own idempotency namespace so it can never
+ * collide with the diagnosis job for the same GitHub attempt.
+ */
+export async function enqueueSlackAlertJob(
+  event: WorkflowJobEventData
+): Promise<EnqueueWorkflowJobResult> {
+  const store = getJobStore();
+  const idempotencyKey = `slack:${buildWorkflowJobIdempotencyKey(event)}`;
+
+  const { id, duplicate } = await store.enqueue({
+    payload: event,
+    idempotencyKey,
+    queueName: CI_EVENTS_QUEUE_NAME,
+    jobType: 'process-slack-alert',
+  });
+
+  const message: QueueMessage = {
+    jobType: 'process-slack-alert',
+    idempotencyKey,
+    payload: event,
+    enqueuedAt: new Date().toISOString(),
+    schemaVersion: 1,
+    jobId: id,
+  };
+
+  const transport = await publishQueueMessage(message);
+
+  return { jobId: id, idempotencyKey, duplicate, transport };
+}
+
+/**
  * No persistent queue connection is held by the producer, so shutdown is a
  * no-op. Retained for call-site compatibility with the previous BullMQ API.
  */

@@ -349,6 +349,23 @@ describe('Phase H Security Hardening: Tenant Isolation & Authentication', () => 
   describe('7. PostgreSQL Kernel-Level Row-Level Security (hopper_app Runtime Role)', () => {
     let unprivClient: pg.Client;
     let isHopperAppRoleAvailable = false;
+    let rlsUnavailableReason = '';
+
+    /**
+     * CI must never pass vacuously: if the hopper_app runtime role is
+     * unreachable while running under CI (migrations should have created it),
+     * fail loudly instead of returning. Locally it is a visible skip reported
+     * by vitest — never a silent return that counts as a pass.
+     */
+    const requireRlsRole = (skip: () => void): void => {
+      if (isHopperAppRoleAvailable) return;
+      if (process.env.CI) {
+        throw new Error(
+          `RLS prerequisite missing in CI: ${rlsUnavailableReason || 'hopper_app role unreachable'}`
+        );
+      }
+      skip();
+    };
 
     beforeAll(async () => {
       let rawUrl =
@@ -391,8 +408,13 @@ describe('Phase H Security Hardening: Tenant Isolation & Authentication', () => 
           await unprivClient.connect();
           await unprivClient.query('SET ROLE hopper_app');
           isHopperAppRoleAvailable = true;
-        } catch {
+        } catch (fallbackErr: any) {
           isHopperAppRoleAvailable = false;
+          rlsUnavailableReason = `direct hopper_app login failed (${String(
+            (err as Error)?.message || err
+          ).split('\n')[0]}); superuser SET ROLE failed (${String(
+            fallbackErr?.message || fallbackErr
+          ).split('\n')[0]})`;
         }
       }
     });
@@ -403,7 +425,8 @@ describe('Phase H Security Hardening: Tenant Isolation & Authentication', () => 
       }
     });
 
-    it('RLS hides Workspace A repositories from Tenant B in direct SQL query', async () => {
+    it('RLS hides Workspace A repositories from Tenant B in direct SQL query', async ({ skip }) => {
+      requireRlsRole(skip);
       if (!isHopperAppRoleAvailable) return;
       await unprivClient.query('BEGIN');
       await unprivClient.query('SELECT set_config($1, $2, true)', ['request.jwt.claim.sub', tenantBOutsiderId]);
@@ -414,7 +437,8 @@ describe('Phase H Security Hardening: Tenant Isolation & Authentication', () => 
       await unprivClient.query('ROLLBACK');
     });
 
-    it('RLS prevents Tenant B from updating Workspace A records (affects 0 rows)', async () => {
+    it('RLS prevents Tenant B from updating Workspace A records (affects 0 rows)', async ({ skip }) => {
+      requireRlsRole(skip);
       if (!isHopperAppRoleAvailable) return;
       await unprivClient.query('BEGIN');
       await unprivClient.query('SELECT set_config($1, $2, true)', ['request.jwt.claim.sub', tenantBOutsiderId]);
@@ -428,7 +452,8 @@ describe('Phase H Security Hardening: Tenant Isolation & Authentication', () => 
       await unprivClient.query('ROLLBACK');
     });
 
-    it('RLS prevents Tenant B from deleting Workspace A records (affects 0 rows)', async () => {
+    it('RLS prevents Tenant B from deleting Workspace A records (affects 0 rows)', async ({ skip }) => {
+      requireRlsRole(skip);
       if (!isHopperAppRoleAvailable) return;
       await unprivClient.query('BEGIN');
       await unprivClient.query('SELECT set_config($1, $2, true)', ['request.jwt.claim.sub', tenantBOutsiderId]);
@@ -439,7 +464,8 @@ describe('Phase H Security Hardening: Tenant Isolation & Authentication', () => 
       await unprivClient.query('ROLLBACK');
     });
 
-    it('RLS rejects Tenant B inserting repository into Workspace A with policy violation', async () => {
+    it('RLS rejects Tenant B inserting repository into Workspace A with policy violation', async ({ skip }) => {
+      requireRlsRole(skip);
       if (!isHopperAppRoleAvailable) return;
       await unprivClient.query('BEGIN');
       await unprivClient.query('SELECT set_config($1, $2, true)', ['request.jwt.claim.sub', tenantBOutsiderId]);

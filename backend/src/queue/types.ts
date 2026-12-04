@@ -41,7 +41,7 @@ export type WorkflowJobEventData = z.infer<typeof WorkflowJobEventSchema>;
  * delivery/job identity so a redelivered webhook can never create a second job.
  */
 export interface QueueMessage<T = WorkflowJobEventData> {
-  jobType: 'process-workflow-job';
+  jobType: 'process-workflow-job' | 'process-slack-alert';
   idempotencyKey: string;
   payload: T;
   enqueuedAt: string;
@@ -51,7 +51,7 @@ export interface QueueMessage<T = WorkflowJobEventData> {
 }
 
 export const QueueMessageSchema = z.object({
-  jobType: z.literal('process-workflow-job'),
+  jobType: z.enum(['process-workflow-job', 'process-slack-alert']),
   idempotencyKey: z.string().min(1).max(255),
   payload: WorkflowJobEventSchema,
   enqueuedAt: z.string(),
