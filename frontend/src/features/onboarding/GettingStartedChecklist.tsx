@@ -1,7 +1,8 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CheckCircle2, Circle, Compass, X } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Circle, Compass, X } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, IconButton } from '../../components/ui/primitives';
+import { cn } from '../../lib/cn';
 import { ROUTES } from '../../lib/routes';
 import { useSession } from '../auth/useSession';
 import { useOnboarding } from './OnboardingProvider';
@@ -20,12 +21,14 @@ export interface GettingStartedChecklistProps {
   repositoryCount: number;
   failureCount: number;
   diagnosisCount: number;
+  className?: string;
 }
 
 export const GettingStartedChecklist: React.FC<GettingStartedChecklistProps> = ({
   repositoryCount,
   failureCount,
   diagnosisCount,
+  className,
 }) => {
   const navigate = useNavigate();
   const { isAuthenticated } = useSession();
@@ -98,11 +101,17 @@ export const GettingStartedChecklist: React.FC<GettingStartedChecklistProps> = (
 
   const completedCount = tasks.filter((t) => t.completed).length;
   const allComplete = completedCount === tasks.length;
+  const nextTask = tasks.find((task) => !task.completed);
+  const [open, setOpen] = React.useState(false);
 
   if (checklistDismissed) return null;
 
   return (
-    <Card className="mb-4" data-testid="getting-started-checklist" data-tour="getting-started-checklist">
+    <Card
+      className={cn('overflow-hidden', className)}
+      data-testid="getting-started-checklist"
+      data-tour="getting-started-checklist"
+    >
       <CardHeader
         title={
           <span className="inline-flex items-center gap-2">
@@ -113,60 +122,95 @@ export const GettingStartedChecklist: React.FC<GettingStartedChecklistProps> = (
             </Badge>
           </span>
         }
-        description="Tasks update automatically as you complete real workspace setup and diagnostic steps."
+        description={
+          allComplete
+            ? 'All onboarding steps completed.'
+            : open
+              ? 'Tasks update automatically as you complete real workspace setup and diagnostic steps.'
+              : nextTask
+                ? `Next: ${nextTask.label}`
+                : undefined
+        }
         actions={
-          <IconButton label="Dismiss getting started checklist" size="sm" onClick={dismissChecklist}>
-            <X className="h-3.5 w-3.5" aria-hidden />
-          </IconButton>
+          <>
+            <IconButton
+              label={open ? 'Collapse getting started checklist' : 'Expand getting started checklist'}
+              size="sm"
+              aria-expanded={open}
+              aria-controls="getting-started-tasks"
+              onClick={() => setOpen((current) => !current)}
+            >
+              <ChevronDown
+                className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')}
+                aria-hidden
+              />
+            </IconButton>
+            <IconButton label="Dismiss getting started checklist" size="sm" onClick={dismissChecklist}>
+              <X className="h-3.5 w-3.5" aria-hidden />
+            </IconButton>
+          </>
         }
       />
 
       <div className="px-5 pb-4">
-        <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-inset">
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-inset">
           <div
             className="h-full rounded-full bg-accent transition-all duration-300"
             style={{ width: `${Math.round((completedCount / tasks.length) * 100)}%` }}
           />
         </div>
 
-        <ul className="divide-y divide-hairline rounded-md border border-hairline">
-          {tasks.map((task) => (
-            <li
-              key={task.id}
-              className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5"
-            >
-              <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                {task.completed ? (
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />
-                ) : (
-                  <Circle className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
-                )}
-                <div className="min-w-0">
-                  <p
-                    className={`text-xs font-medium ${
-                      task.completed ? 'text-ink-secondary line-through' : 'text-ink'
-                    }`}
-                  >
-                    {task.label}
-                  </p>
-                  <p className="text-[11px] text-ink-muted">{task.description}</p>
-                </div>
-              </div>
-              <Button size="sm" variant={task.completed ? 'ghost' : 'secondary'} onClick={task.onAction}>
-                {task.actionLabel}
-              </Button>
-            </li>
-          ))}
-        </ul>
+        {open ? (
+          <>
+            <ul id="getting-started-tasks" className="mt-3 divide-y divide-hairline rounded-md border border-hairline">
+              {tasks.map((task) => (
+                <li
+                  key={task.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5"
+                >
+                  <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                    {task.completed ? (
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />
+                    ) : (
+                      <Circle className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
+                    )}
+                    <div className="min-w-0">
+                      <p
+                        className={`text-xs font-medium ${
+                          task.completed ? 'text-ink-secondary line-through' : 'text-ink'
+                        }`}
+                      >
+                        {task.label}
+                      </p>
+                      <p className="text-[11px] text-ink-muted">{task.description}</p>
+                    </div>
+                  </div>
+                  <Button size="sm" variant={task.completed ? 'ghost' : 'secondary'} onClick={task.onAction}>
+                    {task.actionLabel}
+                  </Button>
+                </li>
+              ))}
+            </ul>
 
-        {allComplete ? (
-          <div className="mt-3 flex items-center justify-between gap-2 rounded-md border border-success/30 bg-success/5 px-3 py-2 text-xs text-ink">
-            <span>All onboarding steps completed. You can dismiss this checklist or reopen it from Help.</span>
-            <Button size="sm" variant="ghost" onClick={dismissChecklist}>
-              Dismiss
+            {allComplete ? (
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-md border border-success/30 bg-success/5 px-3 py-2 text-xs text-ink">
+                <span>All onboarding steps completed. You can dismiss this checklist or reopen it from Help.</span>
+                <Button size="sm" variant="ghost" onClick={dismissChecklist}>
+                  Dismiss
+                </Button>
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] text-ink-muted">
+              {completedCount} of {tasks.length} complete
+            </p>
+            <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
+              Resume
             </Button>
           </div>
-        ) : null}
+        )}
       </div>
     </Card>
   );

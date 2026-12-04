@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useOnboarding } from '../onboarding/OnboardingProvider';
@@ -15,22 +15,33 @@ import {
   ErrorState,
   InlineNotice,
   PageHeader,
+  SearchInput,
   Select,
+  StatusDot,
 } from '../../components/ui/primitives';
-import { DataTable } from '../../components/ui/DataTable';
+import { DataTable, Pagination, SortHeader } from '../../components/ui/DataTable';
 import { useToast } from '../../components/ui/feedback';
+import { pageCount, paginate } from '../../lib/filters';
 import { ROUTES } from '../../lib/routes';
 import { formatDate } from '../../lib/format';
 import type { Repository } from '../../api/schema';
-import { GitBranch, GitFork, Link2, Search, RefreshCw } from 'lucide-react';
+import { GitBranch, GitFork, Link2, RefreshCw } from 'lucide-react';
+
+const PAGE_SIZE = 12;
+
+type SortKey = 'name' | 'branch' | 'state' | 'added';
+type SortState = { key: SortKey; dir: 'asc' | 'desc' };
 
 const RepositoriesPage: React.FC = () => {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const navigate = useNavigate();
   const { workspaceId, workspace, workspaces, setWorkspaceId, errorMessage, refetch } = useWorkspace();
   const repositoriesQuery = useRepositoriesQuery(workspaceId);
   const repositories = repositoriesQuery.data?.repositories ?? [];
   const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<SortState>({ key: 'name', dir: 'asc' });
+  const [page, setPage] = useState(1);
   const [linkTarget, setLinkTarget] = useState<Record<string, string>>({});
   const { recordMilestone } = useOnboarding();
 
@@ -81,9 +92,49 @@ const RepositoriesPage: React.FC = () => {
     },
   });
 
-  const filtered = repositories.filter((repository) =>
-    repository.full_name.toLowerCase().includes(query.trim().toLowerCase())
+  const filtered = useMemo(
+    () =>
+      repositories.filter((repository) =>
+        repository.full_name.toLowerCase().includes(query.trim().toLowerCase())
+      ),
+    [repositories, query]
   );
+
+  const sorted = useMemo(() => {
+    const direction = sort.dir === 'asc' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (sort.key) {
+        case 'branch':
+          return a.default_branch.localeCompare(b.default_branch) * direction;
+        case 'state':
+          return (Number(a.is_active) - Number(b.is_active)) * direction;
+        case 'added':
+          return (
+            (new Date(a.created_at ?? 0).getTime() - new Date(b.created_at ?? 0).getTime()) * direction
+          );
+        case 'name':
+        default:
+          return a.full_name.localeCompare(b.full_name) * direction;
+      }
+    });
+  }, [filtered, sort]);
+
+  const totalPages = pageCount(sorted.length, PAGE_SIZE);
+  const visible = paginate(sorted, Math.min(page, totalPages), PAGE_SIZE);
+
+  const toggleSort = (key: SortKey) => {
+    setPage(1);
+    setSort((current) =>
+      current.key === key
+        ? { key, dir: current.dir === 'asc' ? 'desc' : 'asc' }
+        : { key, dir: key === 'added' ? 'desc' : 'asc' }
+    );
+  };
+
+  const sortDirection = (key: SortKey) =>
+    sort.key === key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined;
+
+  const inCurrentWorkspace = (repository: Repository) => repository.workspace_id === workspaceId;
 
   if (repositoriesQuery.isError) {
     const unauthorized = repositoriesQuery.error instanceof ApiError && repositoriesQuery.error.isUnauthorized;
@@ -126,21 +177,27 @@ const RepositoriesPage: React.FC = () => {
 
       <Card data-tour="repository-list">
         <CardHeader
-          title={`${filtered.length} ${filtered.length === 1 ? 'repository' : 'repositories'}`}
+          title={
+            filtered.length !== repositories.length
+              ? `${filtered.length} of ${repositories.length} repositories`
+              : `${repositories.length} ${repositories.length === 1 ? 'repository' : 'repositories'}`
+          }
           description={
-            workspace ? `Scope: ${workspace.name}. Repository access is enforced by the API.` : undefined
+            workspace
+              ? `Synced into ${workspace.name}. Search, sort and open any repository; access is enforced by the API.`
+              : 'Search, sort and open any repository. Access is enforced by the API.'
           }
           actions={
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-ink-muted" aria-hidden />
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Filter repositories"
-                aria-label="Filter repositories"
-                className="h-8 w-56 rounded-md border border-hairline bg-inset pl-8 pr-2 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
-              />
-            </div>
+            <SearchInput
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Search owner or repository"
+              aria-label="Filter repositories"
+              className="w-full sm:w-64"
+            />
           }
         />
 
@@ -149,32 +206,49 @@ const RepositoriesPage: React.FC = () => {
           columns={[
             {
               id: 'name',
-              header: 'Repository',
-              cell: (repository) => (
-                <div className="flex items-center gap-2">
-                  <GitBranch className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden />
-                  <Link
-                    to={ROUTES.repository(repository.id)}
-                    className="font-medium text-ink hover:text-accent hover:underline"
-                  >
-                    {repository.full_name}
-                  </Link>
-                </div>
+              header: (
+                <SortHeader
+                  label="Repository"
+                  direction={sortDirection('name')}
+                  onToggle={() => toggleSort('name')}
+                />
               ),
+              sortDirection: sortDirection('name'),
+              cell: (repository) => {
+                const [owner, name] = repository.full_name.split('/');
+                return (
+                  <div className="flex items-center gap-2">
+                    <GitBranch className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden />
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-ink">{name ?? repository.full_name}</p>
+                      <p className="truncate text-[10px] text-ink-muted">{owner ?? '—'}</p>
+                    </div>
+                  </div>
+                );
+              },
             },
             {
               id: 'branch',
-              header: 'Default branch',
+              header: (
+                <SortHeader
+                  label="Default branch"
+                  direction={sortDirection('branch')}
+                  onToggle={() => toggleSort('branch')}
+                />
+              ),
+              sortDirection: sortDirection('branch'),
               hideOnMobile: true,
-              cell: (repository) => <span className="font-mono text-ink-secondary">{repository.default_branch}</span>,
+              cell: (repository) => (
+                <span className="font-mono text-ink-secondary">{repository.default_branch}</span>
+              ),
             },
             {
               id: 'workspace',
               header: 'Workspace',
               hideOnMobile: true,
               cell: (repository) =>
-                repository.workspace_id === workspaceId ? (
-                  <Badge tone="accent">This workspace</Badge>
+                inCurrentWorkspace(repository) ? (
+                  <span className="text-xs text-ink-secondary">{workspace?.name ?? 'This workspace'}</span>
                 ) : repository.workspace_id ? (
                   <Badge tone="neutral">Linked elsewhere</Badge>
                 ) : (
@@ -183,33 +257,54 @@ const RepositoriesPage: React.FC = () => {
             },
             {
               id: 'state',
-              header: 'State',
+              header: (
+                <SortHeader
+                  label="State"
+                  direction={sortDirection('state')}
+                  onToggle={() => toggleSort('state')}
+                />
+              ),
+              sortDirection: sortDirection('state'),
               cell: (repository) => (
-                <Badge tone={repository.is_active ? 'success' : 'neutral'}>
+                <span className="inline-flex items-center gap-1.5 text-xs text-ink-secondary">
+                  <StatusDot tone={repository.is_active ? 'success' : 'neutral'} />
                   {repository.is_active ? 'Active' : 'Inactive'}
-                </Badge>
+                </span>
               ),
             },
             {
               id: 'created',
-              header: 'Added',
+              header: (
+                <SortHeader
+                  label="Added"
+                  direction={sortDirection('added')}
+                  onToggle={() => toggleSort('added')}
+                />
+              ),
+              sortDirection: sortDirection('added'),
               hideOnMobile: true,
-              cell: (repository) => <span className="text-ink-muted">{formatDate(repository.created_at)}</span>,
+              cell: (repository) => (
+                <span className="text-ink-muted">{formatDate(repository.created_at)}</span>
+              ),
             },
             {
               id: 'actions',
               header: '',
               className: 'text-right',
               cell: (repository) =>
-                repository.workspace_id === workspaceId ? (
+                inCurrentWorkspace(repository) ? (
                   <Link
                     to={ROUTES.repository(repository.id)}
                     className="text-xs text-accent hover:underline"
+                    onClick={(event) => event.stopPropagation()}
                   >
                     Open
                   </Link>
                 ) : (
-                  <div className="flex items-center justify-end gap-1.5">
+                  <div
+                    className="flex items-center justify-end gap-1.5"
+                    onClick={(event) => event.stopPropagation()}
+                  >
                     <label className="sr-only" htmlFor={`link-${repository.id}`}>
                       Workspace to link {repository.full_name} to
                     </label>
@@ -245,13 +340,16 @@ const RepositoriesPage: React.FC = () => {
                 ),
             },
           ]}
-          rows={filtered}
+          rows={visible}
           rowKey={(repository) => repository.id}
           loading={repositoriesQuery.isLoading}
+          onRowClick={(repository) => navigate(ROUTES.repository(repository.id))}
+          isRowInteractive={inCurrentWorkspace}
+          rowAriaLabel={(repository) => `Open ${repository.full_name}`}
           empty={
             <EmptyState
               icon={<GitFork className="h-5 w-5" />}
-              title={query ? 'No repositories match that filter' : 'No repositories connected'}
+              title={query ? 'No repositories match that search' : 'No repositories connected'}
               description={
                 query
                   ? 'Try a different owner or repository name.'
@@ -260,7 +358,7 @@ const RepositoriesPage: React.FC = () => {
               action={
                 query ? (
                   <Button size="sm" onClick={() => setQuery('')}>
-                    Clear filter
+                    Clear search
                   </Button>
                 ) : (
                   <Button
@@ -277,6 +375,13 @@ const RepositoriesPage: React.FC = () => {
               }
             />
           }
+        />
+        <Pagination
+          page={Math.min(page, totalPages)}
+          totalPages={totalPages}
+          totalItems={sorted.length}
+          pageSize={PAGE_SIZE}
+          onPageChange={setPage}
         />
         {linkMutation.isError ? (
           <div className="px-5 pb-4">

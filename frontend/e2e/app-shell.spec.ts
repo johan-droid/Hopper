@@ -31,9 +31,30 @@ const SESSION = {
 
 const seedSession = async (page: Page) => {
   // The client sets an explicit storage key in lib/supabase.ts.
-  await page.addInitScript((session) => {
-    window.localStorage.setItem('hopper.auth', JSON.stringify(session));
-  }, SESSION);
+  // The shell also accepts a locally-stored API token: with /api/** stubbed,
+  // session bootstrap falls back to this token's claims instead of redirecting
+  // to /login. It is a decodable dummy, not a credential.
+  const token = [
+    Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url'),
+    Buffer.from(
+      JSON.stringify({
+        sub: SESSION.user.id,
+        login: 'octocat',
+        email: SESSION.user.email,
+        name: 'Octo Cat',
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      })
+    ).toString('base64url'),
+    'e2e',
+  ].join('.');
+
+  await page.addInitScript(
+    ({ session, token }) => {
+      window.localStorage.setItem('hopper.auth', JSON.stringify(session));
+      window.localStorage.setItem('hopper_auth_token', token);
+    },
+    { session: SESSION, token }
+  );
 
   // Keep the suite fast and deterministic: no request leaves the browser.
   await page.route('**/api/**', (route) =>
@@ -48,6 +69,10 @@ test.describe('authenticated shell', () => {
 
   test('renders both navigation groups and the workspace chrome', async ({ page }) => {
     await page.goto('/app/overview');
+
+    // Below md the sidebar is an off-canvas drawer and is inert until opened.
+    const openNav = page.getByRole('button', { name: /open navigation/i });
+    if (await openNav.isVisible()) await openNav.click();
 
     const nav = page.getByRole('navigation', { name: /primary/i });
     await expect(nav.getByRole('link', { name: 'Overview' })).toBeVisible();

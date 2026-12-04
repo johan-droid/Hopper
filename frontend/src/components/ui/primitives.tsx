@@ -1,6 +1,6 @@
 import React from 'react';
 import { cn } from '../../lib/cn';
-import { AlertCircle, Check, Copy, Loader2, RefreshCw } from 'lucide-react';
+import { AlertCircle, Check, Copy, Loader2, RefreshCw, Search } from 'lucide-react';
 
 /* -------------------------------------------------------------------------- */
 /* Buttons                                                                    */
@@ -103,7 +103,7 @@ export const Badge: React.FC<{
 }> = ({ tone = 'neutral', children, className, mono }) => (
   <span
     className={cn(
-      'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-5',
+      'inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium leading-5',
       mono && 'font-mono',
       TONE_CLASSES[tone],
       className
@@ -163,7 +163,7 @@ export const CardHeader: React.FC<{
       <h2 className="text-sm font-semibold text-ink">{title}</h2>
       {description ? <p className="mt-0.5 text-xs text-ink-secondary">{description}</p> : null}
     </div>
-    {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
+    {actions ? <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div> : null}
   </div>
 );
 
@@ -177,7 +177,7 @@ export const PageHeader: React.FC<{
     {breadcrumbs ? <div className="mb-2 text-xs text-ink-muted">{breadcrumbs}</div> : null}
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="text-xl font-semibold tracking-tight text-ink">{title}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">{title}</h1>
         {description ? (
           <p className="mt-1 max-w-2xl text-sm text-ink-secondary">{description}</p>
         ) : null}
@@ -210,6 +210,26 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
     return <input ref={ref} className={cn(CONTROL_CLASSES, 'h-9', className)} {...props} />;
   }
 );
+
+export const SearchInput = React.forwardRef<
+  HTMLInputElement,
+  React.InputHTMLAttributes<HTMLInputElement>
+>(function SearchInput({ className, ...props }, ref) {
+  return (
+    <div className={cn('relative', className)}>
+      <Search
+        className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
+        aria-hidden
+      />
+      <input
+        ref={ref}
+        type="search"
+        className={cn(CONTROL_CLASSES, 'h-8 pl-8 pr-2 text-xs')}
+        {...props}
+      />
+    </div>
+  );
+});
 
 export const Textarea = React.forwardRef<
   HTMLTextAreaElement,

@@ -13,6 +13,7 @@ import {
   EmptyState,
   ErrorState,
   PageHeader,
+  SearchInput,
   Select,
   Skeleton,
 } from '../../components/ui/primitives';
@@ -157,10 +158,7 @@ const ActivityPage: React.FC = () => {
         />
 
         <div className="px-4 pb-3">
-          <label className="sr-only" htmlFor="activity-search">
-            Search activity
-          </label>
-          <input
+          <SearchInput
             id="activity-search"
             value={query}
             onChange={(event) => {
@@ -168,7 +166,8 @@ const ActivityPage: React.FC = () => {
               setPage(1);
             }}
             placeholder="Search by commit, branch, workflow, job, actor or PR number"
-            className="h-8 w-full rounded-md border border-hairline bg-inset px-2.5 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
+            aria-label="Search activity"
+            className="w-full"
           />
         </div>
 

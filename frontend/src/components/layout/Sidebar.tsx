@@ -14,6 +14,24 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
   const collapsed = useUiStore((state) => state.sidebarCollapsed);
   const toggleSidebar = useUiStore((state) => state.toggleSidebar);
   const { workspace, workspaces, setWorkspaceId, loading } = useWorkspace();
+  const [isDesktop, setIsDesktop] = React.useState(false);
+
+  React.useEffect(() => {
+    const media = window.matchMedia('(min-width: 768px)');
+    const update = () => setIsDesktop(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+
+  React.useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onCloseMobile();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileOpen, onCloseMobile]);
 
   return (
     <>
@@ -29,6 +47,8 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
 
       <aside
         aria-label="Primary navigation"
+        aria-hidden={!isDesktop && !mobileOpen ? true : undefined}
+        inert={!isDesktop && !mobileOpen ? true : undefined}
         className={cn(
           'fixed inset-y-0 left-0 z-40 flex flex-col border-r border-hairline bg-raised',
           'transition-[width,transform] duration-200 ease-standard md:static md:translate-x-0',
@@ -137,7 +157,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                         title={collapsed ? item.label : undefined}
                         className={({ isActive }) =>
                           cn(
-                            'group flex items-center gap-2.5 rounded-md px-2 py-1.5 text-xs transition-colors',
+                            'group relative flex items-center gap-2.5 rounded-md px-2 py-1.5 text-xs transition-colors',
                             'focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
                             isActive
                               ? 'bg-accent/10 font-medium text-ink'
@@ -147,6 +167,13 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                       >
                         {({ isActive }) => (
                           <>
+                            <span
+                              aria-hidden
+                              className={cn(
+                                'absolute inset-y-1 left-0 w-0.5 rounded-full bg-accent transition-opacity',
+                                isActive ? 'opacity-100' : 'opacity-0'
+                              )}
+                            />
                             <Icon
                               className={cn(
                                 'h-4 w-4 shrink-0',

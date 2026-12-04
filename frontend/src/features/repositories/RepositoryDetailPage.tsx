@@ -179,8 +179,22 @@ const RepositoryDetailPage: React.FC = () => {
               caption="Repository failure history"
               columns={[
                 {
+                  id: 'job',
+                  header: 'Workflow / job',
+                  cell: (failure) => (
+                    <div className="min-w-0">
+                      <p className="truncate text-ink-secondary">{failure.workflowName ?? 'Workflow'}</p>
+                      <p className="truncate text-[10px] text-ink-muted">
+                        {failure.jobName ?? 'job'}
+                        {failure.failedStepName ? ` · ${failure.failedStepName}` : ''}
+                      </p>
+                    </div>
+                  ),
+                },
+                {
                   id: 'commit',
                   header: 'Commit',
+                  hideOnMobile: true,
                   cell: (failure) => (
                     <div className="flex items-center gap-1.5 font-mono">
                       <GitCommit className="h-3 w-3 text-ink-muted" aria-hidden />
@@ -190,20 +204,6 @@ const RepositoryDetailPage: React.FC = () => {
                           <GitPullRequest className="h-3 w-3" aria-hidden />#{failure.prNumber}
                         </span>
                       ) : null}
-                    </div>
-                  ),
-                },
-                {
-                  id: 'job',
-                  header: 'Workflow / job',
-                  hideOnMobile: true,
-                  cell: (failure) => (
-                    <div className="min-w-0">
-                      <p className="truncate text-ink-secondary">{failure.workflowName ?? 'Workflow'}</p>
-                      <p className="truncate text-[10px] text-ink-muted">
-                        {failure.jobName ?? 'job'}
-                        {failure.failedStepName ? ` · ${failure.failedStepName}` : ''}
-                      </p>
                     </div>
                   ),
                 },
@@ -226,7 +226,7 @@ const RepositoryDetailPage: React.FC = () => {
                   header: 'When',
                   className: 'text-right',
                   cell: (failure) => (
-                    <span className="text-ink-muted">{formatRelativeTime(failure.failedAt)}</span>
+                    <span className="whitespace-nowrap text-ink-muted">{formatRelativeTime(failure.failedAt)}</span>
                   ),
                 },
               ]}

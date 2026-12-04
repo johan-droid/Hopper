@@ -74,7 +74,8 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
         <Menu className="h-4 w-4" aria-hidden />
       </IconButton>
 
-      <div className="hidden min-w-0 items-center gap-2 md:flex">
+      {/* Page title is repeated by every PageHeader; only show it when there is room. */}
+      <div className="hidden min-w-0 items-center gap-2 lg:flex">
         <span className="truncate text-xs font-medium text-ink-secondary">{currentNavLabel}</span>
       </div>
 
@@ -87,8 +88,8 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
         aria-label="Open command palette"
       >
         <Search className="h-3.5 w-3.5" aria-hidden />
-        <span className="hidden sm:inline">Search or jump to…</span>
-        <span className="ml-1 hidden items-center gap-0.5 sm:flex">
+        <span className="hidden lg:inline">Search or jump to…</span>
+        <span className="ml-1 hidden items-center gap-0.5 lg:flex">
           <Kbd>⌘</Kbd>
           <Kbd>K</Kbd>
         </span>

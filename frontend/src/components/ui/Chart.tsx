@@ -315,7 +315,7 @@ export const BarChart: React.FC<{
             <div key={point.label} className="group flex h-full flex-1 flex-col justify-end">
               <div
                 className={cn(
-                  'w-full rounded-t-sm transition-colors',
+                  'mx-auto w-full max-w-10 rounded-t-sm transition-colors',
                   tone === 'danger' ? 'bg-danger/70 group-hover:bg-danger' : 'bg-accent/70 group-hover:bg-accent'
                 )}
                 style={{ height: `${Math.max(ratio * 100, 3)}%` }}

@@ -125,6 +125,18 @@ const OverviewPage: React.FC = () => {
   const TrendIcon =
     summary.trend === 'improving' ? TrendingDown : summary.trend === 'worsening' ? TrendingUp : Minus;
 
+  const freshestUpdate = Math.max(
+    repositoriesQuery.dataUpdatedAt,
+    diagnosesQuery.dataUpdatedAt,
+    ...failureQueries.map((query) => query.dataUpdatedAt)
+  );
+  const refreshedLabel =
+    freshestUpdate > 0 ? formatRelativeTime(new Date(freshestUpdate).toISOString()) : null;
+  const samplingNote =
+    repositories.length > sampledRepos.length
+      ? `Sampled from ${sampledRepos.length} of ${repositories.length} repositories.`
+      : `All ${repositories.length} ${repositories.length === 1 ? 'repository' : 'repositories'} included.`;
+
   if (repositoriesQuery.isError) {
     const error = repositoriesQuery.error;
     const unauthorized = error instanceof ApiError && error.isUnauthorized;
@@ -162,13 +174,6 @@ const OverviewPage: React.FC = () => {
         }
       />
 
-      {/* Getting Started Checklist (persisted, dismissible, reopenable from Help) */}
-      <GettingStartedChecklist
-        repositoryCount={repositories.length}
-        failureCount={failures.length}
-        diagnosisCount={diagnoses.length}
-      />
-
       {/* Compact Workspace Health Verdict Strip */}
       <Card className="overflow-hidden" data-tour="overview-health">
         <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
@@ -199,7 +204,7 @@ const OverviewPage: React.FC = () => {
               </div>
             </div>
           ) : (
-            <div className="flex min-w-0 flex-1 items-center gap-4">
+            <div className="flex min-w-0 flex-1 basis-[18rem] items-center gap-4">
               <HealthRing percent={summary.score} tone={summary.verdict.tone} size={56} />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
@@ -229,6 +234,9 @@ const OverviewPage: React.FC = () => {
                 </div>
                 <p className="mt-0.5 text-xs text-ink-secondary">
                   {summary.verdict.sentence} <span className="text-ink-muted">· {summary.trendSentence}</span>
+                  {refreshedLabel ? (
+                    <span className="text-ink-muted"> · Updated {refreshedLabel}</span>
+                  ) : null}
                 </p>
               </div>
             </div>
@@ -264,7 +272,7 @@ const OverviewPage: React.FC = () => {
         <Card className="lg:col-span-7">
           <CardHeader
             title={`Failure activity (${windowDays} days)`}
-            description="Recorded workflow failures over the selected window."
+            description={`Recorded workflow failures over the selected window. ${samplingNote}`}
           />
           {loadingFeed ? (
             <Skeleton className="mx-5 mb-5 h-40" />
@@ -293,9 +301,74 @@ const OverviewPage: React.FC = () => {
         </Card>
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-4 grid gap-4 xl:grid-cols-12">
+        <Card className="xl:col-span-8">
+          <CardHeader
+            title="Recent failures"
+            description="Newest first, from the repositories in this workspace."
+            actions={
+              <Link to={ROUTES.activity} className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
+                All activity <span aria-hidden>→</span>
+              </Link>
+            }
+          />
+          <DataTable
+            caption="Recent CI failures"
+            columns={[
+              {
+                id: 'repo',
+                header: 'Repository',
+                cell: (row) => (
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-ink">{row.repoFullName}</p>
+                    <p className="truncate text-[11px] text-ink-muted">
+                      {row.workflowName ?? 'Workflow'} · {row.jobName ?? 'job'}
+                    </p>
+                  </div>
+                ),
+              },
+              {
+                id: 'commit',
+                header: 'Commit',
+                hideOnMobile: true,
+                cell: (row) => (
+                  <span className="font-mono text-ink-secondary">
+                    {shortSha(row.commitSha)}
+                    {row.prNumber ? <span className="ml-1.5 text-ink-muted">#{row.prNumber}</span> : null}
+                  </span>
+                ),
+              },
+              {
+                id: 'step',
+                header: 'Failed step',
+                hideOnMobile: true,
+                cell: (row) =>
+                  row.failedStepName ? (
+                    <Badge tone="danger">{row.failedStepName}</Badge>
+                  ) : (
+                    <span className="text-ink-muted">—</span>
+                  ),
+              },
+              {
+                id: 'when',
+                header: 'When',
+                className: 'text-right',
+                cell: (row) => <span className="whitespace-nowrap text-ink-muted">{formatRelativeTime(row.failedAt)}</span>,
+              },
+            ]}
+            rows={failures.slice(0, 8)}
+            rowKey={(row) => row.id}
+            loading={loadingFeed}
+            empty={
+              <EmptyState
+                title="No failures recorded yet"
+                description="Hopper has not stored a workflow failure for these repositories. Failures appear here once the GitHub App delivers a completed failing run."
+              />
+            }
+          />
+        </Card>
 
-        <Card>
+        <Card className="xl:col-span-4">
           <CardHeader
             title={
               <span className="inline-flex items-center gap-1.5">
@@ -309,7 +382,7 @@ const OverviewPage: React.FC = () => {
             description="Signatures seen more than once deserve the attention first."
             actions={
               <Link to={ROUTES.trends} className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
-                Full reliability <span aria-hidden>→</span>
+                Reliability <span aria-hidden>→</span>
               </Link>
             }
           />
@@ -356,71 +429,12 @@ const OverviewPage: React.FC = () => {
         </Card>
       </div>
 
-      <Card className="mt-4">
-        <CardHeader
-          title="Recent failures"
-          description="Newest first, from the repositories in this workspace."
-          actions={
-            <Link to={ROUTES.activity} className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
-              All activity <span aria-hidden>→</span>
-            </Link>
-          }
-        />
-        <DataTable
-          caption="Recent CI failures"
-          columns={[
-            {
-              id: 'repo',
-              header: 'Repository',
-              cell: (row) => (
-                <div className="min-w-0">
-                  <p className="truncate font-medium text-ink">{row.repoFullName}</p>
-                  <p className="truncate text-[11px] text-ink-muted">
-                    {row.workflowName ?? 'Workflow'} · {row.jobName ?? 'job'}
-                  </p>
-                </div>
-              ),
-            },
-            {
-              id: 'commit',
-              header: 'Commit',
-              hideOnMobile: true,
-              cell: (row) => (
-                <span className="font-mono text-ink-secondary">
-                  {shortSha(row.commitSha)}
-                  {row.prNumber ? <span className="ml-1.5 text-ink-muted">#{row.prNumber}</span> : null}
-                </span>
-              ),
-            },
-            {
-              id: 'step',
-              header: 'Failed step',
-              hideOnMobile: true,
-              cell: (row) =>
-                row.failedStepName ? (
-                  <Badge tone="danger">{row.failedStepName}</Badge>
-                ) : (
-                  <span className="text-ink-muted">—</span>
-                ),
-            },
-            {
-              id: 'when',
-              header: 'When',
-              className: 'text-right',
-              cell: (row) => <span className="text-ink-muted">{formatRelativeTime(row.failedAt)}</span>,
-            },
-          ]}
-          rows={failures.slice(0, 8)}
-          rowKey={(row) => row.id}
-          loading={loadingFeed}
-          empty={
-            <EmptyState
-              title="No failures recorded yet"
-              description="Hopper has not stored a workflow failure for these repositories. Failures appear here once the GitHub App delivers a completed failing run."
-            />
-          }
-        />
-      </Card>
+      <GettingStartedChecklist
+        className="mt-4"
+        repositoryCount={repositories.length}
+        failureCount={failures.length}
+        diagnosisCount={diagnoses.length}
+      />
 
       {repositories.length === 0 && !repositoriesQuery.isLoading ? (
         <div className="mt-4">

@@ -1,7 +1,7 @@
 import React from 'react';
 import { cn } from '../../lib/cn';
 import { Button, Skeleton } from './primitives';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react';
 
 export interface Column<T> {
   id: string;
@@ -11,6 +11,8 @@ export interface Column<T> {
   className?: string;
   /** Hidden below the `md` breakpoint to keep mobile tables readable. */
   hideOnMobile?: boolean;
+  /** Set when the column drives the current sort so `aria-sort` is exposed. */
+  sortDirection?: 'ascending' | 'descending';
 }
 
 export interface DataTableProps<T> {
@@ -20,6 +22,8 @@ export interface DataTableProps<T> {
   loading?: boolean;
   empty?: React.ReactNode;
   onRowClick?: (row: T) => void;
+  /** Restricts row activation to rows where this returns true. */
+  isRowInteractive?: (row: T) => boolean;
   /** Accessible description of the table for screen readers. */
   caption: string;
   rowAriaLabel?: (row: T) => string;
@@ -32,6 +36,7 @@ export function DataTable<T>({
   loading,
   empty,
   onRowClick,
+  isRowInteractive,
   caption,
   rowAriaLabel,
 }: DataTableProps<T>) {
@@ -60,6 +65,7 @@ export function DataTable<T>({
               <th
                 key={column.id}
                 scope="col"
+                aria-sort={column.sortDirection}
                 className={cn(
                   'whitespace-nowrap px-4 py-2.5 text-[11px] font-medium uppercase tracking-wide text-ink-muted',
                   column.hideOnMobile && 'hidden md:table-cell',
@@ -73,11 +79,11 @@ export function DataTable<T>({
         </thead>
         <tbody>
           {rows.map((row) => {
-            const interactive = Boolean(onRowClick);
+            const interactive = Boolean(onRowClick) && (isRowInteractive?.(row) ?? true);
             return (
               <tr
                 key={rowKey(row)}
-                onClick={onRowClick ? () => onRowClick(row) : undefined}
+                onClick={interactive ? () => onRowClick?.(row) : undefined}
                 tabIndex={interactive ? 0 : undefined}
                 aria-label={rowAriaLabel?.(row)}
                 onKeyDown={
@@ -116,6 +122,36 @@ export function DataTable<T>({
     </div>
   );
 }
+
+export interface SortHeaderProps {
+  label: string;
+  direction?: 'ascending' | 'descending';
+  onToggle: () => void;
+}
+
+/**
+ * Sort control rendered inside a column header. The table exposes the state via
+ * `aria-sort` on the `<th>`; this button carries the visible affordance.
+ */
+export const SortHeader: React.FC<SortHeaderProps> = ({ label, direction, onToggle }) => (
+  <button
+    type="button"
+    onClick={onToggle}
+    className={cn(
+      'group inline-flex items-center gap-1 rounded text-[11px] font-medium uppercase tracking-wide transition-colors',
+      direction ? 'text-ink' : 'text-ink-muted hover:text-ink-secondary'
+    )}
+  >
+    {label}
+    {direction === 'ascending' ? (
+      <ArrowUp className="h-3 w-3" aria-hidden />
+    ) : direction === 'descending' ? (
+      <ArrowDown className="h-3 w-3" aria-hidden />
+    ) : (
+      <ArrowUp className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-40" aria-hidden />
+    )}
+  </button>
+);
 
 export interface PaginationProps {
   page: number;

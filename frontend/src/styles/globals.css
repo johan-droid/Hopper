@@ -205,4 +205,22 @@
   .scrollbar-none::-webkit-scrollbar {
     display: none;
   }
+
+  /*
+   * Route entry: a short fade+rise so panels do not pop between pages. The
+   * global prefers-reduced-motion rule collapses this to nothing.
+   */
+  @keyframes page-enter {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  .page-enter {
+    animation: page-enter var(--motion-base) var(--motion-ease) both;
+  }
 }

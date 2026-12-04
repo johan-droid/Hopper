@@ -9,6 +9,7 @@ import {
   EmptyState,
   ErrorState,
   PageHeader,
+  SearchInput,
   Select,
   Skeleton,
 } from '../../components/ui/primitives';
@@ -69,10 +70,7 @@ const DiagnosesPage: React.FC = () => {
       ) : (
         <Card>
           <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-4 py-3">
-            <label className="sr-only" htmlFor="diagnosis-search">
-              Search diagnoses
-            </label>
-            <input
+            <SearchInput
               id="diagnosis-search"
               value={query}
               onChange={(event) => {
@@ -80,7 +78,8 @@ const DiagnosesPage: React.FC = () => {
                 setPage(1);
               }}
               placeholder="Search repository, job, commit or root cause"
-              className="h-8 min-w-[220px] flex-1 rounded-md border border-hairline bg-inset px-2.5 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
+              aria-label="Search diagnoses"
+              className="min-w-[220px] flex-1"
             />
             <label className="sr-only" htmlFor="diagnosis-category">
               Error category

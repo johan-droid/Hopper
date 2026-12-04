@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import { CommandPalette } from '../ui/CommandPalette';
@@ -10,6 +10,7 @@ import { HelpHubModal } from '../../features/onboarding/HelpHubModal';
 
 export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const location = useLocation();
 
   return (
     <OnboardingProvider>
@@ -25,8 +26,10 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
 
         <div className="flex min-w-0 flex-1 flex-col">
           <Topbar onOpenMobileNav={() => setMobileNavOpen(true)} />
-          <main id="main-content" className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 md:px-6 lg:px-8">
-            {children ?? <Outlet />}
+          <main id="main-content" className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 md:px-6 lg:px-8">
+            <div key={location.pathname} className="page-enter">
+              {children ?? <Outlet />}
+            </div>
           </main>
           <footer className="border-t border-hairline px-4 py-3 text-[10px] text-ink-muted md:px-6">
             Hopper — CI/CD failure diagnosis · Supabase · Vercel
