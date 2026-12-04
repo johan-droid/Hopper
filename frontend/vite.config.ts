@@ -7,36 +7,12 @@ export default defineConfig({
   resolve: {
     dedupe: ['react', 'react-dom'],
   },
-  server: {
-    port: 5173,
-    proxy: {
-      '/api': {
-        target: process.env.VITE_API_URL || process.env.VITE_API_BASE_URL || 'http://127.0.0.1:3000',
-        changeOrigin: true,
-        secure: false,
-      },
-    },
-  },
   // Unit tests live in src/; e2e/*.spec.ts belongs to Playwright and must never
-  // be collected by Vitest.
+  // be collected by Vitest. The frontend app itself is built and served by
+  // Next.js (`next dev` / `next build`); there is no Vite dev server or
+  // `vite build` — `next.config.mjs` owns the /api rewrite.
   test: {
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
-  },
-  build: {
-    outDir: 'dist',
-    // Source maps stay out of the public deployment: they would publish the
-    // full application source at the CDN origin.
-    sourcemap: false,
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          'vendor-react': ['react', 'react-dom'],
-          'vendor-query': ['@tanstack/react-query'],
-          'vendor-icons': ['lucide-react'],
-          'vendor-zod': ['zod'],
-        },
-      },
-    },
   },
 });

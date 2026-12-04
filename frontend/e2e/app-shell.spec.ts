@@ -67,8 +67,7 @@ test.describe('authenticated shell', () => {
     await expect(page.getByRole('main')).toBeVisible();
   });
 
-  test('command palette navigates between routes', async ({ page, isMobile }) => {
-    test.skip(isMobile, 'The palette is a desktop keyboard affordance.');
+  test('command palette navigates between routes', async ({ page }) => {
     await page.goto('/app/overview');
 
     await page.getByRole('button', { name: /open command palette/i }).click();
