@@ -17,7 +17,7 @@
 
 ## 2. Visual system and hierarchy
 
-- One token set: surfaces, text, borders, motion, layers (`globals.css` + `tailwind.config.js`). Marketing uses the `.theme-solar` warm palette; the app keeps the cool palette.
+- One token set: surfaces, text, borders, motion, layers (`globals.css` + `tailwind.config.js`). Marketing and auth consume the same palette as the dashboard, so accent colour matches on every surface.
 - Editorial marketing layout (hairline rhythm, no card grids) is consistent across problem/how-it-works/capabilities/integrations/pricing/FAQ.
 - Data-dense app pages use a shared chart component with `sr-only` data tables.
 - Typography scale is consistent (`text-4xl/5xl` marketing headings, `text-3xl/4xl` section headings, body `text-sm/base`).
@@ -91,7 +91,7 @@ Full component-by-component classification is in `docs/design/MOTION_IMPLEMENTAT
 | UX-01 | Activity, investigations, trends, integrations, repository detail and security settings lack dedicated browser verification | Medium | Open |
 | UX-02 | Onboarding cannot complete a real GitHub App install in a test environment | Medium | Blocked by credentials (expected) |
 | UX-03 | Marketing hero demonstration is illustrative — clearly labelled and asserted | — | Resolved |
-| UX-04 | No dark/light toggle on marketing (fixed solar theme) | Informational | Accepted |
+| UX-04 | No dark/light toggle on marketing (fixed dark theme) | Informational | Accepted |
 | UX-05 | No global search beyond the command palette | Low | Accepted |
 
 ## 9. Verdict

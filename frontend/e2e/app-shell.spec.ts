@@ -71,10 +71,14 @@ test.describe('authenticated shell', () => {
     await page.goto('/app/overview');
 
     // Below md the sidebar is an off-canvas drawer and is inert until opened.
+    // A click can land before hydration under parallel load, so retry until the
+    // drawer actually mounts.
     const openNav = page.getByRole('button', { name: /open navigation/i });
-    if (await openNav.isVisible()) await openNav.click();
-
     const nav = page.getByRole('navigation', { name: /primary/i });
+    await expect(async () => {
+      if (!(await nav.isVisible())) await openNav.click();
+      await expect(nav).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
     await expect(nav.getByRole('link', { name: 'Overview' })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Repositories' })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Diagnosis History' })).toBeVisible();

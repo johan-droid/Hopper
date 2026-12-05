@@ -105,10 +105,10 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
 
   return (
     <div
-      className="theme-solar relative flex min-h-screen flex-col bg-canvas text-ink antialiased"
+      className="relative flex min-h-screen flex-col bg-canvas text-ink antialiased"
       data-auth-state={phase}
     >
-      {/* Ambient solar glow */}
+      {/* Ambient accent glow */}
       <div
         aria-hidden="true"
         className="seq-enter pointer-events-none absolute inset-x-0 -top-32 mx-auto h-96 max-w-2xl rounded-full bg-accent/15 blur-[120px]"

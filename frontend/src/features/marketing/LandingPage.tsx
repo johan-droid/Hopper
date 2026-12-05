@@ -10,7 +10,7 @@ import { CtaFooter } from './landing/cta-footer';
 
 export default function LandingPage() {
   return (
-    <div className="theme-solar min-h-screen bg-canvas text-ink antialiased">
+    <div className="min-h-screen bg-canvas text-ink antialiased">
       <LandingNav />
       <main>
         <LandingHero />

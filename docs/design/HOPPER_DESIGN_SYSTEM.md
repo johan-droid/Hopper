@@ -2,8 +2,8 @@
 
 > The implemented contract for Hopper's product UI. Tokens live in
 > `frontend/src/styles/globals.css` and are surfaced through
-> `frontend/tailwind.config.js`. Marketing pages use the scoped `.theme-solar`
-> palette and are explicitly out of scope here.
+> `frontend/tailwind.config.js`. Marketing and auth pages consume the same
+> token set as the dashboard, so brand colour is defined once.
 >
 > Motion is part of the same contract: see
 > [`HOPPER_MOTION_SYSTEM.md`](HOPPER_MOTION_SYSTEM.md) for tokens, primitives and

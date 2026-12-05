@@ -116,4 +116,17 @@ test.describe('marketing motion & interactions', () => {
     await question.click();
     await expect(question).toHaveAttribute('aria-expanded', 'true');
   });
+
+  test('marketing and auth inherit the dashboard accent palette', async ({ page }) => {
+    // Regression guard: these pages once shipped a scoped warm palette that
+    // diverged from the dashboard. The accent must resolve to the shared token.
+    const readAccent = () =>
+      page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
+
+    await page.goto('/');
+    expect(await readAccent()).toBe('16 185 129');
+
+    await page.goto('/login');
+    expect(await readAccent()).toBe('16 185 129');
+  });
 });

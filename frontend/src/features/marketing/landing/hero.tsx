@@ -14,7 +14,7 @@ const index = (value: number) => ({ '--seq-index': value }) as CSSProperties;
 export function LandingHero() {
   return (
     <section id="top" className="relative overflow-hidden pt-40 pb-24 sm:pt-48">
-      {/* Ambient solar glow: amber core bleeding into coral at the edges */}
+      {/* Ambient accent glow: accent core bleeding into danger at the edges */}
       <div
         aria-hidden="true"
         className="seq-enter pointer-events-none absolute inset-x-0 -top-48 mx-auto h-[520px] max-w-3xl rounded-full bg-accent/15 blur-[130px]"
