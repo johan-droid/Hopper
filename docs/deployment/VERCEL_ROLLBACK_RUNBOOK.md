@@ -146,3 +146,38 @@ If a secret was leaked, rotate it rather than restoring the old value.
 - Preview deployments are validated before merging to the production branch.
 - Only the Vercel Git integration deploys — there is no second deployer that can
   push an unverified build.
+
+---
+
+## 9. Architecture rollback: Cloudflare Workers → Vercel (December 5, 2026)
+
+Recovery from the incomplete Cloudflare migration. The rollback is a **revert of
+five commits on a dedicated branch** — no history was rewritten and no deployment
+was touched.
+
+| Item | Value |
+|---|---|
+| Pre-migration recovery point | `9a8321a` (verified Vercel baseline) |
+| Rollback branch | `rollback/vercel-restore` |
+| Restore commit | `7702d3f` (`revert: restore Vercel-only Next.js architecture`) |
+| Reverted commits | `2d062b2`, `84a981e`, `07956cf`, `5bf4db6`, `492bfc7` |
+
+The restore commit is tree-identical to the recovery point (`git diff 9a8321a`
+is empty). Everything the migration added was removed: `wrangler.jsonc`,
+`backend/src/worker.ts`, `backend/scripts/build-worker.mjs`,
+`backend/src/cloudflare-runtime.d.ts`, `backend/src/queue/cloudflare-queue.ts`,
+`.dev.vars.example`, `frontend/index.html`, `frontend/public/_headers`, the
+Cloudflare CI jobs and the migration documentation. Restored: `frontend/app/**`
+Next.js App Router, `backend/src/queue/transport.ts` (PostgreSQL outbox +
+Vercel Queues), Vercel-first CI and the Vercel environment register.
+
+Verified on the rollback branch: `npm ci`; `npm run lint`; `npm test`
+(48 files / 347 tests); `npm run test:frontend` (6 files / 52 tests);
+`npm run build` (`next build` — 20 routes, plus backend `tsup`); Playwright
+(59 passed, 1 skipped); `vercel.json` service/rewrite validation; and absence
+of every retired Cloudflare artifact.
+
+**To complete the rollback:** review the branch, merge it into `main` with
+explicit approval, then trigger a Vercel production deployment from the
+restored tree and run §7. Merging and deploying are deliberately **not**
+automated.

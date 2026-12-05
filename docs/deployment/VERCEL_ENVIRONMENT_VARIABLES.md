@@ -119,8 +119,10 @@ required, and **no Cloudflare variable exists**.
 | Variable | Purpose | Required | Scope | Env | Secret | Source |
 |---|---|---|---|---|---|---|
 | `VITE_API_BASE_URL` | API origin. **Empty = same origin** (recommended unified deployment) | No | FE | All | No | Vercel |
-| `VITE_SUPABASE_URL` | Supabase URL for the browser client | Yes | FE | All | No | Supabase |
-| `VITE_SUPABASE_ANON_KEY` | Public anon key | Yes | FE | All | No | Supabase |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase URL for the browser client, inlined by the Next.js build (**preferred name**) | Yes (or `VITE_SUPABASE_URL`) | FE | All | No | Supabase |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public publishable/anon key, inlined by the Next.js build (**preferred name**) | Yes (or `VITE_SUPABASE_ANON_KEY`) | FE | All | No | Supabase |
+| `VITE_SUPABASE_URL` | Fallback for the browser client under Vitest (not read by `next build`) | Fallback | FE | All | No | Supabase |
+| `VITE_SUPABASE_ANON_KEY` | Fallback public anon key under Vitest (not read by `next build`) | Fallback | FE | All | No | Supabase |
 | `VITE_APP_ENV` | Display/telemetry environment label | No | FE | All | No | Vercel |
 | `VITE_DEMO_AUTH_ENABLED` | Enables the demo login button outside production | No (`false`) | FE | Dev, Pre | No | You |
 
@@ -157,7 +159,33 @@ required, and **no Cloudflare variable exists**.
 1. Server-side only: `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_JWT_SECRET`,
    `GITHUB_APP_*SECRET`, `GITHUB_APP_PRIVATE_KEY`, `STRIPE_*SECRET*`,
    `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `CRON_SECRET`.
-2. Never prefix a secret with `VITE_` — Vite inlines it into the browser bundle.
+2. Never prefix a secret with `VITE_` or `NEXT_PUBLIC_` — both are inlined into
+   the browser bundle at build time.
 3. Never log configuration values; `/api/health` reports status only.
 4. Changing a variable requires a redeploy; existing deployments keep old values.
 5. Rotate via the runbook, not by editing git.
+
+## 12. Verified project inventory (December 5, 2026)
+
+Read-only audit of the Vercel project **`hopper`** (`johan-droids-projects`)
+through the authenticated Vercel CLI. Names only — no value was read or printed.
+
+**Present** (Production unless noted): `APP_URL`, `FRONTEND_URL`,
+`CORS_ALLOWED_ORIGINS`, `JWT_SECRET`, `DATABASE_URL`, `DIRECT_URL`,
+`SUPABASE_URL`, `SUPABASE_JWT_SECRET`, `NEXT_PUBLIC_SUPABASE_URL`,
+`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`,
+`GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_WEBHOOK_SECRET`,
+`GITHUB_APP_PRIVATE_KEY`, `GROQ_API_KEY`, `NVIDIA_NIM_API_KEY`. Preview also
+carries the database, Supabase, GitHub App and `NEXT_PUBLIC_*` values.
+
+**Missing:** `CRON_SECRET` (required for the authenticated cron drain — the
+endpoint returns 503 while unset); `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
+`STRIPE_PRICE_ID_PRO_DEV_9`, `STRIPE_PRICE_ID_TEAM_29` (optional — checkout
+returns `validation_free_tier`); `SUPABASE_JWT_PUBLIC_KEY` (optional —
+`SUPABASE_JWT_SECRET` and `JWT_SECRET` already satisfy JWT verification).
+
+**Present but not read by application code:** `SUPABASE_SECRET_KEY` — no
+reference in `backend/src` or `frontend/src`.
+
+**Not required on Vercel:** `VITE_*` (Vitest fallbacks), and `AI_*` / `QUEUE_*`
+/ `COORDINATION_BACKEND` (production-safe defaults apply).

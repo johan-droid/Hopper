@@ -13,6 +13,14 @@ Hopper is a fully functional, verified, and architecturally consolidated multi-t
 
 The local development environment is 100% self-contained (requiring only PostgreSQL 16 + pgvector via Docker). Application code and CI gates are complete. Production readiness is **not** established: deployment, live provider/integration runs, backup/restore and observability remain unverified. See `docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`.
 
+> **Architecture rollback (December 5, 2026):** the incomplete Cloudflare
+> Workers + Vite migration was reverted on branch `rollback/vercel-restore`
+> (restore commit `7702d3f`, recovery point `9a8321a`). The tree is identical to
+> the verified Vercel baseline again: Vercel is the sole hosting platform,
+> `frontend/app/**` is the Next.js App Router build, and the PostgreSQL outbox +
+> Vercel Queues transport is restored. See
+> `docs/deployment/VERCEL_ROLLBACK_RUNBOOK.md` §9.
+
 ---
 
 ## 2. Capability Implementation Matrix

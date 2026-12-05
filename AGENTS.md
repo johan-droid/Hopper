@@ -48,9 +48,9 @@ The repository is structured as an npm workspaces monorepo:
 
 | Layer | Technology | Key Files & Location |
 |---|---|---|
-| **Frontend** | Next.js 14 (App Router), React 18, Tailwind CSS, TanStack Query v5, Zustand | `frontend/` (entry: `frontend/app/layout.tsx`, `frontend/app/page.tsx`) |
+| **Frontend** | Next.js 16 (App Router), React 19, Tailwind CSS, TanStack Query v5, Zustand | `frontend/` (entry: `frontend/app/layout.tsx`, `frontend/app/page.tsx`) |
 | **Backend API** | Node.js 20+, Express 4, TypeScript, Zod | `backend/` (entry: `backend/src/server/app.ts`, `backend/src/server/index.ts`) |
-| **Database & Search** | PostgreSQL 16 with `pgvector` extension (Supabase in production, Docker in dev) | `backend/supabase/migrations/0001_initial_schema.sql` .. `0013_*.sql` |
+| **Database & Search** | PostgreSQL 16 with `pgvector` extension (Supabase in production, Docker in dev) | `backend/supabase/migrations/0001_initial_schema.sql` .. `0016_*.sql` |
 | **Queue & Outbox** | PostgreSQL durable outbox (`hopper_job_queue`, `hopper_job_dead_letters`) + Vercel Queues push delivery | `backend/src/queue/` (`job-store.ts`, `consumer.ts`, `transport.ts`) |
 | **AI Intelligence** | Multi-provider Agentic AI Gateway: Groq (Primary), NVIDIA NIM (Secondary), Anthropic, OpenAI, Deterministic Fallback | `backend/src/lib/ai/gateway/`, `backend/src/lib/ai/diagnose.ts` |
 | **Agent Orchestrator** | 6-stage bounded diagnostic orchestrator with safe read-only tools and line-grounded validation | `backend/src/lib/ai/gateway/orchestration/` |
