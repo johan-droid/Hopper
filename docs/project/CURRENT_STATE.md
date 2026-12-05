@@ -21,6 +21,16 @@ The local development environment is 100% self-contained (requiring only Postgre
 > Vercel Queues transport is restored. See
 > `docs/deployment/VERCEL_ROLLBACK_RUNBOOK.md` §9.
 
+> **Hallmark bento pass (December 5, 2026):** `/` and `/login` (and the shared
+> `/signup` gateway) were rebuilt at full depth with the Hallmark skill,
+> `theme: brand` — the emerald/graphite palette, type and tokens are unchanged,
+> only composition is. The landing hero now fills the viewport as a bento (lead
+> tile + live sample diagnosis + facts row) and the auth screen is an action tile
+> beside a grant/private panel. No API call, redirect, RBAC rule, error state or
+> test-asserted copy changed; a colour-token collision (`text-base` emits
+> `surface-base`) was fixed, and the demo's hydration mismatch (#418) was removed.
+> See `docs/design/HOPPER_DESIGN_SYSTEM.md` §6.1 and `frontend/.hallmark/`.
+
 > **Layered UI transformation (December 5, 2026):** the frontend was rebuilt on
 > an explicit depth ladder (ambient → structure → surfaces → focus → floating →
 > feedback) with a new token layer, `Card` variants and redesigned overview and
@@ -50,9 +60,9 @@ The local development environment is 100% self-contained (requiring only Postgre
 | **Serverless OAuth State** | **WORKING** | `backend/src/server/routes/auth.ts` | HMAC-signed state tested in `github-auth-sync.test.ts` |
 | **Stripe Billing Lifecycle** | **WORKING** | `backend/src/server/routes/billing.ts` | Webhooks and checkout tested in `stripe-billing.test.ts` |
 | **Next.js 16 App Router** | **WORKING** | `frontend/app/` (20 build routes) | `next build` compilation check (0 errors) |
-| **Marketing Landing Page** | **WORKING** | `frontend/src/features/marketing/` (modular sections in `landing/`, shared dashboard palette) | Minimal editorial redesign (hairline rhythm, no card grids); SSR HTML verified via dev-server render |
+| **Marketing Landing Page** | **WORKING** | `frontend/src/features/marketing/` (modular sections in `landing/`, shared dashboard palette) | Hallmark bento redesign (`theme: brand`): full-height hero whose second tile is the live `DiagnosisDemo`, six numbered sections, all copy preserved; `sloplint` 0 FAIL / 0 REFLEX, tsc + vitest + `next build` + Playwright pass |
 | **Overview Dashboard (health-led)** | **WORKING** | `frontend/src/features/overview/OverviewPage.tsx`, `overview/health.ts`, `frontend/src/components/ui/Chart.tsx` | Graph-first redesign: health verdict + ring, area trend chart with 7/14/30-day window, stacked category band, repeat-signature meters; dependency-free SVG charts with sr-only data tables; verdict logic unit-tested in `health.test.ts`; tsc + vitest (43) + `next build` + Playwright app-shell/visual suites pass |
-| **Login Page (GitHub OAuth)** | **WORKING** | `frontend/app/login/page.tsx` (Next-native) | "Sign in with GitHub" over `/api/auth/github`, code exchange, sanitized redirect; tsc + vitest pass |
+| **Login Page (GitHub OAuth)** | **WORKING** | `frontend/app/login/page.tsx` (Next-native) | "Sign in with GitHub" over `/api/auth/github`, code exchange, sanitized redirect; Hallmark gateway layout (one action tile + a handshake panel of grant/private notes); tsc + vitest + Playwright pass |
 | **HttpOnly Cookie Sessions** | **WORKING** | `backend/src/server/routes/auth.ts`, `frontend/src/features/auth/useSession.ts` | Eliminates tokens in URL; verified cookie extraction |
 | **Adaptive Onboarding & Tours** | **WORKING** | `backend/src/server/routes/onboarding.ts`, `backend/supabase/migrations/0015_onboarding_guidance_state.sql`, `frontend/src/features/onboarding/` | Welcome modal, 5 spotlight tours, real-state checklist, contextual help, UTC suppression/expiry, RLS (`onboarding-api.test.ts`, `lifecycle.test.ts`, `onboarding.spec.ts`) |
 | **Billing Checkout Hardening** | **WORKING** | `backend/src/server/routes/billing.ts` | Auth + org membership + redirect origin validation (`billing-security.test.ts`) |

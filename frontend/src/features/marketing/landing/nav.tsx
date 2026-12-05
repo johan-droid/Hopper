@@ -100,7 +100,7 @@ export function LandingNav() {
           Hopper
         </a>
 
-        <div className="hidden items-center gap-7 md:flex">
+        <div className="hidden items-center gap-5 md:flex lg:gap-7">
           {NAV_LINKS.map((link) => {
             const isActive = active === link.href.slice(1);
             return (
@@ -108,7 +108,7 @@ export function LandingNav() {
                 key={link.href}
                 href={link.href}
                 aria-current={isActive ? 'true' : undefined}
-                className={`group relative flex items-center gap-1.5 text-sm transition-colors duration-fast ${
+                className={`group relative flex items-center gap-1.5 text-sm whitespace-nowrap transition-colors duration-fast ${
                   isActive ? 'text-ink' : 'text-ink-secondary hover:text-ink'
                 }`}
               >
@@ -124,12 +124,12 @@ export function LandingNav() {
           })}
         </div>
 
-        <div className="hidden items-center gap-3 md:flex">
+        <div className="hidden items-center gap-2 md:flex lg:gap-3">
           <a
             href="https://github.com"
             target="_blank"
             rel="noreferrer"
-            className="flex items-center gap-1.5 text-sm text-ink-secondary transition-colors duration-fast hover:text-ink"
+            className="hidden items-center gap-1.5 text-sm whitespace-nowrap text-ink-secondary transition-colors duration-fast hover:text-ink lg:flex"
             aria-label="Hopper on GitHub"
           >
             <Github className="h-4 w-4" />
@@ -137,13 +137,13 @@ export function LandingNav() {
           </a>
           <a
             href="/login"
-            className="rounded-md px-3 py-2 text-sm text-ink-secondary transition-colors duration-fast hover:text-ink"
+            className="rounded-md px-2 py-2 text-sm whitespace-nowrap text-ink-secondary transition-colors duration-fast hover:text-ink lg:px-3"
           >
             Sign in
           </a>
           <a
             href="/signup"
-            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-contrast transition-[opacity,transform] duration-fast hover:opacity-90 motion-safe:active:scale-[0.98]"
+            className="rounded-md bg-accent px-3 py-2 text-sm font-medium whitespace-nowrap text-accent-contrast transition-[opacity,transform] duration-fast hover:opacity-90 motion-safe:active:scale-[0.98] lg:px-4"
           >
             Start free
           </a>
@@ -152,7 +152,7 @@ export function LandingNav() {
         <button
           ref={triggerRef}
           type="button"
-          className="relative flex h-9 w-9 items-center justify-center rounded-md text-ink-secondary transition-colors duration-fast hover:text-ink md:hidden"
+          className="relative flex h-9 w-9 items-center justify-center rounded-md text-ink-secondary transition-colors duration-fast hover:text-ink disabled:cursor-not-allowed disabled:opacity-60 md:hidden"
           aria-expanded={menuOpen}
           aria-controls="mobile-menu"
           aria-label={menuOpen ? 'Close menu' : 'Open menu'}
@@ -189,7 +189,7 @@ export function LandingNav() {
                 href={link.href}
                 onClick={() => setMenuOpen(false)}
                 aria-current={isActive ? 'true' : undefined}
-                className={`flex items-center gap-2 rounded-md px-2 py-3 text-sm transition-colors duration-instant ${
+                className={`flex items-center gap-2 rounded-md px-2 py-3 text-sm whitespace-nowrap transition-colors duration-instant ${
                   isActive
                     ? 'bg-raised text-ink'
                     : 'text-ink-secondary hover:bg-raised hover:text-ink'

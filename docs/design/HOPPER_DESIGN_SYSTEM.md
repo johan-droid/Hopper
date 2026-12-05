@@ -183,6 +183,63 @@ animation, springs. `prefers-reduced-motion: reduce` disables all of it via
 the global CSS rule — new animation must use CSS transitions/animations so
 that rule keeps working.
 
+## 6.1 Marketing and auth: the Hallmark bento
+
+The public surfaces (landing `/`, sign-in `/login`, sign-up `/signup`) are
+rebuilt to the Hallmark design system at full depth, `theme: brand` (Hopper's own
+palette and type, not a new theme). The layout language is a **bento** of
+tiles that share one height, so no section floats in a band of dead air.
+
+Rules that now bind these pages:
+
+- **One idea per screen.** A tile carries one headline, one supporting sentence,
+  one action and the facts that belong to it. Copy stays under ~80 words per
+  900px of page; a section that needs more becomes its own object.
+- **The hero fills the screen.** `lg:min-h-[calc(100dvh-6.5rem)]` on the hero and
+  `flex-1` on the tiles inside it. Measured 1440×900: the hero's painted content
+  ends between 756 and 908px, and the products' facts row rides the fold.
+- **Product before marketing.** The sample diagnosis (`DiagnosisDemo`) is the
+  hero's second tile, not a screenshot — it is the product's own output.
+- **Sections breathe 120px apart** (`--section-gap`); headings carry ≥40px of air
+  above them.
+- **Type as the visual.** The headline is 2.75rem/3.5rem at `leading-[1.02]` and
+  `tracking-display`; the lead tile is type only, so the product window beside
+  it is the only picture on the page.
+- **Auth is a gateway, not a landing page.** `/login` is one action tile plus one
+  handshake panel (what you grant, what stays private, in a `<dl>`); the action is
+  the only filled control. It has no site footer — the legal line lives at the
+  action's foot.
+- **Facts trace to code.** The hero's strip (`300 KB` tail · `< 50 ms` ingress ·
+  `SHA-256` · `6` stages) and every demo value come from
+  `log-slicer.ts`, the webhook timing budget and the orchestrator's stage list —
+  never from invented numbers.
+
+**Trap: `text-base` is a colour here.** `frontend/tailwind.config.js` defines a
+`base` **colour** token (`surface-base`), so the font-size utility `text-base`
+also emits `color: rgb(var(--surface-base))` and makes text invisible on the
+canvas. Use `text-[1rem]` for body size on these pages. This is the root cause
+of an earlier invisible-text defect.
+
+**Trap: hydration and the demo.** The diagnosis demo starts at stage `0` on both
+server and client; seeding it from `useState(reduced ? TOTAL_STAGES : 0)` produced
+a hydration mismatch (React #418). Never branch initial state on a client-only
+media query.
+
+The static gate is `sloplint.mjs` (0 FAIL, 0 REFLEX on the current build; the two
+remaining WARNs are the pricing window at the 80-word soft budget and the
+single-section auth gateway — both intentional). Run it with the render tier:
+
+```bash
+CHROME_PATH=<chromium> HALLMARK_PUPPETEER=<puppeteer-core> \
+  node ~/.agents/skills/hallmark/scripts/sloplint.mjs \
+  src/features/marketing src/features/auth/AuthScreen.tsx \
+  --genre modern-minimal --render \
+  --url http://127.0.0.1:4173/ --url http://127.0.0.1:4173/login
+```
+
+Captures land in `frontend/.hallmark/shots/` (1280×800, 1440×900, 1920×1080
+folds plus 1440 and 375 full pages).
+
 ## 7. Breakpoints
 
 `sm` 640 · `md` 768 (drawer→static sidebar) · `lg` 1024 (multi-column grids)
@@ -229,6 +286,7 @@ Run on the branch, against the built app (`next build` + `next start`):
 npm --prefix frontend run lint        # tsc --noEmit, clean
 npm --prefix frontend run test        # 6 files / 52 tests passing
 npm --prefix frontend run build       # 20 routes generated
+npx playwright test                   # 59 passed, 1 skipped (visual baselines updated)
 ```
 
 Screenshots in `docs/design/screenshots/after/` were captured from that build

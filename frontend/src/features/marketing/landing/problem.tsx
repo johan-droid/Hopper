@@ -3,48 +3,53 @@ import { Reveal } from './reveal';
 const PAINS = [
   {
     title: 'Fifty megabytes of noise',
-    body: 'One failed matrix job emits tens of megabytes of logs. The real error sits between retry spam and ANSI codes.',
+    body: 'Tens of megabytes of logs for one failed matrix job.',
   },
   {
     title: 'Flaky tests, rerun forever',
-    body: 'Non-deterministic failures get rerun until green instead of diagnosed. The same signature returns on every commit.',
+    body: 'Non-deterministic failures are rerun, never diagnosed.',
   },
   {
     title: 'Pull requests full of bots',
-    body: 'CI tools post a comment on every retry. Nobody reads them, and the useful context scrolls away.',
+    body: 'Every retry posts a comment. Nobody reads them.',
   },
 ];
 
+/**
+ * A quiet three up after the hero's dense bento: the head and its one line
+ * are split across the top, the three pains share the container's full
+ * width, parted by hairlines.
+ */
 export function ProblemSection() {
   return (
-    <section id="problem" className="border-t border-hairline py-28">
+    <section id="problem" className="border-t border-hairline py-40">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="grid gap-12 lg:grid-cols-[2fr_3fr] lg:gap-20">
-          <Reveal>
-            <h2 className="text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">
+        <div className="grid gap-6 lg:grid-cols-12 lg:gap-16">
+          <Reveal className="lg:col-span-6">
+            <h2 className="max-w-[18ch] text-[2.5rem] leading-[1.04] font-semibold tracking-tight text-balance break-words sm:text-[3rem]">
               CI failures are an archaeology problem.
             </h2>
-            <p className="mt-6 max-w-md text-lg leading-relaxed text-ink-secondary">
-              Your team pays for CI twice: once to run it, once to dig through what it
-              produced.
+          </Reveal>
+          <Reveal className="lg:col-span-6 lg:pt-3" delay={80}>
+            <p className="max-w-[42ch] text-lg leading-relaxed text-ink-secondary">
+              Your team pays for CI twice: once to run it, once to dig through it.
             </p>
           </Reveal>
+        </div>
 
-          <div>
-            {PAINS.map((pain, i) => (
-              <Reveal key={pain.title} delay={i * 100}>
-                <div className="grid grid-cols-[3rem_1fr] gap-4 border-t border-hairline py-8 sm:grid-cols-[4rem_10rem_1fr] sm:gap-6">
-                  <span className="font-mono text-sm text-ink-muted">
-                    {String(i + 1).padStart(2, '0')}
-                  </span>
-                  <h3 className="text-base font-medium leading-snug">{pain.title}</h3>
-                  <p className="col-start-2 text-sm leading-relaxed text-ink-secondary sm:col-start-3">
-                    {pain.body}
-                  </p>
-                </div>
-              </Reveal>
-            ))}
-          </div>
+        <div className="mt-16 grid border-t border-hairline sm:grid-cols-3 sm:divide-x sm:divide-hairline">
+          {PAINS.map((pain, i) => (
+            <Reveal key={pain.title} delay={i * 60}>
+              <div className="border-b border-hairline py-10 sm:border-b-0 sm:px-8 sm:py-14 sm:first:pl-0">
+                <h3 className="max-w-[18ch] text-[1.0625rem] leading-snug font-medium">
+                  {pain.title}
+                </h3>
+                <p className="mt-3 max-w-[34ch] text-sm leading-relaxed text-ink-secondary">
+                  {pain.body}
+                </p>
+              </div>
+            </Reveal>
+          ))}
         </div>
       </div>
     </section>

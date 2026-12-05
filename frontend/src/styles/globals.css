@@ -1,3 +1,12 @@
+/* Hallmark · v2.0.0 · redesign full · pages: / and /login · scope: page · shape: Bento lead */
+/* theme: brand (Hopper emerald on graphite, Inter / JetBrains Mono) · posture: Restrained · genre: modern-minimal */
+/* job: connect a repository, start free · hero: Stage bento, the diagnosis window as its one lit tile */
+/* nav: edge-aligned, wordmark, five anchors, sign in and start free */
+/* footer: a mast, the wordmark over one row of three link groups */
+/* signature: a failed run diagnosed in place, its log tail above one PR comment */
+/* Hallmark · pre-emit critique: P5 H4 E5 S4 R4 V4 · weakest: V, the last build opened on a centred hero over full-width bands, so this one leads on a bento whose demo tile outweighs the type */
+/* Hallmark · waive 47b · one window, the run's own log inside · the log is Hopper's own output, not a mock browser */
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -54,6 +63,9 @@
     --danger: 251 113 133;
     --info: 96 165 250;
 
+    /* Tint for shadows and the vignette, so no shadow paints a raw literal. */
+    --shadow-ink: 0 0 0;
+
     --radius-sm: 6px;
     --radius-md: 10px;
     --radius-lg: 14px;
@@ -63,11 +75,11 @@
      * Elevation ladder (Layer 2 → Layer 4). Each step widens AND softens the
      * shadow so a floated palette reads physically above a panel.
      */
-    --shadow-e1: 0 1px 2px rgb(0 0 0 / 0.45);
-    --shadow-e2: 0 1px 2px rgb(0 0 0 / 0.45), 0 10px 28px -14px rgb(0 0 0 / 0.7);
-    --shadow-e3: 0 2px 4px rgb(0 0 0 / 0.5), 0 18px 48px -18px rgb(0 0 0 / 0.8);
-    --shadow-e4: 0 2px 6px rgb(0 0 0 / 0.5), 0 32px 80px -24px rgb(0 0 0 / 0.85);
-    --shadow-glow-accent: 0 0 0 1px rgb(16 185 129 / 0.18), 0 14px 44px -18px rgb(16 185 129 / 0.42);
+    --shadow-e1: 0 1px 2px rgb(var(--shadow-ink) / 0.45);
+    --shadow-e2: 0 1px 2px rgb(var(--shadow-ink) / 0.45), 0 10px 28px -14px rgb(var(--shadow-ink) / 0.7);
+    --shadow-e3: 0 2px 4px rgb(var(--shadow-ink) / 0.5), 0 18px 48px -18px rgb(var(--shadow-ink) / 0.8);
+    --shadow-e4: 0 2px 6px rgb(var(--shadow-ink) / 0.5), 0 32px 80px -24px rgb(var(--shadow-ink) / 0.85);
+    --shadow-glow-accent: 0 0 0 1px rgb(var(--accent) / 0.18), 0 14px 44px -18px rgb(var(--accent) / 0.42);
     --shadow-raised: var(--shadow-e2);
 
     /* Restrained gradients: structural sheen and the brand mark only. */
@@ -150,22 +162,24 @@
     --danger: 180 20 58;
     --info: 29 78 216;
 
-    --shadow-e1: 0 1px 2px rgb(15 23 42 / 0.06);
-    --shadow-e2: 0 1px 2px rgb(15 23 42 / 0.06), 0 10px 28px -16px rgb(15 23 42 / 0.2);
-    --shadow-e3: 0 2px 4px rgb(15 23 42 / 0.07), 0 18px 40px -18px rgb(15 23 42 / 0.24);
-    --shadow-e4: 0 2px 6px rgb(15 23 42 / 0.08), 0 32px 72px -24px rgb(15 23 42 / 0.28);
-    --shadow-glow-accent: 0 0 0 1px rgb(5 150 105 / 0.2), 0 14px 40px -20px rgb(5 150 105 / 0.35);
+    --shadow-ink: 15 23 42;
+
+    --shadow-e1: 0 1px 2px rgb(var(--shadow-ink) / 0.06);
+    --shadow-e2: 0 1px 2px rgb(var(--shadow-ink) / 0.06), 0 10px 28px -16px rgb(var(--shadow-ink) / 0.2);
+    --shadow-e3: 0 2px 4px rgb(var(--shadow-ink) / 0.07), 0 18px 40px -18px rgb(var(--shadow-ink) / 0.24);
+    --shadow-e4: 0 2px 6px rgb(var(--shadow-ink) / 0.08), 0 32px 72px -24px rgb(var(--shadow-ink) / 0.28);
+    --shadow-glow-accent: 0 0 0 1px rgb(var(--accent) / 0.2), 0 14px 40px -20px rgb(var(--accent) / 0.35);
     --shadow-raised: var(--shadow-e2);
 
     --gradient-surface: linear-gradient(
       180deg,
-      rgb(15 23 42 / 0.02) 0%,
-      rgb(15 23 42 / 0) 58%
+      rgb(var(--shadow-ink) / 0.02) 0%,
+      rgb(var(--shadow-ink) / 0) 58%
     );
     --gradient-edge: linear-gradient(
       90deg,
       transparent 0%,
-      rgb(15 23 42 / 0.1) 50%,
+      rgb(var(--shadow-ink) / 0.1) 50%,
       transparent 100%
     );
   }
@@ -309,13 +323,6 @@
     background-image: var(--gradient-brand);
   }
 
-  .brand-text {
-    background-image: var(--gradient-brand);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-
   /* A colour rail that marks the start of a metric, keyed to its tone. */
   .metric-rail {
     position: absolute;
@@ -353,7 +360,7 @@
     background-image: radial-gradient(
       ellipse 80% 70% at 50% 40%,
       transparent 0%,
-      rgb(0 0 0 / 0.45) 100%
+      rgb(var(--shadow-ink) / 0.45) 100%
     );
   }
 

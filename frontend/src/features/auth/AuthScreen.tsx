@@ -40,6 +40,11 @@ type AuthPhase = 'idle' | 'redirecting' | 'exchanging' | 'success' | 'error';
 const index = (value: number): CSSProperties =>
   ({ '--seq-index': value }) as unknown as CSSProperties;
 
+/**
+ * The gateway screen as a bento that fills the viewport: the action takes the
+ * wide tile, and the two narrow tiles state what the handshake reads and what
+ * it never touches.
+ */
 export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
   const copy = COPY[mode];
   const [phase, setPhase] = useState<AuthPhase>('idle');
@@ -108,115 +113,127 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
       className="relative flex min-h-screen flex-col bg-canvas text-ink antialiased"
       data-auth-state={phase}
     >
-      {/* Layer 0 — the same ambient environment the console sits on. */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute inset-0 ambient-aurora opacity-80" />
-        <div className="absolute inset-0 ambient-grid" />
-        <div className="absolute inset-0 bg-radial-vignette" />
-      </div>
-      <div
-        aria-hidden="true"
-        className="seq-enter pointer-events-none absolute inset-x-0 -top-32 mx-auto h-96 max-w-2xl rounded-full bg-accent/15 blur-[120px]"
-        style={index(0)}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-px edge-highlight"
-      />
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-px edge-highlight" />
 
-      <header
-        className="seq-enter relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-6 sm:px-6"
-        style={index(0)}
-      >
-        <a href="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg brand-surface text-accent-contrast shadow-[0_0_0_1px_rgb(var(--accent)/0.22),0_8px_22px_-10px_rgb(var(--accent)/0.7)]">
-            <Bug className="h-4 w-4" size={16} />
+      <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-6 sm:px-6">
+        <Link href="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent">
+            <Bug className="h-4 w-4" aria-hidden="true" />
           </span>
           Hopper
-        </a>
+        </Link>
         <Link
           href={mode === 'signin' ? '/signup' : '/login'}
-          className="text-sm text-ink-secondary transition-colors duration-fast hover:text-ink"
+          className="text-sm whitespace-nowrap text-ink-secondary transition-colors duration-fast hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           {mode === 'signin' ? 'Need an account?' : 'Already have an account?'}
         </Link>
       </header>
 
-      <main className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 pb-24 sm:px-6">
-        <p
-          className="seq-enter mb-4 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-eyebrow text-ink-faint"
-          style={index(1)}
-        >
-          <span aria-hidden="true" className="h-3 w-0.5 rounded-full brand-surface" />
-          GitHub OAuth · workspace console
-        </p>
-        <h1
-          className="seq-enter text-[2.5rem] font-semibold leading-[1.08] tracking-display"
-          style={index(1)}
-        >
-          {copy.headline}
-        </h1>
-        <p className="seq-enter mt-4 text-base leading-relaxed text-ink-secondary" style={index(2)}>
-          {copy.sentence}
-        </p>
-
-        <button
-          type="button"
-          onClick={handleSignIn}
-          disabled={busy}
-          aria-busy={busy}
-          className="seq-enter mt-10 inline-flex items-center justify-center rounded-md bg-accent px-6 py-3.5 text-sm font-medium text-accent-contrast shadow-[inset_0_1px_0_rgb(255_255_255/0.22),0_1px_2px_rgb(0_0_0/0.45)] transition-[background-color,transform,box-shadow] duration-fast ease-standard hover:bg-accent-bright motion-safe:active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 disabled:shadow-none"
-          style={index(3)}
-        >
-          {/* Two labels share one grid cell so the button never changes width. */}
-          <span className="grid">
-            <span
-              className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-2.5 transition-opacity duration-fast ${
-                busy ? 'opacity-0' : 'opacity-100'
-              }`}
-              aria-hidden={busy}
+      <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 px-4 pb-6 sm:px-6">
+        <section className="grid w-full items-stretch gap-4 lg:min-h-[calc(100dvh-9.5rem)] lg:grid-cols-12">
+          {/* The action tile: the only filled control on the screen. */}
+          <div className="flex flex-col justify-center rounded-xl border border-hairline px-6 py-10 sm:px-10 lg:col-span-7 lg:py-12">
+            <h1
+              className="seq-enter max-w-[16ch] text-[2.25rem] leading-[1.05] font-semibold tracking-display text-balance break-words sm:text-[2.75rem]"
+              style={index(1)}
             >
-              <Github className="h-4 w-4" aria-hidden="true" />
-              {copy.cta}
-            </span>
-            <span
-              className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-2.5 transition-opacity duration-fast ${
-                busy ? 'opacity-100' : 'opacity-0'
-              }`}
-              aria-hidden={!busy}
+              {copy.headline}
+            </h1>
+            <p
+              className="seq-enter mt-5 max-w-[44ch] text-[1rem] leading-relaxed text-ink-secondary"
+              style={index(2)}
             >
-              {phase === 'success' ? (
-                <Github className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-              )}
-              {label}
-            </span>
-          </span>
-        </button>
+              {copy.sentence}
+            </p>
 
-        {error && (
-          <p
-            key={error}
-            role="alert"
-            className="notice-enter mt-5 rounded-md border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger shadow-e1"
-          >
-            {error}
-          </p>
-        )}
+            <button
+              type="button"
+              onClick={handleSignIn}
+              disabled={busy}
+              aria-busy={busy}
+              className="seq-enter mt-8 inline-flex h-12 w-full items-center justify-center rounded-md bg-accent px-6 text-sm font-medium text-accent-contrast transition-colors duration-fast ease-standard hover:bg-accent-bright active:bg-accent-deep focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-safe:active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+              style={index(3)}
+            >
+              {/* Two labels share one grid cell so the button never changes width. */}
+              <span className="grid">
+                <span
+                  className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-2.5 transition-opacity duration-fast ${
+                    busy ? 'opacity-0' : 'opacity-100'
+                  }`}
+                  aria-hidden={busy}
+                >
+                  <Github className="h-4 w-4" aria-hidden="true" />
+                  {copy.cta}
+                </span>
+                <span
+                  className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-2.5 transition-opacity duration-fast ${
+                    busy ? 'opacity-100' : 'opacity-0'
+                  }`}
+                  aria-hidden={!busy}
+                >
+                  {phase === 'success' ? (
+                    <Github className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Loader2
+                      className="h-4 w-4 animate-spin motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
+                  )}
+                  {label}
+                </span>
+              </span>
+            </button>
 
-        <p className="seq-enter mt-8 text-xs leading-relaxed text-ink-muted" style={index(4)}>
-          Hopper requests only your account identity and email. Repositories are accessed
-          through the GitHub App you install later, and you can revoke access at any time.
-        </p>
+            {error && (
+              <p
+                key={error}
+                role="alert"
+                className="notice-enter mt-5 max-w-[42ch] rounded-md border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger shadow-e1"
+              >
+                {error}
+              </p>
+            )}
+
+            <p
+              className="seq-enter mt-6 max-w-[44ch] text-xs leading-relaxed text-ink-muted"
+              style={index(4)}
+            >
+              {copy.footnote}
+            </p>
+            <p className="mt-3 text-xs text-ink-muted">
+              Hopper CI/CD failure diagnosis, Apache-2.0.
+            </p>
+          </div>
+
+          {/* The handshake's two facts, as a tall panel beside the action. */}
+          <div className="seq-enter surface flex flex-col justify-between rounded-xl p-6 sm:p-8 lg:col-span-5" style={index(2)}>
+            <dl>
+              <dt className="text-sm font-medium text-ink">What you grant</dt>
+              <dd className="mt-3 flex flex-wrap gap-2">
+                <code className="rounded border border-hairline px-2 py-1 font-mono text-xs text-ink-secondary">
+                  read:user
+                </code>
+                <code className="rounded border border-hairline px-2 py-1 font-mono text-xs text-ink-secondary">
+                  user:email
+                </code>
+              </dd>
+              <dd className="mt-4 max-w-[38ch] text-sm leading-relaxed text-ink-secondary">
+                Your account identity and email. Nothing reads your code.
+              </dd>
+            </dl>
+
+            <dl className="mt-8 border-t border-hairline pt-6">
+              <dt className="text-sm font-medium text-ink">What stays private</dt>
+              <dd className="mt-3 max-w-[38ch] text-sm leading-relaxed text-ink-secondary">
+                Repositories come from the GitHub App you install later, per repository.
+                Revoke access any time.
+              </dd>
+            </dl>
+          </div>
+        </section>
       </main>
 
-      <footer
-        className="seq-enter relative z-10 mx-auto w-full max-w-6xl px-4 pb-8 text-xs text-ink-muted sm:px-6"
-        style={index(5)}
-      >
-        {copy.footnote}
-      </footer>
     </div>
   );
 }

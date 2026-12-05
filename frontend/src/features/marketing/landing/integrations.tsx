@@ -2,43 +2,44 @@ import { Reveal } from './reveal';
 
 const INTEGRATIONS = [
   'GitHub Actions',
-  'Slack',
-  'Discord',
+  'Supabase',
   'Groq',
   'NVIDIA NIM',
   'Anthropic Claude',
   'OpenAI',
   'Stripe',
+  'Slack',
+  'Discord',
   'Vercel Queues',
-  'Supabase',
 ];
 
+/** A two-column index of the stack, parted by hairlines rather than chips. */
 export function IntegrationsSection() {
   return (
-    <section id="integrations" className="border-t border-hairline py-24">
+    <section id="integrations" className="border-t border-hairline py-32">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <Reveal>
-          <h2 className="max-w-xl text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">
-            Plugs into the stack you already run.
-          </h2>
-        </Reveal>
-        <Reveal delay={120}>
-          <ul className="mt-12 flex flex-wrap gap-x-3 gap-y-3 font-mono text-sm text-ink-secondary">
+        <div className="grid gap-10 lg:grid-cols-12">
+          <div className="lg:col-span-4">
+            <Reveal>
+              <h2 className="max-w-[16ch] text-[2.5rem] leading-[1.06] font-semibold tracking-tight text-balance break-words sm:text-[3rem]">
+                Plugs into the stack you already run.
+              </h2>
+            </Reveal>
+          </div>
+
+          <ul className="grid gap-x-12 border-t border-hairline sm:grid-cols-2 lg:col-span-8">
             {INTEGRATIONS.map((name, i) => (
-              <li
+              <Reveal
                 key={name}
-                className="flex items-center gap-3 transition-[color,transform] duration-fast ease-standard hover:text-ink motion-safe:hover:-translate-y-0.5"
+                as="li"
+                delay={(i % 2) * 40}
+                className="border-b border-hairline"
               >
-                {i > 0 && (
-                  <span aria-hidden="true" className="text-ink-muted/50">
-                    /
-                  </span>
-                )}
-                {name}
-              </li>
+                <span className="block py-4 text-[1rem] text-ink-secondary">{name}</span>
+              </Reveal>
             ))}
           </ul>
-        </Reveal>
+        </div>
       </div>
     </section>
   );
