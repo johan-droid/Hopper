@@ -1,5 +1,7 @@
 # Hopper ⚡
 
+[![CI](https://github.com/johan-droid/Hopper/actions/workflows/ci.yml/badge.svg)](https://github.com/johan-droid/Hopper/actions/workflows/ci.yml)
+
 **CI/CD Failure Diagnosis Engine & SDLC Lifecycle Runner.**
 
 Hopper ingests failing continuous-integration runs, slices and sanitizes raw terminal logs, fingerprints error patterns into a historical signature store, scores flakiness across runs, and delivers structured root-cause diagnoses directly to pull requests.
@@ -43,6 +45,23 @@ Terminal failures land in `hopper_job_dead_letters` instead of disappearing.
 
 ---
 
+## Repository Layout
+
+```text
+backend/            Express API (`src/server`), diagnosis engine (`src/engine`),
+                    durable queue + coordination (`src/queue`), workers, CLI
+  supabase/migrations/   Forward-only SQL, 0001–0016
+  tests/            Vitest suites (48 files / 347 tests)
+frontend/           Next.js App Router shell + React SPA (`src/app`, `src/features`)
+  e2e/              Playwright suites + committed visual baselines
+  src/styles/fonts/ Self-hosted Inter / JetBrains Mono (deterministic screenshots)
+scripts/local/      Dev orchestrator, infra, doctor, status/stop
+docs/               Canonical product, architecture, project, security, audit docs
+vercel.json         Multi-service ingress (`/api/*` and `/auth` → backend)
+```
+
+---
+
 ## Project Status
 
 Phases 1–4 are complete. Phase 5 (production accounts and live SaaS launch) is blocked on external provider accounts, not on application code. See [`docs/project/CURRENT_STATE.md`](docs/project/CURRENT_STATE.md) and the audit programme in [`docs/audit/`](docs/audit/).
@@ -56,7 +75,7 @@ Phases 1–4 are complete. Phase 5 (production accounts and live SaaS launch) is
 | ⏳ | Phase 5 — Production Accounts & Live SaaS Launch | **Next — blocked on accounts** |
 | ✨ | Phase 6 — Auto-Fix PRs & Ecosystem Expansion | **Future** |
 
-**Release posture:** the local verification ladder is green. GitHub Actions runs the same ladder on every push (quality gate, Playwright end-to-end, migration idempotency, Vercel config, secret/dependency audit); the end-to-end job had been red on stale visual baselines and is fixed at the source (self-hosted fonts); all five jobs are green on `main` @ `6c6db25` (run 47489981989). Production deployment, backup/restore and live GitHub/Stripe/provider runs are **not verified**. The audit verdict is "not production-ready" until the P1 gates in [`docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`](docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md) are closed. This README does not claim otherwise.
+**Release posture:** the local verification ladder is green. GitHub Actions runs the same ladder on every push (quality gate, Playwright end-to-end, migration idempotency, Vercel config, secret/dependency audit); the end-to-end job had been red on stale visual baselines and is fixed at the source (self-hosted fonts); all five jobs are green on `main` (`6c6db25`, run 47489981989; `38fe7d8`, run 47490184064). Production deployment, backup/restore and live GitHub/Stripe/provider runs are **not verified**. The audit verdict is "not production-ready" until the P1 gates in [`docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`](docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md) are closed. This README does not claim otherwise.
 
 ---
 
@@ -65,7 +84,7 @@ Phases 1–4 are complete. Phase 5 (production accounts and live SaaS launch) is
 ### Prerequisites
 - **Node.js** `>= 20`
 - **Docker** & **Docker Compose** (local PostgreSQL 16 + `pgvector`)
-- **npm** `>= 9`
+- **npm** 7+ (workspaces; ships with Node.js 20)
 
 ### 1. Clone & Install
 ```bash
@@ -77,9 +96,9 @@ npm install
 ### 2. Configure Environment
 ```bash
 cp .env.example backend/.env
-cp frontend/.env.example frontend/.env
+cp frontend/.env.example frontend/.env   # optional: Supabase auth only
 ```
-*(Defaults run offline against local PostgreSQL with deterministic Mock AI.)*
+*(Defaults run offline against local PostgreSQL with deterministic Mock AI. The frontend reads `NEXT_PUBLIC_SUPABASE_*` first and still accepts the `VITE_SUPABASE_*` aliases in this template.)*
 
 ### 3. Start Database & Run Preflight
 ```bash
@@ -116,9 +135,10 @@ Stop everything with `npm run stop`; inspect ports with `npm run status`.
 | `npm run lint` / `npm run typecheck` | Strict TypeScript across both workspaces |
 | `npm test` | Backend Vitest suites |
 | `npm run test:frontend` | Frontend Vitest suites |
-| `npm --prefix frontend run test:e2e` | Playwright suite (desktop + mobile) |
+| `npm --prefix frontend run test:e2e` | Playwright suite (desktop + mobile, production build) |
+| `cd frontend && npx playwright test --update-snapshots=all` | Rewrite visual baselines after an intentional visual change. Bare `--update-snapshots` is missing-only on Playwright 1.65 |
 | `npm run build` | Backend (`tsup`) + frontend (`next build`) |
-| `npm --prefix backend run simulate -- -s timeout` | Offline CI failure simulation (`timeout`, `assertion`, `oom`) |
+| `npm --prefix backend run simulate -- -s timeout` | Offline CI failure simulation (`jest`, `timeout`, `oom`) |
 | `npm --prefix backend run lifecycle` | 8-stage automated SDLC lifecycle |
 
 ---
@@ -132,14 +152,17 @@ Results from the December 5, 2026 audit run on `main`:
 | Type-check | `npm run lint` | ✅ clean (backend + frontend) |
 | Backend tests | `npm test` | ✅ 48 files / 347 tests |
 | Frontend tests | `npm run test:frontend` | ✅ 6 files / 52 tests |
-| Browser e2e | `npx playwright test` (`frontend/`) | ✅ 59 passed, 1 skipped, 0 failed |
+| Browser e2e | `npx playwright test` (`frontend/`) | ✅ 60 scenarios: 59 passed, 1 skipped, 0 failed |
 | Production build | `npm run build` | ✅ backend `tsup` + Next.js 16.5 build |
 | Migration idempotency | `npm run migrate` ×2 | ✅ both pass |
 | Environment preflight | `npm run doctor` | ✅ 15 passed, 4 expected warnings |
 | Dependency audit | `npm audit --omit=dev --audit-level=high` | ✅ exit 0 (2 moderate) |
 | RLS probes | `SET ROLE anon` against local PostgreSQL | ✅ denied (`42501`) on every public table |
+| GitHub Actions | `.github/workflows/ci.yml` | ✅ all 5 jobs green — quality gate, Playwright, migration validation, Vercel config, security gate (`6c6db25`, run 47489981989; `38fe7d8`, run 47490184064) |
 
 Coverage is reported by `npm --prefix backend run test -- --coverage` but is **not** enforced by a numeric threshold in `backend/vitest.config.ts`. Do not treat a coverage percentage as a gate until one is configured.
+
+Screenshots are host-independent: Inter and JetBrains Mono are self-hosted through `next/font/local` (`frontend/src/styles/fonts/`), so local, CI and production render identical metrics. The visual spec also waits for `document.fonts.ready` before capturing.
 
 What is **not** verified: preview/production deployment, live GitHub App webhooks, live Stripe webhooks, live AI-provider calls, backup restore, and screen-reader behaviour.
 

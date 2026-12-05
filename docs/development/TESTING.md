@@ -28,7 +28,7 @@ Execute tests across the repository using these commands:
 | `npm run test:frontend` | Frontend | Runs all Vitest frontend unit tests | 6 test files / 52 tests |
 | `npm run test:smoke` | Backend | Rapid smoke test for backend API | `tests/backend-smoke.test.ts` |
 | `npm run test:e2e` (in `frontend/`) | Frontend | Playwright end-to-end browser tests | Browser user flows & visual regression |
-| `npm run simulate -- -s <type>` | Engine | Offline synthetic diagnosis simulation | `-s timeout`, `-s assertion`, `-s oom` |
+| `npm --prefix backend run simulate -- -s <type>` | Engine | Offline synthetic diagnosis simulation | `-s jest`, `-s timeout`, `-s oom` |
 | `npm run lifecycle` | Full Monorepo | 8-stage automated SDLC pipeline | Compilation, tests, bundling, simulation |
 
 ---
@@ -67,14 +67,16 @@ Located alongside source files in `frontend/src/`:
 - `src/features/overview/health.test.ts` (6 tests): Validates the Overview health verdict logic and metric parsing.
 
 ### 4.2 Playwright E2E Tests
-Located in `frontend/e2e/` (desktop 1440×900 + mobile 390×844 projects, 55 passed / 1 desktop-only skip):
+Located in `frontend/e2e/` (desktop 1440×900 + mobile 390×844 projects, 60 scenarios: 59 passed / 1 desktop-only skip, all green in CI):
 - `public-routes.spec.ts` — public routes and not-found.
-- `auth.spec.ts` — login/signup entrance, OAuth error and code-exchange states, reduced motion.
+- `auth.spec.ts` — login/signup entrance, OAuth error and code-exchange states, reduced motion, and rejection of a URL-supplied `?token=`.
 - `marketing.spec.ts` — hero sequence, labelled illustrative demo, reveal, FAQ keyboard operation, mobile drawer, reduced motion.
 - `app-shell.spec.ts` — authenticated navigation and route content.
 - `motion.spec.ts` — scroll lock, focus restore, sidebar duration, dropdowns, dialogs, palette, toasts.
 - `onboarding.spec.ts` — welcome modal, spotlight tours, remeasurement, missing-target retry.
-- `visual.spec.ts` — landing and route screenshot baselines.
+- `visual.spec.ts` — landing and route screenshot baselines. Host-independent: Inter / JetBrains Mono are
+  self-hosted via `next/font/local` and each capture waits for `document.fonts.ready`. Regenerate with
+  `npx playwright test --update-snapshots=all` (bare `--update-snapshots` is missing-only on Playwright 1.65).
 - Run with:
   ```bash
   npm --prefix frontend run test:e2e
@@ -84,17 +86,17 @@ Located in `frontend/e2e/` (desktop 1440×900 + mobile 390×844 projects, 55 pas
 
 ## 5. Synthetic CI Failure Simulation
 
-Hopper includes a built-in simulation runner (`npm run simulate`) to test the complete diagnostic engine offline without triggering real GitHub Actions jobs:
+Hopper includes a built-in simulation runner (`npm --prefix backend run simulate`) to test the complete diagnostic engine offline without triggering real GitHub Actions jobs:
 
 ```bash
 # Simulate a Jest assertion failure
-npm run simulate -- -s assertion
+npm --prefix backend run simulate -- -s jest
 
 # Simulate a Playwright test timeout
-npm run simulate -- -s timeout
+npm --prefix backend run simulate -- -s timeout
 
 # Simulate a Node.js out-of-memory heap crash
-npm run simulate -- -s oom
+npm --prefix backend run simulate -- -s oom
 ```
 
 The simulation runner:
