@@ -16,7 +16,7 @@ permissions:
 
 env:
   NODE_ENV: test
-  NODE_VERSION: '20'
+  NODE_VERSION: '24'
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -216,7 +216,7 @@ jobs:
             const stripped = raw
               .replace(/\\"(?:[^\\"\\\\]|\\\\.)*\\"|(\\/\\/.*$|\\/\\*[\\s\\S]*?\\*\\/)/gm, (m, comment) => comment ? "" : m);
             const cfg = JSON.parse(stripped);
-            if (!cfg.name || cfg.main !== "backend/src/worker.ts") {
+            if (!cfg.name || (cfg.main !== "backend/dist/worker.js" && cfg.main !== "backend/src/worker.ts")) {
               throw new Error("wrangler.jsonc name or main entry invalid");
             }
             if (cfg.assets?.directory !== "frontend/dist" || cfg.assets?.not_found_handling !== "single-page-application") {

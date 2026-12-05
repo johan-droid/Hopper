@@ -65,6 +65,9 @@ export function syncWorkerEnv(env: HopperWorkerEnv): void {
       process.env[key] = value;
     }
   }
+  if (env.HYPERDRIVE?.connectionString) {
+    process.env.DATABASE_URL = env.HYPERDRIVE.connectionString;
+  }
 }
 
 async function ensureNodeServer(env: HopperWorkerEnv): Promise<Server> {

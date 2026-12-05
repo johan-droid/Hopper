@@ -34,6 +34,7 @@ await build({
   platform: 'node',
   format: 'esm',
   target: 'es2022',
+  conditions: ['workerd', 'worker'],
   mainFields: ['module', 'main'],
   sourcemap: true,
   banner: {

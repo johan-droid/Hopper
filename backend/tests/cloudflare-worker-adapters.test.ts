@@ -206,15 +206,60 @@ describe('Cloudflare Worker Database & Queue Adapters', () => {
     expect(badRetryMock).toHaveBeenCalledTimes(1);
   });
 
-  it('syncWorkerEnv copies string bindings without crashing on object bindings', () => {
+  it('syncWorkerEnv copies string bindings and propagates HYPERDRIVE connectionString to DATABASE_URL', () => {
     const prev = process.env.HOPPER_TEST_CF_VAR;
+    const prevDb = process.env.DATABASE_URL;
+    delete process.env.DATABASE_URL;
     syncWorkerEnv({
       HOPPER_TEST_CF_VAR: 'hello-cf',
-      HYPERDRIVE: { connectionString: 'postgres://ignored' },
+      HYPERDRIVE: { connectionString: 'postgresql://user:pass@hyperdrive.local:5432/hopper' },
     });
     expect(process.env.HOPPER_TEST_CF_VAR).toBe('hello-cf');
+    expect(process.env.DATABASE_URL).toBe('postgresql://user:pass@hyperdrive.local:5432/hopper');
     if (prev === undefined) delete process.env.HOPPER_TEST_CF_VAR;
     else process.env.HOPPER_TEST_CF_VAR = prev;
+    if (prevDb === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = prevDb;
+  });
+
+  it('prevents duplicate/raced execution in handleCloudflareQueueBatch via atomic claimById lease', async () => {
+    const enqueued = await enqueueWorkflowJob({ ...sampleEvent, githubJobId: 6055 });
+    // Simulate Cron Trigger claiming the row first
+    const claimed = await store.claim({ workerId: 'cron-1', limit: 1 });
+    expect(claimed).toHaveLength(1);
+
+    const busyAck = vi.fn();
+    const busyRetry = vi.fn();
+    const msg: CloudflareQueueMessageLike<QueueMessage> = {
+      id: 'msg-busy',
+      body: {
+        jobType: 'process-workflow-job',
+        idempotencyKey: enqueued.idempotencyKey,
+        payload: { ...sampleEvent, githubJobId: 6055 },
+        enqueuedAt: new Date().toISOString(),
+        schemaVersion: 1,
+        jobId: enqueued.jobId,
+      },
+      ack: busyAck,
+      retry: busyRetry,
+    };
+
+    const busySummary = await handleCloudflareQueueBatch({ queue: 'hopper-ci-events', messages: [msg] });
+    expect(busySummary).toMatchObject({ processed: 1, acked: 0, retried: 1 });
+    expect(busyRetry).toHaveBeenCalledWith({ delaySeconds: 10 });
+    expect(busyAck).not.toHaveBeenCalled();
+
+    // Once completed in Postgres, redelivered Cloudflare Queue message acks immediately
+    await store.complete(enqueued.jobId, { status: 'diagnosed' });
+    const termAck = vi.fn();
+    const termRetry = vi.fn();
+    const termSummary = await handleCloudflareQueueBatch({
+      queue: 'hopper-ci-events',
+      messages: [{ ...msg, id: 'msg-term', ack: termAck, retry: termRetry }],
+    });
+    expect(termSummary).toMatchObject({ processed: 1, acked: 1, retried: 0 });
+    expect(termAck).toHaveBeenCalledTimes(1);
+    expect(termRetry).not.toHaveBeenCalled();
   });
 
   it('routes /api/* and /auth?code=* to Express while routing static/auth SPA views to ASSETS', async () => {

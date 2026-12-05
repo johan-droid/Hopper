@@ -82,6 +82,20 @@ export async function handleCloudflareQueueBatch(
     const rawBody = msg.body as Partial<QueueMessage> | undefined;
     const jobId = typeof rawBody?.jobId === 'string' ? rawBody.jobId : undefined;
 
+    if (jobId && typeof store.claimById === 'function') {
+      const lease = await store.claimById(jobId, `cf-queue-${msg.id}`, 240);
+      if (lease.status === 'terminal') {
+        msg.ack();
+        acked++;
+        continue;
+      }
+      if (lease.status === 'busy') {
+        msg.retry({ delaySeconds: 10 });
+        retried++;
+        continue;
+      }
+    }
+
     try {
       const outcome = await handleQueueMessage(rawBody, { deps });
       Outcomes.push(outcome);
