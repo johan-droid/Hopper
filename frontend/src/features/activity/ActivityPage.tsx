@@ -75,6 +75,7 @@ const ActivityPage: React.FC = () => {
   return (
     <>
       <PageHeader
+        eyebrow="Signal feed"
         title="Pipeline Activity"
         description="Every workflow failure Hopper has recorded. Feed entries are stored events, refreshed on demand — not a live stream."
         actions={

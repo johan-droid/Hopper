@@ -10,35 +10,81 @@
   :root {
     color-scheme: dark;
 
-    /* Surfaces — Matte Obsidian & Slate */
-    --surface-canvas: 9 11 16;
-    --surface-raised: 15 18 26;
-    --surface-overlay: 22 27 38;
-    --surface-inset: 6 8 12;
+    /*
+     * Surfaces — Hopper's layered graphite ladder.
+     *
+     * Layer 0 (canvas) is the ambient environment; every surface above it
+     * steps up in luminance so depth is readable from tone alone, not just
+     * from borders. `base` is the application structure, `raised` a primary
+     * panel, `overlay` a focus panel, `inset` a recessed well (logs, code).
+     */
+    --surface-canvas: 7 9 14;
+    --surface-base: 11 14 20;
+    --surface-raised: 17 21 30;
+    --surface-overlay: 25 30 41;
+    --surface-inset: 4 6 10;
+    --surface-glass: 18 22 32;
+    --surface-glass-alpha: 0.72;
+    --surface-sheen-alpha: 0.045;
 
-    /* Text */
-    --text-primary: 244 246 250;
-    --text-secondary: 148 163 184;
-    --text-muted: 100 116 139;
+    /* Text — four ranks keep hierarchy legible at 11px. */
+    --text-primary: 240 244 250;
+    --text-secondary: 158 170 190;
+    --text-muted: 118 132 154;
+    --text-faint: 96 108 128;
 
     /* Lines */
     --border-subtle: 255 255 255;
-    --border-subtle-alpha: 0.08;
-    --border-strong-alpha: 0.16;
+    --border-subtle-alpha: 0.07;
+    --border-strong-alpha: 0.15;
+    --border-glow-alpha: 0.24;
 
-    /* Accents */
+    /*
+     * Accents — emerald is the Hopper signature; `accent-2` (sky) exists only
+     * for the brand gradient on the mark and the marketing headline, never for
+     * status or body copy.
+     */
     --accent: 16 185 129;
-    --accent-contrast: 6 12 10;
+    --accent-bright: 110 231 183;
+    --accent-deep: 13 148 110;
+    --accent-2: 56 189 248;
+    --accent-contrast: 3 12 9;
     --success: 16 185 129;
-    --warning: 245 158 11;
-    --danger: 244 63 94;
-    --info: 59 130 246;
+    --warning: 250 189 60;
+    --danger: 251 113 133;
+    --info: 96 165 250;
 
     --radius-sm: 6px;
     --radius-md: 10px;
     --radius-lg: 14px;
+    --radius-xl: 20px;
 
-    --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -12px rgb(0 0 0 / 0.6);
+    /*
+     * Elevation ladder (Layer 2 → Layer 4). Each step widens AND softens the
+     * shadow so a floated palette reads physically above a panel.
+     */
+    --shadow-e1: 0 1px 2px rgb(0 0 0 / 0.45);
+    --shadow-e2: 0 1px 2px rgb(0 0 0 / 0.45), 0 10px 28px -14px rgb(0 0 0 / 0.7);
+    --shadow-e3: 0 2px 4px rgb(0 0 0 / 0.5), 0 18px 48px -18px rgb(0 0 0 / 0.8);
+    --shadow-e4: 0 2px 6px rgb(0 0 0 / 0.5), 0 32px 80px -24px rgb(0 0 0 / 0.85);
+    --shadow-glow-accent: 0 0 0 1px rgb(16 185 129 / 0.18), 0 14px 44px -18px rgb(16 185 129 / 0.42);
+    --shadow-raised: var(--shadow-e2);
+
+    /* Restrained gradients: structural sheen and the brand mark only. */
+    --gradient-surface: linear-gradient(
+      180deg,
+      rgb(255 255 255 / var(--surface-sheen-alpha)) 0%,
+      rgb(255 255 255 / 0) 58%
+    );
+    --gradient-brand: linear-gradient(135deg, rgb(var(--accent)) 0%, rgb(var(--accent-2)) 100%);
+    --gradient-edge: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgb(255 255 255 / 0.14) 50%,
+      transparent 100%
+    );
+
+    --tracking-display: -0.022em;
 
     /* Layering / Z-index stack (Layers 0–5) */
     --layer-foundation: 0;
@@ -75,27 +121,53 @@
   .light {
     color-scheme: light;
 
-    --surface-canvas: 248 250 252;
+    --surface-canvas: 247 249 251;
+    --surface-base: 255 255 255;
     --surface-raised: 255 255 255;
-    --surface-overlay: 241 245 249;
-    --surface-inset: 226 232 240;
+    --surface-overlay: 242 245 249;
+    --surface-inset: 232 237 243;
+    --surface-glass: 255 255 255;
+    --surface-glass-alpha: 0.78;
+    --surface-sheen-alpha: 0;
 
-    --text-primary: 15 23 42;
-    --text-secondary: 71 85 105;
-    --text-muted: 100 116 139;
+    --text-primary: 12 19 33;
+    --text-secondary: 66 80 102;
+    --text-muted: 98 112 133;
+    --text-faint: 124 137 156;
 
     --border-subtle: 15 23 42;
     --border-subtle-alpha: 0.1;
     --border-strong-alpha: 0.18;
+    --border-glow-alpha: 0.3;
 
     --accent: 5 150 105;
+    --accent-bright: 16 160 112;
+    --accent-deep: 3 105 75;
+    --accent-2: 14 116 190;
     --accent-contrast: 255 255 255;
     --success: 5 150 105;
-    --warning: 180 83 9;
-    --danger: 190 18 60;
-    --info: 37 99 235;
+    --warning: 158 73 6;
+    --danger: 180 20 58;
+    --info: 29 78 216;
 
-    --shadow-raised: 0 1px 2px rgb(15 23 42 / 0.06), 0 8px 24px -16px rgb(15 23 42 / 0.2);
+    --shadow-e1: 0 1px 2px rgb(15 23 42 / 0.06);
+    --shadow-e2: 0 1px 2px rgb(15 23 42 / 0.06), 0 10px 28px -16px rgb(15 23 42 / 0.2);
+    --shadow-e3: 0 2px 4px rgb(15 23 42 / 0.07), 0 18px 40px -18px rgb(15 23 42 / 0.24);
+    --shadow-e4: 0 2px 6px rgb(15 23 42 / 0.08), 0 32px 72px -24px rgb(15 23 42 / 0.28);
+    --shadow-glow-accent: 0 0 0 1px rgb(5 150 105 / 0.2), 0 14px 40px -20px rgb(5 150 105 / 0.35);
+    --shadow-raised: var(--shadow-e2);
+
+    --gradient-surface: linear-gradient(
+      180deg,
+      rgb(15 23 42 / 0.02) 0%,
+      rgb(15 23 42 / 0) 58%
+    );
+    --gradient-edge: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgb(15 23 42 / 0.1) 50%,
+      transparent 100%
+    );
   }
 
   html,
@@ -173,9 +245,90 @@
 }
 
 @layer utilities {
+  /*
+   * Layer 2 — primary surfaces. The vertical sheen is what separates a panel
+   * from the canvas; the hairline only sharpens the edge it already has.
+   */
   .surface {
     background-color: rgb(var(--surface-raised));
+    background-image: var(--gradient-surface);
     border: 1px solid rgb(var(--border-subtle) / var(--border-subtle-alpha));
+    box-shadow: var(--shadow-e1);
+  }
+
+  /* Layer 3 — the focus surface: what the developer is working in right now. */
+  .surface-focus {
+    border-color: rgb(var(--accent) / var(--border-glow-alpha));
+    box-shadow: var(--shadow-glow-accent);
+  }
+
+  /* Layer 3 variant for a panel that must read above its neighbours. */
+  .surface-elevated {
+    background-color: rgb(var(--surface-overlay));
+    box-shadow: var(--shadow-e3);
+  }
+
+  /* Recessed well for logs, code and inline evidence. */
+  .surface-inset {
+    background-color: rgb(var(--surface-inset));
+    border: 1px solid rgb(var(--border-subtle) / var(--border-subtle-alpha));
+  }
+
+  /* Layer 4 — floating surfaces (palettes, menus, toasts). */
+  .surface-floating {
+    background-color: rgb(var(--surface-glass) / var(--surface-glass-alpha));
+    backdrop-filter: blur(16px) saturate(1.25);
+    -webkit-backdrop-filter: blur(16px) saturate(1.25);
+    border: 1px solid rgb(var(--border-subtle) / var(--border-strong-alpha));
+    box-shadow: var(--shadow-e4);
+  }
+
+  /*
+   * Layer 0 — ambient environment. Two soft pools of accent light over a
+   * near-black canvas, plus a masked technical grid. All three are inert,
+   * non-interactive and never become a scroll container.
+   */
+  .ambient-aurora {
+    background-image:
+      radial-gradient(58% 46% at 16% -6%, rgb(var(--accent) / 0.13) 0%, transparent 62%),
+      radial-gradient(44% 42% at 92% 2%, rgb(var(--accent-2) / 0.09) 0%, transparent 60%),
+      radial-gradient(70% 55% at 50% 118%, rgb(var(--danger) / 0.05) 0%, transparent 70%);
+  }
+
+  .ambient-grid {
+    background-image:
+      linear-gradient(to right, rgb(var(--border-subtle) / 0.045) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(var(--border-subtle) / 0.045) 1px, transparent 1px);
+    background-size: 64px 64px;
+    -webkit-mask-image: radial-gradient(72% 62% at 50% 0%, black 0%, transparent 76%);
+    mask-image: radial-gradient(72% 62% at 50% 0%, black 0%, transparent 76%);
+  }
+
+  /* Brand mark and headline gradient. Never used for body copy. */
+  .brand-surface {
+    background-image: var(--gradient-brand);
+  }
+
+  .brand-text {
+    background-image: var(--gradient-brand);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* A colour rail that marks the start of a metric, keyed to its tone. */
+  .metric-rail {
+    position: absolute;
+    inset-block: 0.75rem;
+    left: 0;
+    width: 2px;
+    border-radius: 999px;
+    opacity: 0.75;
+  }
+
+  /* Hairline whose only job is to catch light on the top edge of a surface. */
+  .edge-highlight {
+    background-image: var(--gradient-edge);
   }
 
   .text-secondary {

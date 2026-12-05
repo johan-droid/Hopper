@@ -55,6 +55,7 @@ const FailureDetailPage: React.FC = () => {
       <>
         <Breadcrumbs items={[{ label: 'Pipeline Activity', to: ROUTES.activity }, { label: 'Invalid failure id' }]} />
         <PageHeader
+          eyebrow="Pipeline activity"
           title="Invalid failure id"
           description="The id in this URL cannot be a failure identifier: it must be 1–64 characters of letters, digits, dot, dash or underscore."
         />
@@ -84,6 +85,7 @@ const FailureDetailPage: React.FC = () => {
         ]}
       />
       <PageHeader
+        eyebrow="Pipeline activity"
         title="Single failure"
         description="This deep link is reserved, but the API cannot resolve one failure by id yet."
       />
@@ -121,7 +123,7 @@ const FailureDetailPage: React.FC = () => {
             </div>
 
             <div>
-              <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-ink-muted">
+              <p className="mb-1.5 text-[11px] font-medium uppercase tracking-eyebrow text-ink-faint">
                 Requested id (validated, not yet resolved)
               </p>
               <div className="rounded-md border border-hairline bg-inset px-3 py-2 font-mono text-[11px] text-ink-secondary">

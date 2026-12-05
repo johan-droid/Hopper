@@ -157,16 +157,28 @@ export const AreaChart: React.FC<{
               className={cn(TONE_STROKE[tone], 'transition-opacity duration-panel ease-standard')}
             />
             {hoveredPoint ? (
-              <line
-                x1={hoveredPoint[0]}
-                x2={hoveredPoint[0]}
-                y1={0}
-                y2={H}
-                className="stroke-ink-muted"
-                strokeWidth="1"
-                strokeDasharray="2 2"
-                vectorEffect="non-scaling-stroke"
-              />
+              <>
+                <line
+                  x1={hoveredPoint[0]}
+                  x2={hoveredPoint[0]}
+                  y1={0}
+                  y2={H}
+                  className="stroke-ink-muted"
+                  strokeWidth="1"
+                  strokeDasharray="2 2"
+                  vectorEffect="non-scaling-stroke"
+                />
+                {/* The marker is the read-out anchor for the hover label. */}
+                <circle
+                  cx={hoveredPoint[0]}
+                  cy={hoveredPoint[1]}
+                  r="1.5"
+                  strokeWidth="2"
+                  fill="rgb(var(--surface-raised))"
+                  className={cn(TONE_STROKE[tone], 'transition-opacity duration-fast')}
+                  vectorEffect="non-scaling-stroke"
+                />
+              </>
             ) : null}
           </svg>
         </div>
@@ -215,7 +227,7 @@ export const StackedBand: React.FC<{
   return (
     <div className={cn('px-5 pb-5 pt-2', className)}>
       <div
-        className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full"
+        className="flex h-3 w-full gap-px overflow-hidden rounded-full ring-1 ring-inset ring-hairline"
         role="img"
         aria-label={segments.map((segment) => `${segment.label} ${Math.round((segment.value / total) * 100)}%`).join(', ')}
       >
@@ -224,8 +236,9 @@ export const StackedBand: React.FC<{
             key={segment.label}
             className={cn(
               'h-full min-w-[3%] transition-[width] duration-panel ease-standard',
+              'first:rounded-l-full last:rounded-r-full',
               TONE_FILL_SOFT[segment.tone],
-              'opacity-80'
+              'opacity-85 hover:opacity-100'
             )}
             style={{ width: `${(segment.value / total) * 100}%` }}
           />

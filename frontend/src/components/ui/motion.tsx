@@ -233,7 +233,7 @@ export const MotionDropdown: React.FC<{
       role={role}
       aria-label={ariaLabel}
       className={cn(
-        'absolute z-layer-floating rounded-md border border-hairline bg-raised shadow-raised',
+        'surface-floating absolute z-layer-floating rounded-lg',
         originClass,
         exiting ? 'dropdown-exit pointer-events-none' : 'dropdown-enter',
         className

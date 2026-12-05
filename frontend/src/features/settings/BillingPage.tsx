@@ -33,6 +33,7 @@ const BillingPage: React.FC = () => {
   return (
     <>
       <PageHeader
+        eyebrow="Account"
         title="Billing & Usage"
         description="Plan limits are enforced by the backend quota guard. Usage meters appear only when the API can supply them."
       />

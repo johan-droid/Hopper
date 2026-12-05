@@ -66,7 +66,7 @@ export const HelpHubModal: React.FC = () => {
 
         {/* Product Tours List */}
         <div>
-          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+          <p className="mb-2 text-[11px] font-semibold uppercase tracking-eyebrow text-ink-faint">
             Interactive product tours
           </p>
           <ul className="divide-y divide-hairline rounded-md border border-hairline">

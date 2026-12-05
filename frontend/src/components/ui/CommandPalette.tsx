@@ -182,7 +182,7 @@ export const CommandPalette: React.FC = () => {
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                     <span className="flex-1 truncate">{command.label}</span>
-                    <span className="text-[10px] uppercase tracking-wide text-ink-muted">
+                    <span className="text-[10px] uppercase tracking-eyebrow text-ink-faint">
                       {command.section}
                     </span>
                     {index === activeIndex ? (

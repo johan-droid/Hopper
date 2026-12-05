@@ -42,6 +42,7 @@ const SecurityPage: React.FC = () => {
   return (
     <>
       <PageHeader
+        eyebrow="Account"
         title="Security"
         description="Session state and the guarantees that protect tenant data. Credentials are never displayed."
       />

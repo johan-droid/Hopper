@@ -30,6 +30,7 @@ const SettingsPage: React.FC = () => {
   return (
     <>
       <PageHeader
+        eyebrow="Account"
         title="Settings"
         description="Your profile and the active workspace. Values are read from the API; nothing on this page is editable yet."
       />

@@ -48,6 +48,7 @@ const DiagnosesPage: React.FC = () => {
   return (
     <>
       <PageHeader
+        eyebrow="Stored intelligence"
         title="Diagnosis History"
         description="Every diagnosis persisted for this workspace, newest first. Model and token metadata is shown when the provider reported it."
         actions={
@@ -228,7 +229,7 @@ const DiagnosisRow: React.FC<{
 
         {diagnosis.suggestedNextCheck ? (
           <div>
-            <p className="text-[10px] uppercase tracking-wide text-ink-muted">Suggested next check</p>
+            <p className="text-[10px] uppercase tracking-eyebrow text-ink-faint">Suggested next check</p>
             <p className="mt-0.5 text-xs leading-relaxed text-ink-secondary">{diagnosis.suggestedNextCheck}</p>
           </div>
         ) : null}
@@ -236,7 +237,7 @@ const DiagnosisRow: React.FC<{
         {diagnosis.localReproCommand ? (
           <div>
             <div className="flex items-center justify-between">
-              <p className="text-[10px] uppercase tracking-wide text-ink-muted">Reproduction</p>
+              <p className="text-[10px] uppercase tracking-eyebrow text-ink-faint">Reproduction</p>
               <CopyButton value={diagnosis.localReproCommand} />
             </div>
             <pre className="mt-1 overflow-auto rounded border border-hairline bg-inset p-2 font-mono text-[11px] text-success">

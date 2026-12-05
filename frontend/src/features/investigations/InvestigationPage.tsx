@@ -119,6 +119,7 @@ const InvestigationPage: React.FC = () => {
   return (
     <>
       <PageHeader
+        eyebrow={signatureId ? 'Signature investigation' : 'Diagnosis workspace'}
         title={signatureId ? 'Failure investigation' : 'Investigations'}
         description={
           signatureId
@@ -177,8 +178,8 @@ const InvestigationPage: React.FC = () => {
                     ['On default branch', signature.mainBranchOccurrences],
                     ['PRs affected', signature.uniquePrsAffected],
                   ].map(([label, value]) => (
-                    <div key={String(label)} className="rounded-md border border-hairline px-3 py-2">
-                      <dt className="text-[10px] uppercase tracking-wide text-ink-muted">{label}</dt>
+                    <div key={String(label)} className="surface-inset rounded-md px-3 py-2">
+                      <dt className="text-[10px] uppercase tracking-eyebrow text-ink-faint">{label}</dt>
                       <dd className="mt-0.5 font-mono text-sm font-semibold text-ink">{value}</dd>
                     </div>
                   ))}
@@ -191,13 +192,13 @@ const InvestigationPage: React.FC = () => {
                 <CardHeader title="Diagnosis" description="Stored root cause and next check." />
                 <div className="space-y-4 px-5 pb-5">
                   <div>
-                    <p className="text-[11px] uppercase tracking-wide text-ink-muted">Root cause clues</p>
+                    <p className="text-[11px] uppercase tracking-eyebrow text-ink-faint">Root cause clues</p>
                     <p className="mt-1 text-sm leading-relaxed text-ink">
                       {signature.cachedRootCause ?? 'No diagnosis has been stored for this signature yet.'}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] uppercase tracking-wide text-ink-muted">Suggested next check</p>
+                    <p className="text-[11px] uppercase tracking-eyebrow text-ink-faint">Suggested next check</p>
                     <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
                       {signature.cachedNextCheck ?? 'Run the failing job locally and compare the log excerpt below.'}
                     </p>
@@ -234,7 +235,7 @@ const InvestigationPage: React.FC = () => {
                           ) : null}
                           <span className="ml-auto text-ink-muted">{formatRelativeTime(item.failedAt)}</span>
                         </div>
-                        <pre className="mt-1.5 max-h-24 overflow-auto whitespace-pre-wrap break-words rounded border border-hairline bg-inset p-2 font-mono text-[10.5px] leading-relaxed text-ink-secondary">
+                        <pre className="surface-inset mt-1.5 max-h-24 overflow-auto whitespace-pre-wrap break-words rounded p-2 font-mono text-[10.5px] leading-relaxed text-ink-secondary">
                           {item.sanitizedLogSnippet}
                         </pre>
                       </li>
@@ -360,7 +361,11 @@ const InvestigationPage: React.FC = () => {
       ) : null}
 
       {activeResult ? (
-        <Card className="mt-4">
+        <Card variant="focus" className="relative mt-4 overflow-hidden">
+          <div
+            aria-hidden
+            className="pointer-events-none absolute -right-20 -top-24 h-56 w-56 rounded-full bg-accent/10 blur-3xl"
+          />
           <CardHeader
             title="Diagnosis result"
             description={`Fingerprint ${activeResult.signatureHash.slice(0, 32)}…`}
@@ -373,16 +378,24 @@ const InvestigationPage: React.FC = () => {
               </>
             }
           />
-          <div className="space-y-4 px-5 pb-5">
+          <div className="relative space-y-4 px-5 pb-5">
             {activeResult.isFallback ? (
               <InlineNotice tone="warning" title="Deterministic result">
                 No AI provider answered this request, so the diagnosis came from the deterministic
                 rule engine. Treat it as a structural reading of the log, not a model analysis.
               </InlineNotice>
-            ) : null}
+            ) : (
+              <p className="flex flex-wrap items-center gap-2 text-[11px] leading-relaxed text-ink-muted">
+                <Badge tone="accent">AI hypothesis</Badge>
+                Generated from this log only. The root cause below is an inference, not a
+                confirmed finding; the cited log lines are the verified record.
+              </p>
+            )}
 
             <div>
-              <p className="text-[11px] uppercase tracking-wide text-ink-muted">Root cause clues</p>
+              <p className="text-[11px] uppercase tracking-eyebrow text-ink-faint">
+                Root cause clues
+              </p>
               <p className="mt-1 text-sm leading-relaxed text-ink">
                 {activeResult.diagnosis.root_cause_clues}
               </p>
@@ -399,39 +412,44 @@ const InvestigationPage: React.FC = () => {
               <Badge tone="accent">flakiness {activeResult.flakinessScore}%</Badge>
             </div>
 
-            <div>
-              <p className="mb-1.5 text-[11px] uppercase tracking-wide text-ink-muted">
-                Relevant log lines
-              </p>
-              <LogViewer
-                content={activeResult.diagnosis.relevant_log_lines
-                  .map((line) => `L${line.line_number}: ${line.content}`)
-                  .join('\n')}
-                maxHeight="16rem"
-              />
-            </div>
-
-            {activeResult.diagnosis.recommended_next_checks.length > 0 ? (
+            {/* Evidence and next checks sit side by side: verified, then action. */}
+            <div className="grid gap-4 lg:grid-cols-2">
               <div>
-                <p className="text-[11px] uppercase tracking-wide text-ink-muted">Recommended next checks</p>
-                <ul className="mt-1.5 space-y-1.5">
-                  {activeResult.diagnosis.recommended_next_checks.map((check) => (
-                    <li key={check} className="flex gap-2 text-xs text-ink-secondary">
-                      <ArrowUpRight className="mt-0.5 h-3 w-3 shrink-0 text-accent" aria-hidden />
-                      <span>{check}</span>
-                    </li>
-                  ))}
-                </ul>
+                <p className="mb-1.5 text-[11px] uppercase tracking-eyebrow text-ink-faint">
+                  Line-grounded evidence
+                </p>
+                <LogViewer
+                  content={activeResult.diagnosis.relevant_log_lines
+                    .map((line) => `L${line.line_number}: ${line.content}`)
+                    .join('\n')}
+                  maxHeight="16rem"
+                />
               </div>
-            ) : null}
+
+                          {activeResult.diagnosis.recommended_next_checks.length > 0 ? (
+                <div>
+                  <p className="text-[11px] uppercase tracking-eyebrow text-ink-faint">
+                    Recommended next checks
+                  </p>
+                  <ul className="mt-1.5 space-y-1.5">
+                    {activeResult.diagnosis.recommended_next_checks.map((check) => (
+                      <li key={check} className="flex gap-2 text-xs text-ink-secondary">
+                        <ArrowUpRight className="mt-0.5 h-3 w-3 shrink-0 text-accent" aria-hidden />
+                        <span>{check}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
 
             {activeResult.diagnosis.local_repro_command ? (
               <div>
                 <div className="flex items-center justify-between">
-                  <p className="text-[11px] uppercase tracking-wide text-ink-muted">Reproduction command</p>
+                  <p className="text-[11px] uppercase tracking-eyebrow text-ink-faint">Reproduction command</p>
                   <CopyButton value={activeResult.diagnosis.local_repro_command} />
                 </div>
-                <pre className="mt-1 overflow-auto rounded border border-hairline bg-inset p-2.5 font-mono text-xs text-success">
+                <pre className="surface-inset mt-1 overflow-auto rounded p-2.5 font-mono text-xs text-success">
                   {activeResult.diagnosis.local_repro_command}
                 </pre>
               </div>

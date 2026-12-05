@@ -18,7 +18,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
   const queryClient = useQueryClient();
   const toast = useToast();
   const { user, isAuthenticated } = useSession();
-  const { workspaceId } = useWorkspace();
+  const { workspaceId, workspace } = useWorkspace();
   const { setHelpOpen } = useOnboarding();
   const { data: health, isLoading: healthLoading, isError: healthError } = useHealthQuery();
   const setCommandPaletteOpen = useUiStore((state) => state.setCommandPaletteOpen);
@@ -71,13 +71,24 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
     'Console';
 
   return (
-    <header className="sticky top-0 z-layer-shell flex h-14 items-center gap-3 border-b border-hairline bg-raised/95 px-3 backdrop-blur-sm md:px-5">
+    <header className="sticky top-0 z-layer-shell flex h-14 items-center gap-3 border-b border-hairline bg-base/80 px-3 backdrop-blur-xl md:px-5">
       <IconButton label="Open navigation" className="md:hidden" onClick={onOpenMobileNav}>
         <Menu className="h-4 w-4" aria-hidden />
       </IconButton>
 
-      {/* Page title is repeated by every PageHeader; only show it when there is room. */}
+      {/*
+       * Context trail: workspace → page. Every route repeats its own title in
+       * PageHeader, so this stays a quiet orientation cue, not a second heading.
+       */}
       <div className="hidden min-w-0 items-center gap-2 lg:flex">
+        {workspace?.name ? (
+          <>
+            <span className="truncate text-[11px] text-ink-faint">{workspace.name}</span>
+            <span aria-hidden className="text-[11px] text-ink-faint/50">
+              /
+            </span>
+          </>
+        ) : null}
         <span className="truncate text-xs font-medium text-ink-secondary">{currentNavLabel}</span>
       </div>
 
@@ -86,7 +97,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
       <button
         type="button"
         onClick={() => setCommandPaletteOpen(true)}
-        className="flex h-8 items-center gap-2 rounded-md border border-hairline bg-inset px-2.5 text-xs text-ink-muted transition-colors hover:text-ink"
+        className="flex h-8 items-center gap-2 rounded-md border border-hairline bg-inset px-2.5 text-xs text-ink-muted transition-[color,border-color,background-color] duration-fast ease-standard hover:border-ink-muted/40 hover:bg-overlay/60 hover:text-ink"
         aria-label="Open command palette"
       >
         <Search className="h-3.5 w-3.5" aria-hidden />
@@ -98,7 +109,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
       </button>
 
       <Tooltip label={statusLabel}>
-        <div className="flex items-center gap-1.5 rounded-md border border-hairline px-2 py-1 text-[11px] text-ink-secondary">
+        <div className="flex items-center gap-1.5 rounded-md border border-hairline bg-base/50 px-2 py-1 text-[11px] text-ink-secondary">
           <StatusDot tone={statusTone} pulse={healthLoading} />
           <span className="hidden lg:inline">{statusLabel}</span>
         </div>

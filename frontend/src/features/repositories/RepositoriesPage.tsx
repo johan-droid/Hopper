@@ -140,7 +140,7 @@ const RepositoriesPage: React.FC = () => {
     const unauthorized = repositoriesQuery.error instanceof ApiError && repositoriesQuery.error.isUnauthorized;
     return (
       <>
-        <PageHeader title="Repositories" />
+        <PageHeader eyebrow="GitHub sync" title="Repositories" />
         <ErrorState
           title={unauthorized ? 'Access denied' : 'Could not load repositories'}
           message={errorMessage ?? (repositoriesQuery.error as Error).message}
@@ -153,6 +153,7 @@ const RepositoriesPage: React.FC = () => {
   return (
     <>
       <PageHeader
+        eyebrow="GitHub sync"
         title="Repositories"
         description="Repositories visible in the active workspace, with connection state and branch defaults."
         actions={

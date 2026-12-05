@@ -74,6 +74,7 @@ const TrendsPage: React.FC = () => {
   return (
     <>
       <PageHeader
+        eyebrow="Failure trends"
         title="Reliability"
         description="Derived from stored events in this workspace. Charts only include buckets that have data, so an empty chart means no failures were recorded — not zero activity."
       />
@@ -81,7 +82,7 @@ const TrendsPage: React.FC = () => {
       <Card className="px-5 py-3.5">
         <dl className="flex flex-wrap items-center gap-x-8 gap-y-2 text-xs">
           <div>
-            <dt className="text-[10px] uppercase tracking-wide text-ink-muted">Sampled events</dt>
+            <dt className="text-[10px] uppercase tracking-eyebrow text-ink-faint">Sampled events</dt>
             <dd className="mt-0.5 font-mono text-sm font-semibold text-ink tabular-nums">
               {loading ? '…' : formatNumber(failures.length)}
               <span className="ml-1.5 text-[11px] font-normal text-ink-muted">
@@ -90,19 +91,19 @@ const TrendsPage: React.FC = () => {
             </dd>
           </div>
           <div>
-            <dt className="text-[10px] uppercase tracking-wide text-ink-muted">Failed events</dt>
+            <dt className="text-[10px] uppercase tracking-eyebrow text-ink-faint">Failed events</dt>
             <dd className="mt-0.5 font-mono text-sm font-semibold text-danger tabular-nums">
               {loading ? '…' : formatNumber(failCount)}
             </dd>
           </div>
           <div>
-            <dt className="text-[10px] uppercase tracking-wide text-ink-muted">Pass rate (sampled)</dt>
+            <dt className="text-[10px] uppercase tracking-eyebrow text-ink-faint">Pass rate (sampled)</dt>
             <dd className="mt-0.5 font-mono text-sm font-semibold text-accent tabular-nums">
               {loading ? '…' : formatPercent(passRate, 0)}
             </dd>
           </div>
           <div>
-            <dt className="text-[10px] uppercase tracking-wide text-ink-muted">Distinct categories</dt>
+            <dt className="text-[10px] uppercase tracking-eyebrow text-ink-faint">Distinct categories</dt>
             <dd className="mt-0.5 font-mono text-sm font-semibold text-ink tabular-nums">
               {diagnosesQuery.isLoading ? '…' : formatNumber(categories.length)}
             </dd>

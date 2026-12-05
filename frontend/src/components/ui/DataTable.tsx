@@ -60,14 +60,14 @@ export function DataTable<T>({
       <table className="w-full border-collapse text-left text-xs">
         <caption className="sr-only">{caption}</caption>
         <thead>
-          <tr className="border-b border-hairline">
+          <tr className="border-b border-hairline bg-base/50">
             {columns.map((column) => (
               <th
                 key={column.id}
                 scope="col"
                 aria-sort={column.sortDirection}
                 className={cn(
-                  'whitespace-nowrap px-4 py-2.5 text-[11px] font-medium uppercase tracking-wide text-ink-muted',
+                  'whitespace-nowrap px-4 py-2.5 text-[10px] font-semibold uppercase tracking-eyebrow text-ink-faint',
                   column.hideOnMobile && 'hidden md:table-cell',
                   column.className
                 )}
@@ -97,9 +97,9 @@ export function DataTable<T>({
                     : undefined
                 }
                 className={cn(
-                  'border-b border-hairline/60 last:border-0',
+                  'border-b border-hairline/50 last:border-0',
                   interactive &&
-                    'cursor-pointer transition-colors duration-fast ease-standard hover:bg-overlay/50 focus-visible:bg-overlay/60'
+                    'cursor-pointer transition-colors duration-fast ease-standard hover:bg-accent/[0.045] focus-visible:bg-accent/[0.07]'
                 )}
               >
                 {columns.map((column) => (
@@ -138,7 +138,7 @@ export const SortHeader: React.FC<SortHeaderProps> = ({ label, direction, onTogg
     type="button"
     onClick={onToggle}
     className={cn(
-      'group inline-flex items-center gap-1 rounded text-[11px] font-medium uppercase tracking-wide transition-colors duration-fast ease-standard',
+      'group inline-flex items-center gap-1 rounded text-[10px] font-semibold uppercase tracking-eyebrow transition-colors duration-fast ease-standard',
       direction ? 'text-ink' : 'text-ink-muted hover:text-ink-secondary'
     )}
   >

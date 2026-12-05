@@ -85,7 +85,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             <div
               key={toast.id}
               className={cn(
-                'pointer-events-auto flex items-start gap-2 rounded-md border bg-raised px-3 py-2.5 shadow-raised',
+                'surface-floating pointer-events-auto flex items-start gap-2 rounded-lg px-3 py-2.5',
                 toast.exiting ? 'toast-exit' : 'toast-enter',
                 tone.className
               )}
@@ -134,7 +134,7 @@ export const Tooltip: React.FC<{
     <span
       role="tooltip"
       className={cn(
-        'pointer-events-none absolute left-1/2 z-layer-floating -translate-x-1/2 whitespace-nowrap rounded border border-hairline bg-raised px-2 py-1 text-[10px] text-ink-secondary opacity-0 shadow-raised',
+        'pointer-events-none absolute left-1/2 z-layer-floating -translate-x-1/2 whitespace-nowrap rounded-md border border-hairline bg-overlay px-2 py-1 text-[10px] text-ink-secondary opacity-0 shadow-e3',
         'transition-[opacity,transform] duration-fast ease-standard',
         'group-hover/tooltip:translate-y-0 group-hover/tooltip:opacity-100 group-hover/tooltip:delay-100',
         'group-focus-within/tooltip:translate-y-0 group-focus-within/tooltip:opacity-100 group-focus-within/tooltip:delay-0',
@@ -197,7 +197,7 @@ export const CodeBlock: React.FC<{
 }> = ({ code, label, className, maxHeight = '20rem' }) => (
   <div className={cn('overflow-hidden rounded-md border border-hairline bg-inset', className)}>
     <div className="flex items-center justify-between gap-2 border-b border-hairline px-3 py-1.5">
-      <span className="font-mono text-[10px] uppercase tracking-wide text-ink-muted">{label ?? 'text'}</span>
+      <span className="font-mono text-[10px] uppercase tracking-eyebrow text-ink-faint">{label ?? 'text'}</span>
       <CopyButton value={code} label="Copy" />
     </div>
     <pre
@@ -220,16 +220,16 @@ export const SegmentedNav: React.FC<{
   className?: string;
 }> = ({ label, items, className }) => (
   <nav aria-label={label} className={cn('mb-4 overflow-x-auto', className)}>
-    <ul className="flex w-fit items-center gap-1 rounded-lg border border-hairline bg-inset p-1">
+    <ul className="flex w-fit items-center gap-1 rounded-xl border border-hairline bg-inset/80 p-1 shadow-e1">
       {items.map((item) => (
         <li key={item.to}>
           <NavLink
             to={item.to}
             className={({ isActive }) =>
               cn(
-                'flex h-7 items-center rounded-md px-3 text-xs transition-colors',
+                'flex h-7 items-center rounded-lg px-3 text-xs transition-[color,background-color,box-shadow] duration-fast ease-standard',
                 isActive
-                  ? 'bg-raised font-medium text-ink shadow-sm'
+                  ? 'bg-raised font-medium text-ink shadow-e2'
                   : 'text-ink-muted hover:text-ink'
               )
             }

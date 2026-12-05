@@ -55,6 +55,7 @@ const RepositoryDetailPage: React.FC = () => {
     return (
       <>
         <PageHeader
+          eyebrow="Repository"
           title="Repository"
           breadcrumbs={
             <Link to={ROUTES.repositories} className="hover:text-ink">
@@ -74,6 +75,7 @@ const RepositoryDetailPage: React.FC = () => {
   return (
     <>
       <PageHeader
+        eyebrow="Repository"
         title={repository?.full_name ?? 'Repository'}
         description={
           repository

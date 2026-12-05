@@ -97,6 +97,7 @@ const IntegrationsPage: React.FC = () => {
   return (
     <>
       <PageHeader
+        eyebrow="Connections"
         title="Integrations"
         description="Service status as reported by the API. Anything the browser cannot verify is labelled as such — no integration is shown as connected on assumption."
       />
@@ -136,7 +137,7 @@ const IntegrationsPage: React.FC = () => {
               const value = dependency(key);
               return (
                 <div key={key} className="rounded-md border border-hairline px-3 py-2.5">
-                  <dt className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-ink-muted">
+                  <dt className="flex items-center gap-1.5 text-[11px] uppercase tracking-eyebrow text-ink-faint">
                     <StatusDot tone={value?.isHealthy ? 'success' : 'warning'} />
                     {key}
                   </dt>

@@ -15,7 +15,18 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
 
   return (
     <OnboardingProvider>
-      <div className="flex min-h-screen bg-canvas">
+      {/*
+       * `isolate` makes this shell a stacking context, so the Layer 0 ambient
+       * environment can sit at -z-10: above the canvas fill it is painted on,
+       * below every piece of real content, and never intercepting a click.
+       */}
+      <div className="relative isolate flex min-h-screen bg-canvas">
+        <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+          <div className="absolute inset-0 ambient-aurora" />
+          <div className="absolute inset-x-0 top-0 h-[34rem] ambient-grid" />
+          <div className="absolute inset-0 bg-radial-vignette" />
+        </div>
+
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-layer-modal focus:rounded-md focus:bg-raised focus:px-3 focus:py-2 focus:text-xs focus:text-ink"
@@ -27,13 +38,22 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
 
         <div className="flex min-w-0 flex-1 flex-col">
           <Topbar onOpenMobileNav={() => setMobileNavOpen(true)} />
-          <main id="main-content" className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 md:px-6 lg:px-8">
+          <main
+            id="main-content"
+            className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 md:px-6 lg:px-8 lg:py-8"
+          >
             <MotionPage routeKey={location.pathname}>
               {children ?? <Outlet />}
             </MotionPage>
           </main>
-          <footer className="border-t border-hairline px-4 py-3 text-[10px] text-ink-muted md:px-6">
-            Hopper — CI/CD failure diagnosis · Supabase · Vercel
+          <footer className="mt-auto border-t border-hairline px-4 py-3.5 md:px-6">
+            <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center justify-between gap-2 text-[10px] text-ink-faint">
+              <span className="flex items-center gap-2">
+                <span aria-hidden className="h-1 w-1 rounded-full bg-accent/70" />
+                Hopper · CI/CD failure diagnosis
+              </span>
+              <span className="font-mono text-ink-faint/80">Supabase · Vercel</span>
+            </div>
           </footer>
         </div>
 

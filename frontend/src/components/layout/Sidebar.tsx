@@ -53,7 +53,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
         aria-hidden={!isDesktop && !mobileOpen ? true : undefined}
         inert={!isDesktop && !mobileOpen ? true : undefined}
         className={cn(
-          'fixed inset-y-0 left-0 z-layer-modal flex flex-col border-r border-hairline bg-raised md:z-layer-shell',
+          'fixed inset-y-0 left-0 z-layer-modal flex flex-col border-r border-hairline bg-base md:z-layer-shell',
           'transition-[width,transform] duration-sidebar ease-standard md:static md:translate-x-0',
           collapsed ? 'md:w-[72px]' : 'md:w-60',
           'w-64',
@@ -75,12 +75,12 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
             )}
             onClick={onCloseMobile}
           >
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-accent text-accent-contrast transition-transform duration-instant motion-safe:group-hover:scale-105">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg brand-surface text-accent-contrast shadow-[0_0_0_1px_rgb(var(--accent)/0.22),0_6px_18px_-8px_rgb(var(--accent)/0.7)] transition-transform duration-instant motion-safe:group-hover:scale-105">
               <Zap className="h-4 w-4" aria-hidden />
             </span>
             <span
               className={cn(
-                'truncate text-sm font-semibold tracking-tight text-ink transition-[opacity,transform] duration-fast ease-standard',
+                'truncate text-sm font-semibold tracking-display text-ink transition-[opacity,transform] duration-fast ease-standard',
                 collapsed && 'md:w-0 md:overflow-hidden md:opacity-0'
               )}
             >
@@ -115,7 +115,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
         <div className="border-b border-hairline px-3 py-3" data-tour="workspace-selector">
           <span
             className={cn(
-              'mb-1 block text-[10px] font-medium uppercase tracking-wide text-ink-muted transition-opacity duration-fast ease-standard',
+              'mb-1 block text-[10px] font-semibold uppercase tracking-eyebrow text-ink-faint transition-opacity duration-fast ease-standard',
               collapsed && 'md:h-0 md:mb-0 md:overflow-hidden md:opacity-0'
             )}
           >
@@ -203,7 +203,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                         )}
                       >
                         <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                        <span className="text-[10px] uppercase tracking-wide text-ink-muted">{item.type}</span>
+                        <span className="text-[10px] uppercase tracking-eyebrow text-ink-faint">{item.type}</span>
                         {selected ? <Check className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden /> : null}
                       </button>
                     );
@@ -226,15 +226,19 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
 
         <nav aria-label="Primary" data-tour="sidebar-nav" className="flex-1 overflow-y-auto px-2 py-3">
           {NAV_GROUPS.map((group) => (
-            <div key={group.label} className="mb-4">
-              <p
+            <div key={group.label} className="mb-5">
+              {/* Section label doubles as a rule so groups separate structurally. */}
+              <div
                 className={cn(
-                  'px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted transition-opacity duration-fast ease-standard',
-                  collapsed && 'md:h-0 md:pb-0 md:overflow-hidden md:opacity-0'
+                  'mb-1 flex items-center gap-2 px-2 transition-opacity duration-fast ease-standard',
+                  collapsed && 'md:h-0 md:mb-0 md:overflow-hidden md:opacity-0'
                 )}
               >
-                {group.label}
-              </p>
+                <span className="text-[10px] font-semibold uppercase tracking-eyebrow text-ink-faint">
+                  {group.label}
+                </span>
+                <span aria-hidden className="edge-highlight h-px flex-1 opacity-60" />
+              </div>
               <ul className="space-y-0.5">
                 {group.items.map((item) => {
                   const Icon = item.icon;
@@ -251,7 +255,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                             'group relative flex items-center gap-2.5 rounded-md px-2 py-1.5 text-xs transition-[color,background-color] duration-fast ease-standard',
                             'focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
                             isActive
-                              ? 'bg-accent/10 font-medium text-ink'
+                              ? 'bg-accent/10 font-medium text-ink ring-1 ring-inset ring-accent/20'
                               : 'text-ink-secondary hover:bg-overlay/60 hover:text-ink'
                           )
                         }
@@ -261,8 +265,10 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                             <span
                               aria-hidden
                               className={cn(
-                                'absolute inset-y-1 left-0 w-0.5 rounded-full bg-accent transition-[opacity,transform] duration-fast ease-standard',
-                                isActive ? 'scale-y-100 opacity-100' : 'scale-y-50 opacity-0'
+                                'absolute inset-y-1 left-0 w-[3px] rounded-full bg-accent transition-[opacity,transform] duration-fast ease-standard',
+                                isActive
+                                  ? 'scale-y-100 opacity-100 [box-shadow:0_0_12px_rgb(var(--accent)/0.5)]'
+                                  : 'scale-y-50 opacity-0'
                               )}
                             />
                             <Icon
@@ -293,9 +299,19 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
           ))}
         </nav>
 
-        <div className={cn('border-t border-hairline px-3 py-2.5 text-[10px] text-ink-muted flex items-center justify-between', collapsed && 'md:sr-only')}>
-          <span>Hopper Engine</span>
-          <span className="font-mono text-[10px] text-ink-muted">⌘K</span>
+        <div
+          className={cn(
+            'flex items-center justify-between border-t border-hairline px-3 py-2.5 text-[10px] text-ink-faint',
+            collapsed && 'md:sr-only'
+          )}
+        >
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden className="h-1 w-1 rounded-full bg-accent/70" />
+            Hopper Engine
+          </span>
+          <span className="rounded border border-hairline bg-overlay/60 px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
+            ⌘K
+          </span>
         </div>
       </aside>
     </>

@@ -161,3 +161,36 @@ Deliberately **not** changed: the router-compat shim, the Next.js App Router
 layout, the honest-unavailable pattern, dependency-free charts, and the
 workspace-scoping model.
 
+
+## 9. Layered-interface transformation (December 5, 2026)
+
+A second pass rebuilt the visual system on top of the resolved audit: the
+product now has an explicit depth ladder rather than a set of flat panels.
+
+| Change | Where | Evidence |
+| --- | --- | --- |
+| Surface ladder `canvas → base → raised → overlay → inset`, plus a `glass` surface | `globals.css` `:root` / `.light`, `tailwind.config.js` | `docs/design/HOPPER_DESIGN_SYSTEM.md` §2 |
+| Four text ranks (`ink`, `-secondary`, `-muted`, `-faint`) so eyebrows/table headers can recede without failing contrast | tokens + `tracking-eyebrow` scale | design system §2–§3 |
+| Elevation tokens `e1–e4` + `shadow-glow-accent`; surfaces carry a vertical sheen | `.surface`, `.surface-focus`, `.surface-elevated`, `.surface-floating`, `.surface-inset` | design system §2, §5 |
+| Layer 0 ambient environment: two accent pools, masked 64px grid, vignette, inside an `isolate` shell at `-z-10` | `components/layout/AppShell.tsx` | screenshots `overview-*`, `signature-*`, `login-*` |
+| Structure layer: sidebar on `base`, glass topbar with a workspace → page trail | `Sidebar.tsx`, `Topbar.tsx` | screenshots `overview-1440`, `interaction-mobile-nav-390` |
+| `Card` variants (`default`/`elevated`/`focus`/`glass`) so information types stop sharing one style | `ui/primitives.tsx`, used across every route | screenshots `overview-1440`, `signature-1440` |
+| Overview rebuilt around one Layer 3 verdict surface, a derived "what needs attention" list, then elevated trend panels | `features/overview/OverviewPage.tsx` | screenshots `overview-*` |
+| Diagnosis workspace: provenance strip (AI hypothesis vs deterministic rules), root cause, then evidence + next checks side by side | `features/investigations/InvestigationPage.tsx` | screenshots `investigations-1440`, `signature-1440` |
+| Floating surfaces unified on `.surface-floating` (blur + `shadow-e4`) with correct scrim, focus and dismissal | `ui/Dialog.tsx`, `ui/motion.tsx`, `ui/feedback.tsx` | screenshot `interaction-command-palette-1440`, `interaction-user-menu-1440` |
+| Marketing hero and auth screen rebuilt on the brand gradient with the ambient environment | `landing/hero.tsx`, `AuthScreen.tsx` | screenshots `landing-1440`, `login-1440` |
+| Route-level eyebrows for hierarchy consistency | every `PageHeader` consumer | screenshots per route |
+
+Preserved deliberately: all API calls and query keys, workspace scoping, the
+honest-unavailable pattern, fixture-free rendering (no fabricated data),
+dependency-free charts and their sr-only tables, the router-compat shim, and the
+existing motion tokens (no animation library was added).
+
+One `tailwind.config.js` defect was found and fixed as part of the work: the
+`content` globs never included `app/`, so utilities used only by the App Router
+routes were being purged.
+
+`--accent` was left at emerald `#10B981` because
+`e2e/marketing.spec.ts` guards that marketing and auth inherit the dashboard
+token; the new identity comes from depth, typography and the `accent-bright` /
+`signal` pair rather than from changing the brand hue.

@@ -27,6 +27,7 @@ const MembersPage: React.FC = () => {
   return (
     <>
       <PageHeader
+        eyebrow="Account"
         title="Members & Permissions"
         description={
           workspace

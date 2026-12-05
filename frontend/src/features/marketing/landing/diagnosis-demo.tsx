@@ -59,7 +59,7 @@ export function DiagnosisDemo() {
       ref={ref}
       data-demo-stage={stage}
       data-demo-state={stage >= TOTAL_STAGES ? 'complete' : 'running'}
-      className="overflow-hidden rounded-xl border border-hairline bg-raised shadow-raised"
+      className="surface overflow-hidden rounded-xl shadow-e3"
     >
       <div className="flex flex-wrap items-center gap-2 border-b border-hairline bg-inset/60 px-4 py-2.5">
         <span className="h-2.5 w-2.5 rounded-full bg-danger/70" aria-hidden="true" />
@@ -71,7 +71,7 @@ export function DiagnosisDemo() {
         <span className="ml-auto rounded bg-danger/15 px-2 py-0.5 font-mono text-[11px] text-danger">
           failure
         </span>
-        <span className="rounded border border-hairline px-2 py-0.5 text-[10px] uppercase tracking-wide text-ink-muted">
+        <span className="rounded border border-hairline px-2 py-0.5 text-[10px] uppercase tracking-eyebrow text-ink-faint">
           illustrative
         </span>
       </div>

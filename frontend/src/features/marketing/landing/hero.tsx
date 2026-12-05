@@ -22,12 +22,17 @@ export function LandingHero() {
       />
       <div
         aria-hidden="true"
-        className="seq-enter pointer-events-none absolute right-[8%] top-24 h-64 w-64 rounded-full bg-danger/10 blur-[110px]"
+        className="seq-enter pointer-events-none absolute right-[8%] top-24 h-64 w-64 rounded-full bg-signal/10 blur-[110px]"
         style={index(1)}
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-accent/40 to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 h-px edge-highlight"
+      />
+      {/* Technical grid fades out before it reaches the copy. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[38rem] ambient-grid opacity-70"
       />
 
       <div className="relative mx-auto max-w-6xl px-4 sm:px-6">
@@ -39,14 +44,12 @@ export function LandingHero() {
             Now diagnosing GitHub Actions failures end to end
           </p>
           <h1
-            className="seq-enter text-5xl font-semibold leading-[1.05] tracking-tight sm:text-7xl"
+            className="seq-enter text-[2.75rem] font-semibold leading-[1.03] tracking-display sm:text-7xl"
             style={index(2)}
           >
             Stop debugging CI.
             <br />
-            <span className="bg-gradient-to-r from-warning via-accent to-danger bg-clip-text text-transparent">
-              Read the diagnosis.
-            </span>
+            <span className="brand-text">Read the diagnosis.</span>
           </h1>
           <p
             className="seq-enter mx-auto mt-7 max-w-xl text-lg leading-relaxed text-ink-secondary"
@@ -78,18 +81,27 @@ export function LandingHero() {
           </p>
         </div>
 
-        {/* Product visual: failed run in, PR diagnosis out */}
-        <div className="seq-enter mx-auto mt-20 max-w-4xl" style={index(5)}>
-          <DiagnosisDemo />
+        {/*
+         * Product visual: failed run in, PR diagnosis out. The glow sits
+         * behind the frame so the demo reads as lifted off the page.
+         */}
+        <div className="seq-enter relative mx-auto mt-20 max-w-4xl" style={index(5)}>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-8 -top-6 bottom-6 rounded-[2rem] bg-accent/10 blur-2xl"
+          />
+          <div className="relative">
+            <DiagnosisDemo />
+          </div>
         </div>
 
         {/* Stats strip */}
         <div className="seq-enter" style={index(6)}>
-          <dl className="mx-auto mt-20 grid max-w-5xl grid-cols-2 gap-y-10 border-y border-hairline py-10 text-center md:grid-cols-4 md:divide-x md:divide-hairline">
+          <dl className="mx-auto mt-20 grid max-w-5xl grid-cols-2 gap-y-10 border-y border-hairline py-10 md:grid-cols-4 md:divide-x md:divide-hairline">
             {STATS.map((stat) => (
-              <div key={stat.label} className="px-4">
-                <dt className="order-2 mt-2 text-xs text-ink-muted">{stat.label}</dt>
-                <dd className="order-1 font-mono text-xl text-ink">{stat.value}</dd>
+              <div key={stat.label} className="px-4 text-center">
+                <dt className="text-[11px] uppercase tracking-eyebrow text-ink-faint">{stat.label}</dt>
+                <dd className="mt-2 font-mono text-lg tracking-display text-ink">{stat.value}</dd>
               </div>
             ))}
           </dl>

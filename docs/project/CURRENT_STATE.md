@@ -21,6 +21,15 @@ The local development environment is 100% self-contained (requiring only Postgre
 > Vercel Queues transport is restored. See
 > `docs/deployment/VERCEL_ROLLBACK_RUNBOOK.md` §9.
 
+> **Layered UI transformation (December 5, 2026):** the frontend was rebuilt on
+> an explicit depth ladder (ambient → structure → surfaces → focus → floating →
+> feedback) with a new token layer, `Card` variants and redesigned overview and
+> diagnosis surfaces. All API calls, workspace scoping, test suites and the
+> honest-unavailable pattern are preserved; no data is fabricated and no
+> animation dependency was added. See `docs/design/EXISTING_UI_AUDIT.md` §9,
+> `docs/design/HOPPER_DESIGN_SYSTEM.md` §2–§5, and the before/after captures in
+> `docs/design/screenshots/`.
+
 ---
 
 ## 2. Capability Implementation Matrix

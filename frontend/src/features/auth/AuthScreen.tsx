@@ -108,7 +108,12 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
       className="relative flex min-h-screen flex-col bg-canvas text-ink antialiased"
       data-auth-state={phase}
     >
-      {/* Ambient accent glow */}
+      {/* Layer 0 — the same ambient environment the console sits on. */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="absolute inset-0 ambient-aurora opacity-80" />
+        <div className="absolute inset-0 ambient-grid" />
+        <div className="absolute inset-0 bg-radial-vignette" />
+      </div>
       <div
         aria-hidden="true"
         className="seq-enter pointer-events-none absolute inset-x-0 -top-32 mx-auto h-96 max-w-2xl rounded-full bg-accent/15 blur-[120px]"
@@ -116,7 +121,7 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-accent/40 to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 h-px edge-highlight"
       />
 
       <header
@@ -124,7 +129,7 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
         style={index(0)}
       >
         <a href="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg brand-surface text-accent-contrast shadow-[0_0_0_1px_rgb(var(--accent)/0.22),0_8px_22px_-10px_rgb(var(--accent)/0.7)]">
             <Bug className="h-4 w-4" size={16} />
           </span>
           Hopper
@@ -138,7 +143,17 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
       </header>
 
       <main className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 pb-24 sm:px-6">
-        <h1 className="seq-enter text-4xl font-semibold leading-tight tracking-tight" style={index(1)}>
+        <p
+          className="seq-enter mb-4 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-eyebrow text-ink-faint"
+          style={index(1)}
+        >
+          <span aria-hidden="true" className="h-3 w-0.5 rounded-full brand-surface" />
+          GitHub OAuth · workspace console
+        </p>
+        <h1
+          className="seq-enter text-[2.5rem] font-semibold leading-[1.08] tracking-display"
+          style={index(1)}
+        >
           {copy.headline}
         </h1>
         <p className="seq-enter mt-4 text-base leading-relaxed text-ink-secondary" style={index(2)}>
@@ -150,7 +165,7 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
           onClick={handleSignIn}
           disabled={busy}
           aria-busy={busy}
-          className="seq-enter mt-10 inline-flex items-center justify-center rounded-md bg-accent px-6 py-3.5 text-sm font-medium text-accent-contrast transition-[opacity,transform] duration-fast ease-standard hover:opacity-90 motion-safe:active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
+          className="seq-enter mt-10 inline-flex items-center justify-center rounded-md bg-accent px-6 py-3.5 text-sm font-medium text-accent-contrast shadow-[inset_0_1px_0_rgb(255_255_255/0.22),0_1px_2px_rgb(0_0_0/0.45)] transition-[background-color,transform,box-shadow] duration-fast ease-standard hover:bg-accent-bright motion-safe:active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 disabled:shadow-none"
           style={index(3)}
         >
           {/* Two labels share one grid cell so the button never changes width. */}
@@ -184,7 +199,7 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
           <p
             key={error}
             role="alert"
-            className="notice-enter mt-5 rounded-md border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger"
+            className="notice-enter mt-5 rounded-md border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger shadow-e1"
           >
             {error}
           </p>

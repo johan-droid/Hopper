@@ -9,13 +9,19 @@ import { AlertCircle, Check, Copy, Loader2, RefreshCw, Search } from 'lucide-rea
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 type ButtonSize = 'sm' | 'md';
 
+/*
+ * Primary actions carry a 1px inner highlight so the button reads as a lit
+ * object rather than a flat rectangle; secondary and ghost stay quiet so the
+ * primary action is never in competition with its neighbours.
+ */
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    'bg-accent text-accent-contrast hover:bg-accent/90 shadow-sm disabled:bg-accent/50',
+    'bg-accent text-accent-contrast shadow-[inset_0_1px_0_rgb(255_255_255/0.22),0_1px_2px_rgb(0_0_0/0.45)] hover:bg-accent-bright disabled:bg-accent/40 disabled:shadow-none',
   secondary:
-    'bg-overlay text-ink border border-hairline hover:bg-overlay/70 disabled:text-ink-muted',
-  ghost: 'text-ink-secondary hover:text-ink hover:bg-overlay/60 disabled:text-ink-muted',
-  danger: 'bg-danger text-white hover:bg-danger/90 disabled:bg-danger/50',
+    'border border-hairline bg-overlay/80 text-ink hover:border-ink-muted/40 hover:bg-overlay disabled:text-ink-muted',
+  ghost: 'text-ink-secondary hover:text-ink hover:bg-overlay/70 disabled:text-ink-muted',
+  danger:
+    'bg-danger text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.18)] hover:bg-danger/90 disabled:bg-danger/50 disabled:shadow-none',
 };
 
 const BUTTON_SIZES: Record<ButtonSize, string> = {
@@ -39,6 +45,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function 
       disabled={disabled || loading}
       className={cn(
         'inline-flex items-center justify-center rounded-md font-medium transition-[color,background-color,border-color,transform,box-shadow] duration-instant ease-standard',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
         'motion-safe:active:scale-[0.98] disabled:cursor-not-allowed disabled:active:scale-100',
         BUTTON_VARIANTS[variant],
         BUTTON_SIZES[size],
@@ -142,12 +149,31 @@ export const StatusDot: React.FC<{ tone?: Tone; pulse?: boolean; className?: str
 /* Surfaces                                                                   */
 /* -------------------------------------------------------------------------- */
 
-export const Card: React.FC<React.HTMLAttributes<HTMLElement>> = ({
+/**
+ * Surface elevations. `default` is a primary panel (Layer 2), `elevated` a
+ * focus panel that must read above its neighbours (Layer 3), and `glass` is
+ * reserved for surfaces that float over page content (Layer 4).
+ */
+export type CardVariant = 'default' | 'elevated' | 'focus' | 'glass';
+
+const CARD_VARIANTS: Record<CardVariant, string> = {
+  default: 'surface rounded-lg',
+  elevated: 'surface surface-elevated rounded-lg',
+  focus: 'surface surface-focus rounded-lg',
+  glass: 'surface-floating rounded-lg',
+};
+
+export interface CardProps extends React.HTMLAttributes<HTMLElement> {
+  variant?: CardVariant;
+}
+
+export const Card: React.FC<CardProps> = ({
   className,
+  variant = 'default',
   children,
   ...props
 }) => (
-  <section className={cn('surface rounded-lg shadow-raised', className)} {...props}>
+  <section className={cn(CARD_VARIANTS[variant], className)} {...props}>
     {children}
   </section>
 );
@@ -160,8 +186,8 @@ export const CardHeader: React.FC<{
 }> = ({ title, description, actions, className }) => (
   <div className={cn('flex flex-wrap items-start justify-between gap-3 px-5 pt-4 pb-3', className)}>
     <div className="min-w-0">
-      <h2 className="text-sm font-semibold text-ink">{title}</h2>
-      {description ? <p className="mt-0.5 text-xs text-ink-secondary">{description}</p> : null}
+      <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-ink">{title}</h2>
+      {description ? <p className="mt-0.5 text-xs leading-relaxed text-ink-secondary">{description}</p> : null}
     </div>
     {actions ? <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div> : null}
   </div>
@@ -169,17 +195,29 @@ export const CardHeader: React.FC<{
 
 export const PageHeader: React.FC<{
   title: string;
+  /** Short uppercase qualifier that anchors the page in the product map. */
+  eyebrow?: string;
   description?: string;
   breadcrumbs?: React.ReactNode;
   actions?: React.ReactNode;
-}> = ({ title, description, breadcrumbs, actions }) => (
+}> = ({ title, eyebrow, description, breadcrumbs, actions }) => (
   <header className="mb-6">
     {breadcrumbs ? <div className="mb-2 text-xs text-ink-muted">{breadcrumbs}</div> : null}
+    {eyebrow ? (
+      <p className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-eyebrow text-ink-muted">
+        <span aria-hidden className="h-3 w-0.5 rounded-full brand-surface" />
+        {eyebrow}
+      </p>
+    ) : null}
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">{title}</h1>
+        <h1 className="text-[26px] font-semibold leading-tight tracking-display text-ink sm:text-3xl">
+          {title}
+        </h1>
         {description ? (
-          <p className="mt-1 max-w-2xl text-sm text-ink-secondary">{description}</p>
+          <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-ink-secondary">
+            {description}
+          </p>
         ) : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
@@ -192,7 +230,7 @@ export const Divider: React.FC<{ className?: string }> = ({ className }) => (
 );
 
 export const Kbd: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <kbd className="rounded border border-hairline bg-overlay px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary">
+  <kbd className="rounded border border-hairline bg-overlay px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary shadow-[inset_0_-1px_0_rgb(0_0_0/0.25)]">
     {children}
   </kbd>
 );
@@ -357,6 +395,15 @@ export const InlineNotice: React.FC<{
 /* Metric                                                                     */
 /* -------------------------------------------------------------------------- */
 
+const METRIC_RAIL: Record<Tone, string> = {
+  neutral: 'bg-ink-muted/60',
+  accent: 'brand-surface',
+  success: 'bg-success',
+  warning: 'bg-warning',
+  danger: 'bg-danger',
+  info: 'bg-info',
+};
+
 export const MetricCard: React.FC<{
   label: string;
   value?: React.ReactNode;
@@ -368,20 +415,26 @@ export const MetricCard: React.FC<{
    */
   unavailableReason?: string;
 }> = ({ label, value, hint, tone = 'neutral', unavailableReason }) => (
-  <div className="surface rounded-lg px-4 py-3.5">
+  <div className="surface relative overflow-hidden rounded-lg px-4 py-3.5">
+    {/* Tone rail: the metric's state is readable before the label is scanned. */}
+    <span aria-hidden className={cn('metric-rail', METRIC_RAIL[tone])} />
     <div className="flex items-center justify-between gap-2">
-      <span className="text-[11px] font-medium uppercase tracking-wide text-ink-muted">{label}</span>
+      <span className="text-[10px] font-semibold uppercase tracking-eyebrow text-ink-muted">
+        {label}
+      </span>
       <StatusDot tone={tone} />
     </div>
     {unavailableReason ? (
       <>
         <p className="mt-2 text-sm text-ink-muted">Unavailable</p>
-        <p className="mt-1 text-[11px] leading-snug text-ink-muted">{unavailableReason}</p>
+        <p className="mt-1 text-[11px] leading-snug text-ink-faint">{unavailableReason}</p>
       </>
     ) : (
       <>
-        <p className="mt-1.5 font-mono text-2xl font-semibold leading-tight text-ink">{value}</p>
-        {hint ? <p className="mt-1 text-[11px] leading-snug text-ink-muted">{hint}</p> : null}
+        <p className="mt-2 font-mono text-[26px] font-semibold leading-none tracking-display text-ink tabular-nums">
+          {value}
+        </p>
+        {hint ? <p className="mt-1.5 text-[11px] leading-snug text-ink-muted">{hint}</p> : null}
       </>
     )}
   </div>

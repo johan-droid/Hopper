@@ -23,25 +23,51 @@ number that matters.
 
 | Token | Dark | Use |
 | --- | --- | --- |
-| `canvas` | `#090B10` | Page background |
-| `inset` | `#06080C` | Wells, inputs, code blocks, scrollbar tracks |
-| `raised` | `#0F121A` | Cards, sidebar, topbar, dialogs |
-| `overlay` | `#161B26` | Hover fills, secondary buttons, skeleton, segmented controls |
+| `canvas` | `#07090E` | Layer 0 page background |
+| `base` | `#0B0E14` | Application structure: sidebar, topbar |
+| `raised` | `#11151E` | Layer 2 primary panels and cards |
+| `overlay` | `#191E29` | Focus panels, hover fills, skeletons, segmented controls |
+| `inset` | `#04060A` | Wells, inputs, log and code viewports |
+| `glass` | `#121620` @ 0.72 | Layer 4 floating surfaces (blurred + saturated) |
 
-Borders are hairlines: `rgb(border-subtle / 0.08)` in dark, `0.10` in light.
-Never a full-opacity border on a card. One `shadow-raised` token exists for
-floating layers (menus, toasts, dialogs).
+Borders are hairlines: `rgb(border-subtle / 0.07)` in dark, `0.10` in light.
+Never a full-opacity border on a card. Surfaces carry a vertical sheen
+(`--gradient-surface`, 4.5% white over the top 58%) so a panel reads as lit
+from above rather than as a flat rectangle.
+
+**Elevation ladder.** Elevation is a token, not an ad-hoc shadow:
+
+| Token | Use |
+| --- | --- |
+| `shadow-e1` | Layer 2 panel at rest |
+| `shadow-e2` (`= shadow-raised`) | Panel above a neighbour, active segment |
+| `shadow-e3` | Elevated panel, tooltip, product frame |
+| `shadow-e4` | Layer 4 floating surface (palette, menu, toast) |
+| `shadow-glow-accent` | Layer 3 focus surface: 1px accent ring + accent bloom |
+
+**Layer 0 ambient.** `.ambient-aurora` paints two soft accent pools (emerald
+top-left, sky top-right) plus a faint rose pool at the bottom; `.ambient-grid`
+masks a 64px technical grid to the top 62% of the page. Both are inert,
+`pointer-events-none`, and sit inside an `isolate` shell at `-z-10`, so they can
+never cover content or steal a click.
 
 ### Semantic tones
 
 | Tone | Role | Dark value |
 | --- | --- | --- |
 | `accent` | Interactive voice: primary actions, active nav, links, focus | emerald `#10B981` |
+| `accent-bright` | Hover/active step of the interactive voice | emerald-300 `#6EE7B7` |
+| `signal` | Brand gradient only (mark, marketing headline) | sky `#38BDF8` |
 | `success` | Status voice: things that are healthy | same hue, different treatment (dot + neutral text, see §4) |
-| `warning` | Degraded, unverified, needs attention | amber `#F5A50B` |
-| `danger` | Failures, destructive actions | rose `#F43F5E` |
-| `info` | Informational, secondary categories | blue `#3B82F6` |
+| `warning` | Degraded, unverified, needs attention | amber `#FABD3C` |
+| `danger` | Failures, destructive actions | rose `#FB7185` |
+| `info` | Informational, secondary categories | blue `#60A5FA` |
 | `neutral` | Inactive, muted states | — |
+
+`signal` is deliberately not a status colour: it exists only so
+`--gradient-brand` (emerald → sky) can mark the product identity on the logo,
+the marketing headline and the metric rail. Nothing in the app uses it to
+communicate state.
 
 **Rule: the interactive voice and the status voice must never look
 identical.** Interactive elements get filled/underlined/animated treatment;
@@ -52,19 +78,25 @@ Healthy is the *default* state and must be the *quietest* state on screen.
 
 | Token | Dark | Use |
 | --- | --- | --- |
-| `ink` | `#F4F6FA` | Primary content, values, page titles |
-| `ink-secondary` | `#94A3B8` | Descriptions, secondary cells |
-| `ink-muted` | `#64748B` | Labels, timestamps, metadata |
+| `ink` | `#F0F4FA` | Primary content, values, page titles |
+| `ink-secondary` | `#9EAABE` | Descriptions, secondary cells |
+| `ink-muted` | `#76849A` | Labels, timestamps, metadata |
+| `ink-faint` | `#606C80` | Eyebrow labels, footer, table headers |
+
+Four ranks, not three: `ink-faint` exists so an uppercase eyebrow or a table
+header can step back from the content it introduces without falling below
+contrast. No rank is used for body prose.
 
 ## 3. Typography
 
 | Level | Classes | Applied by |
 | --- | --- | --- |
-| Page title | `text-2xl font-semibold tracking-tight text-ink` | `PageHeader` |
-| Page description | `text-sm text-ink-secondary`, max-w readable | `PageHeader` |
-| Section title | `text-sm font-semibold text-ink` | `CardHeader` |
-| Primary metric | `font-mono text-3xl font-semibold tabular-nums` | `MetricCard` |
-| Table header | `text-[11px] font-medium uppercase tracking-wide text-ink-muted` | `DataTable` |
+| Page eyebrow | `text-[10px] font-semibold uppercase tracking-eyebrow text-ink-muted` + 2px brand rail | `PageHeader` |
+| Page title | `text-[26px] font-semibold leading-tight tracking-display text-ink sm:text-3xl` | `PageHeader` |
+| Page description | `text-sm leading-relaxed text-ink-secondary`, max-w readable | `PageHeader` |
+| Section title | `text-[13px] font-semibold tracking-[-0.01em] text-ink` | `CardHeader` |
+| Primary metric | `font-mono text-[26px] font-semibold leading-none tabular-nums` | `MetricCard` |
+| Table header | `text-[10px] font-semibold uppercase tracking-eyebrow text-ink-faint` | `DataTable` |
 | Identifier (repo, sha, signature) | `font-mono text-xs/sm text-ink` | per screen |
 | Body / cells | `text-xs/sm text-ink-secondary` | — |
 | Metadata / timestamp | `text-[11px] text-ink-muted` | — |
@@ -89,9 +121,25 @@ JetBrains Mono. Never render all content at one size and one muted color.
 - Page gutter: `px-4 py-6 md:px-6 lg:px-8`; card padding `px-5`; stack gap
   between cards `mt-4` / grid `gap-4`.
 - Radii: `sm` 6px (controls), `md` 10px (inputs, buttons, rows), `lg` 14px
-  (cards, dialogs). No pill radius on cards.
-- Shadows: one `shadow-raised` for floating layers only; cards use borders,
-  not shadows.
+  (cards, dialogs), `xl` 20px (floating modal panels). No pill radius on cards.
+- Elevation: use the ladder in §2 (`e1`→`e4`). A card never carries a floating
+  shadow, and two sibling cards never share the same elevation unless they are
+  the same kind of information.
+
+### Layered composition (Layers 0–5)
+
+| Layer | What lives there | Implementation |
+| --- | --- | --- |
+| 0 Ambient | accent pools, technical grid, vignette | `AppShell` → `.ambient-aurora` / `.ambient-grid` / `.bg-radial-vignette` |
+| 1 Structure | sidebar (`bg-base`), glass topbar, content column | `Sidebar`, `Topbar`, `AppShell` |
+| 2 Surfaces | `Card` default (`surface`) | `.surface` + `shadow-e1` |
+| 3 Focus | `Card variant="focus"` / `"elevated"` | `.surface-focus` (accent glow), `.surface-elevated` |
+| 4 Floating | `Dialog`, `MotionDropdown`, toasts, tooltips | `.surface-floating` (blur + `shadow-e4`) |
+| 5 Feedback | hover fill, press scale, focus ring, status dots | Tailwind transitions, `StatusDot` |
+
+Different information types must not share one card style: the overview
+verdict is a focus surface, trend panels are elevated, tables sit on primary
+surfaces, and product frames use `shadow-e3`.
 
 ## 6. Motion
 
@@ -145,10 +193,10 @@ that rule keeps working.
 
 | Component | File | Notes |
 | --- | --- | --- |
-| `PageHeader` | `ui/primitives.tsx` | Title + description + actions; every route starts here |
-| `Card`/`CardHeader` | `ui/primitives.tsx` | One surface per logical group |
+| `PageHeader` | `ui/primitives.tsx` | Optional eyebrow + title + description + actions; every route starts here |
+| `Card`/`CardHeader` | `ui/primitives.tsx` | `variant` = `default` \| `elevated` \| `focus` \| `glass`; one surface per logical group |
 | `Badge`/`StatusDot`/`Tone` | `ui/primitives.tsx` | See §4 |
-| `MetricCard` | `ui/primitives.tsx` | `unavailableReason` renders "Unavailable" — never a fake number |
+| `MetricCard` | `ui/primitives.tsx` | Tone rail + 26px mono value; `unavailableReason` renders "Unavailable" — never a fake number |
 | `EmptyState`/`ErrorState`/`InlineNotice` | `ui/primitives.tsx` | Empty states carry cause + next action |
 | `Skeleton`/`Spinner` | `ui/primitives.tsx` | `aria-busy`/`aria-live` handled by `DataTable` |
 | `DataTable`/`Pagination`/`SortHeader` | `ui/DataTable.tsx` | Sortable headers; hideOnMobile columns; keyboard row activation |
@@ -161,9 +209,12 @@ that rule keeps working.
 
 ## 9. Shell and responsive rules
 
-- Content column: `max-w-[1600px]`, centred, `px-4 py-6 md:px-6 lg:px-8`.
-- Topbar: the route label and the ⌘K search text appear from `lg` up; below
-  that the topbar keeps icon-only controls so it never truncates at 768.
+- Content column: `max-w-[1600px]`, centred, `px-4 py-6 md:px-6 lg:px-8 lg:py-8`.
+- Shell: `relative isolate` so the Layer 0 ambient layer can sit at `-z-10`
+  without covering content; the footer closes the column on every route.
+- Topbar: a workspace → page context trail and the ⌘K search text appear from
+  `lg` up; below that the topbar keeps icon-only controls so it never truncates
+  at 768.
 - `CardHeader` actions wrap and right-align (`ml-auto`) instead of overflowing
   the card; use it for filters rather than fixed-width rows.
 - Tables drop low-value columns below `md` via `Column.hideOnMobile`, but the
@@ -181,10 +232,16 @@ npm --prefix frontend run build       # 20 routes generated
 ```
 
 Screenshots in `docs/design/screenshots/after/` were captured from that build
-with `/api/**` stubbed by Playwright fixtures (see `screenshots/README.md`).
-They verify layout, hierarchy and overflow — not backend behaviour. At every
-captured viewport the page reported no horizontal overflow and no console
-errors.
+with `/api/**` stubbed by Playwright fixtures, using
+`frontend/scripts/capture-design.mjs` (see `screenshots/README.md`). They verify
+layout, hierarchy and overflow — not backend behaviour. 53 captures across
+1920/1440/1280/1024/768/390 reported zero horizontal overflow and zero
+console errors; the only reported 4xx is the 404 document request made by the
+not-found page itself.
+
+`npx playwright test` covers the behaviour contract: 59 passed, 1 skipped
+(including the visual baselines, regenerated with `--update-snapshots` for this
+intentional redesign).
 
 Known limitations (unchanged, documented in-product): no workspace-wide
 activity endpoint (Activity is per repository), no repository health/last-sync

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueries } from '@tanstack/react-query';
-import { Minus, Search, TrendingDown, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, Minus, Search, TrendingDown, TrendingUp } from 'lucide-react';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useDiagnosisHistoryQuery, useRepositoriesQuery } from '../../api/hooks';
 import { api, ApiError } from '../../api/client';
@@ -16,6 +16,7 @@ import {
   InlineNotice,
   PageHeader,
   Skeleton,
+  StatusDot,
 } from '../../components/ui/primitives';
 import { AreaChart, HealthRing, StackedBand } from '../../components/ui/Chart';
 import { DataTable } from '../../components/ui/DataTable';
@@ -39,6 +40,15 @@ const WINDOWS = [
 
 /** Rank-based hues for the category mix band: shape first, categories second. */
 const CATEGORY_TONES: Tone[] = ['accent', 'info', 'warning', 'danger', 'neutral'];
+
+/** One derived operational concern, always traceable to loaded API data. */
+interface AttentionItem {
+  id: string;
+  title: string;
+  detail: string;
+  to: string;
+  tone: Tone;
+}
 
 const OverviewPage: React.FC = () => {
   const navigate = useNavigate();
@@ -107,6 +117,56 @@ const OverviewPage: React.FC = () => {
     return [...map.values()].sort((a, b) => b.count - a.count).slice(0, 5);
   }, [diagnoses]);
 
+  /**
+   * Operational priority order: what is repeating, what is new, then what kind
+   * of failure dominates. Every item comes from a loaded response — nothing
+   * here is estimated or invented.
+   */
+  const attention = useMemo<AttentionItem[]>(() => {
+    const items: AttentionItem[] = [];
+
+    const topSignature = signatures[0];
+    if (topSignature) {
+      const tone = flakinessLabel(topSignature.score);
+      items.push({
+        id: `signature-${topSignature.hash}`,
+        title: `Repeat signature ${topSignature.hash.slice(0, 12)}`,
+        detail: `${topSignature.count}× seen · ${topSignature.category}`,
+        to: ROUTES.investigation(topSignature.hash),
+        tone: tone.tone,
+      });
+    }
+
+    const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+    const recentFailures = failures.filter(
+      (failure) => new Date(failure.failedAt).getTime() >= dayAgo
+    );
+    if (recentFailures.length > 0) {
+      const affectedRepos = new Set(recentFailures.map((failure) => failure.repoFullName));
+      items.push({
+        id: 'recent-failures',
+        title: `${recentFailures.length} failure${recentFailures.length === 1 ? '' : 's'} in the last 24 hours`,
+        detail: `Across ${affectedRepos.size} ${affectedRepos.size === 1 ? 'repository' : 'repositories'}`,
+        to: ROUTES.activity,
+        tone: recentFailures.length >= 5 ? 'danger' : 'warning',
+      });
+    }
+
+    const dominantCategory = summary.topCategories[0];
+    if (dominantCategory && diagnoses.length > 0) {
+      const share = Math.round((dominantCategory.count / diagnoses.length) * 100);
+      items.push({
+        id: `category-${dominantCategory.category}`,
+        title: `${dominantCategory.category} dominates stored diagnoses`,
+        detail: `${share}% of ${diagnoses.length} diagnosed ${diagnoses.length === 1 ? 'failure' : 'failures'}`,
+        to: ROUTES.trends,
+        tone: 'info',
+      });
+    }
+
+    return items;
+  }, [signatures, failures, summary.topCategories, diagnoses.length]);
+
   const categorySegments = useMemo(() => {
     const total = diagnoses.length;
     const top = summary.topCategories;
@@ -142,7 +202,11 @@ const OverviewPage: React.FC = () => {
     const unauthorized = error instanceof ApiError && error.isUnauthorized;
     return (
       <>
-        <PageHeader title="Overview" description="Your workspace at a glance." />
+        <PageHeader
+          eyebrow="Workspace intelligence"
+          title="Overview"
+          description="Your workspace at a glance."
+        />
         <ErrorState
           title={unauthorized ? 'You do not have access to this workspace' : 'Could not load your workspace'}
           message={errorMessage ?? (error as Error)?.message ?? 'The repositories request failed.'}
@@ -155,15 +219,21 @@ const OverviewPage: React.FC = () => {
   return (
     <>
       <PageHeader
+        eyebrow="Workspace intelligence"
         title="Overview"
         description={
           workspace
-            ? `How CI is behaving across ${workspace.name} — shape first, numbers only where they earn their place.`
-            : 'How CI is behaving across your repositories — shape first, numbers only where they earn their place.'
+            ? `How CI is behaving across ${workspace.name} — the verdict first, evidence underneath.`
+            : 'How CI is behaving across your repositories — the verdict first, evidence underneath.'
         }
         actions={
           <>
-            <Button size="sm" variant="ghost" onClick={() => void repositoriesQuery.refetch()} loading={repositoriesQuery.isFetching}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => void repositoriesQuery.refetch()}
+              loading={repositoriesQuery.isFetching}
+            >
               Refresh
             </Button>
             <Button size="sm" variant="primary" onClick={() => navigate(ROUTES.investigations)}>
@@ -174,102 +244,182 @@ const OverviewPage: React.FC = () => {
         }
       />
 
-      {/* Compact Workspace Health Verdict Strip */}
-      <Card className="overflow-hidden" data-tour="overview-health">
-        <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-          {loadingFeed ? (
-            <div className="flex flex-1 items-center gap-4">
-              <Skeleton className="h-14 w-14 shrink-0 rounded-full" />
-              <div className="flex-1 space-y-2">
-                <Skeleton className="h-5 w-44" />
-                <Skeleton className="h-3.5 w-full max-w-md" />
+      {/* Layer 3: the verdict surface the whole page hangs from. */}
+      <div className="grid gap-4 lg:grid-cols-12" data-tour="overview-health">
+        <Card variant="focus" className="relative flex flex-col overflow-hidden lg:col-span-7">
+          <div
+            aria-hidden
+            className="pointer-events-none absolute -left-24 -top-32 h-64 w-64 rounded-full bg-accent/10 blur-3xl"
+          />
+          {/* The verdict centres in whatever height the row takes. */}
+          <div className="relative flex flex-1 items-center px-5 pb-4 pt-5">
+            {loadingFeed ? (
+              <div className="flex items-center gap-4">
+                <Skeleton className="h-[72px] w-[72px] shrink-0 rounded-full" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-5 w-44" />
+                  <Skeleton className="h-3.5 w-full max-w-md" />
+                </div>
               </div>
-            </div>
-          ) : summary.score === null ? (
-            <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-hairline bg-inset text-xs font-mono text-ink-muted">
-                —
-              </span>
-              <div>
-                <h2 className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink">
-                  Workspace health
-                  <ContextualHelp
-                    title={CONTEXTUAL_HELP_COPY.workspaceHealth.title}
-                    body={CONTEXTUAL_HELP_COPY.workspaceHealth.body}
-                  />
-                </h2>
-                <p className="mt-0.5 text-xs text-ink-secondary">
-                  No signal yet. Connect a repository and record a workflow run to compute health.
-                </p>
-              </div>
-            </div>
-          ) : (
-            <div className="flex min-w-0 flex-1 basis-[18rem] items-center gap-4">
-              <HealthRing percent={summary.score} tone={summary.verdict.tone} size={56} />
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
+            ) : summary.score === null ? (
+              <div className="flex items-center gap-4">
+                <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-hairline bg-inset font-mono text-sm text-ink-muted">
+                  —
+                </span>
+                <div className="min-w-0">
                   <h2 className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink">
-                    {summary.verdict.label}
-                    <TrendIcon
-                      className={
-                        'h-3.5 w-3.5 ' +
-                        (summary.trend === 'worsening'
-                          ? 'text-danger'
-                          : summary.trend === 'improving'
-                            ? 'text-success'
-                            : 'text-ink-muted')
-                      }
-                      aria-hidden
+                    Workspace health
+                    <ContextualHelp
+                      title={CONTEXTUAL_HELP_COPY.workspaceHealth.title}
+                      body={CONTEXTUAL_HELP_COPY.workspaceHealth.body}
                     />
                   </h2>
-                  <ContextualHelp
-                    title={CONTEXTUAL_HELP_COPY.workspaceHealth.title}
-                    body={CONTEXTUAL_HELP_COPY.workspaceHealth.body}
-                  />
-                  {summary.repeatShare !== null && summary.repeatShare > 0 ? (
-                    <Badge tone="warning">
-                      {Math.round(summary.repeatShare * 100)}% repeat signatures
-                    </Badge>
-                  ) : null}
+                  <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                    No signal yet. Connect a repository and record a workflow run to compute health.
+                  </p>
                 </div>
-                <p className="mt-0.5 text-xs text-ink-secondary">
-                  {summary.verdict.sentence} <span className="text-ink-muted">· {summary.trendSentence}</span>
-                  {refreshedLabel ? (
-                    <span className="text-ink-muted"> · Updated {refreshedLabel}</span>
-                  ) : null}
-                </p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+                <HealthRing percent={summary.score} tone={summary.verdict.tone} size={72} />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="inline-flex items-center gap-1.5 text-base font-semibold tracking-[-0.01em] text-ink">
+                      {summary.verdict.label}
+                      <TrendIcon
+                        className={
+                          'h-4 w-4 ' +
+                          (summary.trend === 'worsening'
+                            ? 'text-danger'
+                            : summary.trend === 'improving'
+                              ? 'text-success'
+                              : 'text-ink-muted')
+                        }
+                        aria-hidden
+                      />
+                    </h2>
+                    <ContextualHelp
+                      title={CONTEXTUAL_HELP_COPY.workspaceHealth.title}
+                      body={CONTEXTUAL_HELP_COPY.workspaceHealth.body}
+                    />
+                    {summary.repeatShare !== null && summary.repeatShare > 0 ? (
+                      <Badge tone="warning">
+                        {Math.round(summary.repeatShare * 100)}% repeat signatures
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
+                    {summary.verdict.sentence}{' '}
+                    <span className="text-ink-muted">· {summary.trendSentence}</span>
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="relative flex flex-wrap items-center justify-between gap-3 border-t border-hairline px-5 py-3">
+            <dl className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[11px]">
+              <div className="flex items-center gap-2">
+                <dt className="text-ink-faint">Failures in window</dt>
+                <dd className="font-mono tabular-nums text-ink">
+                  {loadingFeed ? '—' : failures.length}
+                </dd>
+              </div>
+              <div className="flex items-center gap-2">
+                <dt className="text-ink-faint">Stored diagnoses</dt>
+                <dd className="font-mono tabular-nums text-ink">
+                  {diagnosesQuery.isLoading ? '—' : diagnoses.length}
+                </dd>
+              </div>
+              <div className="flex items-center gap-2">
+                <dt className="text-ink-faint">Repeat share</dt>
+                <dd className="font-mono tabular-nums text-ink">
+                  {summary.repeatShare === null ? '—' : `${Math.round(summary.repeatShare * 100)}%`}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="flex shrink-0 items-center gap-3">
+              {refreshedLabel ? (
+                <span className="hidden text-[10px] text-ink-faint sm:inline">
+                  Updated {refreshedLabel}
+                </span>
+              ) : null}
+              <div
+                role="group"
+                aria-label="Time window"
+                className="flex overflow-hidden rounded-md border border-hairline bg-inset/60"
+              >
+                {WINDOWS.map((option) => (
+                  <button
+                    key={option.days}
+                    type="button"
+                    aria-pressed={windowDays === option.days}
+                    onClick={() => setWindowDays(option.days)}
+                    className={
+                      'px-2.5 py-1 text-[11px] font-medium transition-[color,background-color] duration-fast ease-standard ' +
+                      (windowDays === option.days
+                        ? 'bg-overlay text-ink'
+                        : 'text-ink-muted hover:bg-overlay/50 hover:text-ink-secondary')
+                    }
+                  >
+                    {option.label}
+                  </button>
+                ))}
               </div>
             </div>
-          )}
-
-          <div
-            role="group"
-            aria-label="Time window"
-            className="flex shrink-0 overflow-hidden rounded-md border border-hairline"
-          >
-            {WINDOWS.map((option) => (
-              <button
-                key={option.days}
-                type="button"
-                aria-pressed={windowDays === option.days}
-                onClick={() => setWindowDays(option.days)}
-                className={
-                  'px-2.5 py-1 text-[11px] font-medium transition-[color,background-color] duration-fast ease-standard ' +
-                  (windowDays === option.days
-                    ? 'bg-overlay text-ink'
-                    : 'text-ink-muted hover:bg-overlay/50 hover:text-ink-secondary')
-                }
-              >
-                {option.label}
-              </button>
-            ))}
           </div>
-        </div>
-      </Card>
+        </Card>
 
-      {/* Failure Activity Timeline + Category Distribution */}
+        {/* Why it is happening: derived concerns, each with a way in. */}
+        <Card className="lg:col-span-5">
+          <CardHeader
+            title="What needs attention"
+            description="Derived from the loaded failures and stored diagnoses."
+          />
+          {loadingFeed || diagnosesQuery.isLoading ? (
+            <div className="space-y-2 px-5 pb-5">
+              {Array.from({ length: 2 }).map((_, index) => (
+                <Skeleton key={index} className="h-11 w-full" />
+              ))}
+            </div>
+          ) : attention.length === 0 ? (
+            <EmptyState
+              title="Nothing needs attention"
+              description="No repeating signature, recent failure or dominant category is recorded for this workspace yet."
+            />
+          ) : (
+            <ul className="divide-y divide-hairline/70">
+              {attention.map((item) => (
+                <li key={item.id}>
+                  <Link
+                    to={item.to}
+                    className="group flex items-start gap-3 px-5 py-3 transition-colors duration-fast ease-standard hover:bg-accent/[0.045]"
+                  >
+                    <span className="mt-1.5">
+                      <StatusDot tone={item.tone} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-medium text-ink">{item.title}</span>
+                      <span className="mt-0.5 block truncate text-[11px] text-ink-muted">
+                        {item.detail}
+                      </span>
+                    </span>
+                    <ArrowUpRight
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-faint transition-transform duration-fast ease-standard motion-safe:group-hover:-translate-y-0.5"
+                      aria-hidden
+                    />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+
+      {/* What changed over time. */}
       <div className="mt-4 grid gap-4 lg:grid-cols-12" data-tour="overview-trends">
-        <Card className="lg:col-span-7">
+        <Card variant="elevated" className="lg:col-span-7">
           <CardHeader
             title={`Failure activity (${windowDays} days)`}
             description={`Recorded workflow failures over the selected window. ${samplingNote}`}
@@ -309,7 +459,10 @@ const OverviewPage: React.FC = () => {
             title="Recent failures"
             description="Newest first, from the repositories in this workspace."
             actions={
-              <Link to={ROUTES.activity} className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
+              <Link
+                to={ROUTES.activity}
+                className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
+              >
                 All activity <span aria-hidden>→</span>
               </Link>
             }
@@ -355,7 +508,9 @@ const OverviewPage: React.FC = () => {
                 id: 'when',
                 header: 'When',
                 className: 'text-right',
-                cell: (row) => <span className="whitespace-nowrap text-ink-muted">{formatRelativeTime(row.failedAt)}</span>,
+                cell: (row) => (
+                  <span className="whitespace-nowrap text-ink-muted">{formatRelativeTime(row.failedAt)}</span>
+                ),
               },
             ]}
             rows={failures.slice(0, 8)}
@@ -383,7 +538,10 @@ const OverviewPage: React.FC = () => {
             }
             description="Signatures seen more than once deserve the attention first."
             actions={
-              <Link to={ROUTES.trends} className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
+              <Link
+                to={ROUTES.trends}
+                className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
+              >
                 Reliability <span aria-hidden>→</span>
               </Link>
             }
@@ -400,13 +558,15 @@ const OverviewPage: React.FC = () => {
               description="Signatures are created when a failure is fingerprinted. Run an ad-hoc diagnosis to see one."
             />
           ) : (
-            <ul className="divide-y divide-hairline">
+            <ul className="divide-y divide-hairline/70">
               {signatures.map((signature) => {
                 const tone = flakinessLabel(signature.score);
                 return (
                   <li key={signature.hash} className="px-5 py-3">
                     <div className="flex items-center justify-between gap-3">
-                      <p className="min-w-0 truncate font-mono text-[11px] text-ink-secondary">{signature.hash}</p>
+                      <p className="min-w-0 truncate font-mono text-[11px] text-ink-secondary">
+                        {signature.hash}
+                      </p>
                       <Badge tone={tone.tone}>{tone.label}</Badge>
                     </div>
                     <div className="mt-2 flex items-center gap-3">
@@ -414,7 +574,11 @@ const OverviewPage: React.FC = () => {
                         <div
                           className={
                             'h-full rounded-full ' +
-                            (tone.tone === 'danger' ? 'bg-danger/70' : tone.tone === 'warning' ? 'bg-warning/70' : 'bg-ink-muted/50')
+                            (tone.tone === 'danger'
+                              ? 'bg-danger/70'
+                              : tone.tone === 'warning'
+                                ? 'bg-warning/70'
+                                : 'bg-ink-muted/50')
                           }
                           style={{ width: `${Math.min(100, Math.max(3, signature.score))}%` }}
                         />

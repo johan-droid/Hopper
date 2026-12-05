@@ -88,7 +88,7 @@ export const Dialog: React.FC<DialogProps> = ({
   return (
     <div
       className={cn(
-        'fixed inset-0 z-layer-modal flex items-start justify-center overflow-y-auto overscroll-contain bg-black/60 p-4 pt-[10vh] backdrop-blur-[2px]',
+        'fixed inset-0 z-layer-modal flex items-start justify-center overflow-y-auto overscroll-contain bg-canvas/70 p-4 pt-[10vh] backdrop-blur-md',
         closing ? 'modal-backdrop-exit pointer-events-none' : 'modal-backdrop-enter'
       )}
     >
@@ -105,7 +105,7 @@ export const Dialog: React.FC<DialogProps> = ({
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
         className={cn(
-          'relative w-full max-w-lg rounded-lg border border-hairline bg-raised shadow-raised',
+          'surface-floating relative w-full max-w-lg rounded-xl',
           'focus:outline-none',
           closing ? 'modal-panel-exit' : 'modal-panel-enter',
           className
