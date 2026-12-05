@@ -9,7 +9,7 @@ const INTEGRATIONS = [
   'Anthropic Claude',
   'OpenAI',
   'Stripe',
-  'Cloudflare Queues',
+  'Vercel Queues',
   'Supabase',
 ];
 

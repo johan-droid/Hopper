@@ -20,21 +20,30 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
     "allowJs": true,
+    "incremental": true,
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
     "paths": {
       "@/*": [
         "./src/*"
+      ],
+      "react-router-dom": [
+        "./src/lib/router-compat.tsx"
       ]
     },
     "esModuleInterop": true
   },
   "include": [
+    "app",
     "src",
-    "vite.config.ts",
-    "vitest.config.ts"
+    ".next/types/**/*.ts",
+    "next.config.mjs",
+    ".next/dev/types/**/*.ts"
   ],
   "exclude": [
-    "node_modules",
-    "dist",
-    "e2e"
+    "node_modules"
   ]
 }

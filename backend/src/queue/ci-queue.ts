@@ -1,15 +1,17 @@
 /**
  * CI Events Queue Producer.
  *
- * Enqueueing is anchored by a single durable write to the PostgreSQL outbox,
- * idempotent on the GitHub job key. When running on Cloudflare Workers with a
- * `CI_EVENTS_QUEUE` binding, a best-effort wake-up message is pushed immediately
- * after durable persistence; otherwise Cloudflare Cron Triggers or local workers
- * claim and drain directly from PostgreSQL.
+ * Replaces the BullMQ producer. Enqueueing is a two-step, loss-proof operation:
+ *   1. Durably insert the job into PostgreSQL (idempotent on the GitHub job key).
+ *   2. Best-effort publish to Vercel Queues for immediate push delivery.
+ *
+ * Because step 1 is the durable record, a webhook is only acknowledged once the
+ * job is safely persisted — even if the queue publish failed and the cron drain
+ * will have to pick it up.
  */
 
-import { getJobStore } from './job-store.js';
-import { publishToCloudflareQueue } from './cloudflare-queue.js';
+import { getJobStore, buildQueueMessage } from './job-store.js';
+import { publishQueueMessage, PublishResult } from './transport.js';
 import {
   CI_EVENTS_QUEUE_NAME,
   WorkflowJobEventData,
@@ -17,16 +19,19 @@ import {
   buildWorkflowJobIdempotencyKey,
 } from './types.js';
 
+export { CI_EVENTS_QUEUE_NAME };
+
 export interface EnqueueWorkflowJobResult {
   jobId: string;
   idempotencyKey: string;
   duplicate: boolean;
-  delivery: 'cloudflare-queue' | 'postgres-outbox';
+  transport: PublishResult;
 }
 
 /**
- * Durably persist a workflow_job event into the PostgreSQL outbox and
- * optionally notify Cloudflare Queues for immediate push delivery.
+ * Enqueue a GitHub Action job event for asynchronous diagnosis.
+ * The deterministic idempotency key prevents duplicate processing of a
+ * redelivered webhook or a matrix re-run of the same attempt.
  */
 export async function enqueueWorkflowJob(
   event: WorkflowJobEventData
@@ -40,31 +45,20 @@ export async function enqueueWorkflowJob(
     queueName: CI_EVENTS_QUEUE_NAME,
   });
 
-  if (duplicate) {
-    return { jobId: id, idempotencyKey, duplicate: true, delivery: 'postgres-outbox' };
-  }
-
   const message: QueueMessage = {
-    jobType: 'process-workflow-job',
-    idempotencyKey,
-    payload: event,
-    enqueuedAt: new Date().toISOString(),
-    schemaVersion: 1,
+    ...buildQueueMessage(event, idempotencyKey),
     jobId: id,
   };
 
-  const push = await publishToCloudflareQueue(message);
+  const transport = await publishQueueMessage(message);
 
-  return {
-    jobId: id,
-    idempotencyKey,
-    duplicate: false,
-    delivery: push.published ? 'cloudflare-queue' : 'postgres-outbox',
-  };
+  return { jobId: id, idempotencyKey, duplicate, transport };
 }
 
 /**
- * Durably enqueue a Slack alert notification.
+ * Enqueue a high-flakiness Slack alert for a failed job. The alert job shares
+ * the payload schema but uses its own idempotency namespace so it can never
+ * collide with the diagnosis job for the same GitHub attempt.
  */
 export async function enqueueSlackAlertJob(
   event: WorkflowJobEventData
@@ -79,10 +73,6 @@ export async function enqueueSlackAlertJob(
     jobType: 'process-slack-alert',
   });
 
-  if (duplicate) {
-    return { jobId: id, idempotencyKey, duplicate: true, delivery: 'postgres-outbox' };
-  }
-
   const message: QueueMessage = {
     jobType: 'process-slack-alert',
     idempotencyKey,
@@ -92,23 +82,15 @@ export async function enqueueSlackAlertJob(
     jobId: id,
   };
 
-  const push = await publishToCloudflareQueue(message);
+  const transport = await publishQueueMessage(message);
 
-  return {
-    jobId: id,
-    idempotencyKey,
-    duplicate: false,
-    delivery: push.published ? 'cloudflare-queue' : 'postgres-outbox',
-  };
+  return { jobId: id, idempotencyKey, duplicate, transport };
 }
 
 /**
- * Legacy helper retained for interface compatibility. Always returns null as Redis is purged.
+ * No persistent queue connection is held by the producer, so shutdown is a
+ * no-op. Retained for call-site compatibility with the previous BullMQ API.
  */
-export function getCiEventsQueue() {
-  return null;
-}
-
-export async function closeQueue(): Promise<void> {
-  // No persistent Redis/BullMQ connections exist.
+export async function closeCiQueue(): Promise<void> {
+  return;
 }

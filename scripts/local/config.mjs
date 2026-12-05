@@ -1,7 +1,7 @@
 /**
  * Hopper Local Development — Central Configuration
  *
- * Cloudflare-ready, Redis-free. PostgreSQL (pgvector) is the only local
+ * Vercel-native, Redis-free. PostgreSQL (pgvector) is the only local
  * infrastructure dependency; the durable job queue lives in the same database.
  */
 
@@ -77,6 +77,6 @@ export const DOCKER_COMPOSE_SERVICES = ['hopper-postgres'];
 /** Environment injected into locally spawned processes (durable local queue). */
 export const LOCAL_RUNTIME_ENV = {
   QUEUE_STORE: 'postgres',
-  WORKER_IN_PROCESS: 'false',
+  QUEUE_TRANSPORT: 'off',
   COORDINATION_BACKEND: 'postgres',
 };

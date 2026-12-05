@@ -246,7 +246,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                         data-tour={item.to === ROUTES.investigations ? 'nav-investigations' : undefined}
                         onClick={onCloseMobile}
                         title={collapsed ? item.label : undefined}
-                        className={({ isActive }: { isActive: boolean }) =>
+                        className={({ isActive }) =>
                           cn(
                             'group relative flex items-center gap-2.5 rounded-md px-2 py-1.5 text-xs transition-[color,background-color] duration-fast ease-standard',
                             'focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
@@ -256,7 +256,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                           )
                         }
                       >
-                        {({ isActive }: { isActive: boolean }) => (
+                        {({ isActive }) => (
                           <>
                             <span
                               aria-hidden

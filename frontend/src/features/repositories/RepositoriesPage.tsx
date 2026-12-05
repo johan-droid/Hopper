@@ -305,7 +305,7 @@ const RepositoriesPage: React.FC = () => {
                   <Link
                     to={ROUTES.repository(repository.id)}
                     className="text-xs text-accent hover:underline"
-                    onClick={(event: React.MouseEvent) => event.stopPropagation()}
+                    onClick={(event) => event.stopPropagation()}
                   >
                     Open
                   </Link>

@@ -33,7 +33,7 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
             </MotionPage>
           </main>
           <footer className="border-t border-hairline px-4 py-3 text-[10px] text-ink-muted md:px-6">
-            Hopper — CI/CD failure diagnosis · Supabase · Cloudflare
+            Hopper — CI/CD failure diagnosis · Supabase · Vercel
           </footer>
         </div>
 

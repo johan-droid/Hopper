@@ -225,7 +225,7 @@ export const SegmentedNav: React.FC<{
         <li key={item.to}>
           <NavLink
             to={item.to}
-            className={({ isActive }: { isActive: boolean }) =>
+            className={({ isActive }) =>
               cn(
                 'flex h-7 items-center rounded-md px-3 text-xs transition-colors',
                 isActive

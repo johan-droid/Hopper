@@ -21,10 +21,4 @@ id_ed25519
 .next/
 *.tsbuildinfo
 coverage/
-.wrangler/
-.dev.vars
-.dev.vars.*
-!.dev.vars.example
-frontend/dist/
-backend/dist/
 

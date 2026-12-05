@@ -1,9 +1,10 @@
 name: CI
 
-# Verification only. Production deploys target Cloudflare Workers + Static Assets via Wrangler.
+# Verification only. Deployment is performed by Vercel Git integration so a
+# single commit is never shipped by two competing pipelines.
 on:
   push:
-    branches: [main, 'feat/**', 'migration/**']
+    branches: [main, 'migration/**']
   pull_request:
     branches: [main]
 
@@ -16,7 +17,7 @@ permissions:
 
 env:
   NODE_ENV: test
-  NODE_VERSION: '24'
+  NODE_VERSION: '20'
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -50,6 +51,7 @@ jobs:
       AI_PROVIDER: mock
       QUEUE_STORE: memory
       COORDINATION_BACKEND: memory
+      QUEUE_TRANSPORT: off
 
     steps:
       - uses: actions/checkout@v4
@@ -83,19 +85,16 @@ jobs:
       - name: Build frontend
         run: npm run build:frontend
 
-      - name: Verify build artifacts & Worker dry-run bundle
+      - name: Verify build artifacts
         run: |
           set -euo pipefail
           test -f backend/dist/server/index.js
           test -f backend/dist/workers/worker-entry.js
-          test -f backend/dist/worker.js
-          test -f frontend/dist/index.html
-          test -f frontend/dist/_headers
-          npx wrangler deploy --dry-run --outdir .wrangler/dry-run
-          echo "Build artifacts and Cloudflare Worker dry-run bundle verified."
+          test -f frontend/.next/BUILD_ID
+          echo "Build artifacts present."
 
   # ---------------------------------------------------------------------------
-  # End-to-end browser tests (Playwright against the production Vite SPA build)
+  # End-to-end browser tests (Playwright against the production Next build)
   # ---------------------------------------------------------------------------
   e2e:
     name: End-to-End (Playwright)
@@ -196,10 +195,10 @@ jobs:
           echo "No Redis/BullMQ references in backend source."
 
   # ---------------------------------------------------------------------------
-  # Cloudflare configuration validation
+  # Vercel configuration validation
   # ---------------------------------------------------------------------------
-  cloudflare-config:
-    name: Cloudflare Config Validation
+  vercel-config:
+    name: Vercel Config Validation
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -208,17 +207,36 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
-      - name: Validate wrangler.jsonc unified Worker + Static Assets config
-        run: node scripts/ci/validate-wrangler.mjs
+      - name: Validate vercel.json multi-service deployment
+        run: |
+          node -e '
+            const fs = require("fs");
+            const cfg = JSON.parse(fs.readFileSync("vercel.json", "utf8"));
+            if (!cfg.services?.backend || cfg.services.backend.runtime !== "container") {
+              throw new Error("Backend container service missing in vercel.json");
+            }
+            if (!cfg.services?.frontend || cfg.services.frontend.framework !== "nextjs") {
+              throw new Error("Frontend nextjs service missing in vercel.json");
+            }
+            if (!cfg.rewrites?.some((r) => r.source === "/api/(.*)" && r.destination?.service === "backend")) {
+              throw new Error("API backend service rewrite missing in vercel.json");
+            }
+            if (!cfg.rewrites?.some((r) => r.source === "/(.*)" && r.destination?.service === "frontend")) {
+              throw new Error("Frontend service rewrite missing in vercel.json");
+            }
+            console.log("vercel.json valid: multi-service container backend + nextjs frontend verified.");
+          '
 
-      - name: Verify no retired Redis/BullMQ artifacts exist
+      - name: Verify no Cloudflare deployment artifacts
         run: |
           set -euo pipefail
-          if [ -e ".env.backup" ]; then
-            echo "::error::Sensitive backup artifact present: .env.backup"
-            exit 1
-          fi
-          echo "No forbidden artifacts."
+          for path in wrangler.toml deploy/cloudflare frontend/public/_redirects frontend/public/_headers; do
+            if [ -e "$path" ]; then
+              echo "::error::Retired Cloudflare artifact still present: $path"
+              exit 1
+            fi
+          done
+          echo "No Cloudflare deployment artifacts."
 
   security:
     name: Security Gate

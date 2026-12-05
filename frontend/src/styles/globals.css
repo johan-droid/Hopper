@@ -2,22 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-@font-face {
-  font-family: 'Inter';
-  src: url('./fonts/Inter-latin.woff2') format('woff2');
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'JetBrains Mono';
-  src: url('./fonts/JetBrainsMono-latin.woff2') format('woff2');
-  font-weight: 100 800;
-  font-style: normal;
-  font-display: swap;
-}
-
 /*
  * Design tokens. Every surface, border and accent used by the app resolves here,
  * so light/dark parity and contrast changes happen in one place.
@@ -25,8 +9,6 @@
 @layer base {
   :root {
     color-scheme: dark;
-    --font-sans: 'Inter';
-    --font-mono: 'JetBrains Mono';
 
     /* Surfaces — Matte Obsidian & Slate */
     --surface-canvas: 9 11 16;

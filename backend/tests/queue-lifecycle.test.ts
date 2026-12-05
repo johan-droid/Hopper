@@ -1,5 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { send } from '@vercel/queue';
 import * as queueIndex from '../src/queue/index.js';
+import {
+  getQueueTransportMode,
+  publishQueueMessage,
+  getQueueTopicName,
+} from '../src/queue/transport.js';
 import { drainQueue, processQueuedJob, checkQueueHealth } from '../src/queue/consumer.js';
 import { InMemoryJobStore, setJobStore } from '../src/queue/job-store.js';
 import { enqueueWorkflowJob } from '../src/queue/ci-queue.js';
@@ -9,13 +15,16 @@ import {
   acquireDiagnosisLock,
   releaseDiagnosisLock,
 } from '../src/queue/coordination.js';
-import { WorkflowJobEventData } from '../src/queue/types.js';
+import { WorkflowJobEventData, QueueMessage, CI_EVENTS_TOPIC } from '../src/queue/types.js';
 import { sliceFailedStepLog } from '../src/lib/parser/log-slicer.js';
 import { computeFailureSignature } from '../src/lib/parser/fingerprinter.js';
 import { OrganizationRepository } from '../src/db/repositories/organization.repository.js';
 import { RepositoryRepository } from '../src/db/repositories/repository.repository.js';
 
 import { WorkflowFailureRepository } from '../src/db/repositories/workflow-failure.repository.js';
+
+vi.mock('@vercel/queue', () => ({ send: vi.fn() }));
+const sendMock = vi.mocked(send);
 
 const runSuffix = Math.floor(Math.random() * 899999 + 100000).toString();
 
@@ -56,11 +65,83 @@ describe('queue module re-exports (queue/index.ts)', () => {
   it('exposes the public queue surface', () => {
     expect(typeof queueIndex.getJobStore).toBe('function');
     expect(typeof queueIndex.setJobStore).toBe('function');
+    expect(typeof queueIndex.publishQueueMessage).toBe('function');
     expect(typeof queueIndex.enqueueWorkflowJob).toBe('function');
     expect(typeof queueIndex.handleQueueMessage).toBe('function');
     expect(typeof queueIndex.drainQueue).toBe('function');
     expect(typeof queueIndex.setCoordinationBackend).toBe('function');
     expect(typeof queueIndex.buildWorkflowJobIdempotencyKey).toBe('function');
+  });
+});
+
+describe('queue transport (publishQueueMessage)', () => {
+  const originalTransport = process.env.QUEUE_TRANSPORT;
+  const originalVercel = process.env.VERCEL;
+
+  afterEach(() => {
+    if (originalTransport === undefined) delete process.env.QUEUE_TRANSPORT;
+    else process.env.QUEUE_TRANSPORT = originalTransport;
+    if (originalVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = originalVercel;
+    sendMock.mockReset();
+  });
+
+  const message: QueueMessage = {
+    jobType: 'process-workflow-job',
+    idempotencyKey: `transport-${runSuffix}`,
+    payload: buildPayload(),
+    enqueuedAt: new Date().toISOString(),
+    schemaVersion: 1,
+  };
+
+  it('resolves the transport mode from QUEUE_TRANSPORT and VERCEL', () => {
+    process.env.QUEUE_TRANSPORT = 'off';
+    expect(getQueueTransportMode()).toBe('disabled');
+    process.env.QUEUE_TRANSPORT = 'vercel';
+    expect(getQueueTransportMode()).toBe('vercel-queue');
+    process.env.QUEUE_TRANSPORT = 'auto';
+    delete process.env.VERCEL;
+    expect(getQueueTransportMode()).toBe('disabled');
+    process.env.VERCEL = '1';
+    expect(getQueueTransportMode()).toBe('vercel-queue');
+    expect(getQueueTopicName()).toBe(CI_EVENTS_TOPIC);
+  });
+
+  it('skips publishing entirely when the transport is disabled', async () => {
+    process.env.QUEUE_TRANSPORT = 'off';
+    const result = await publishQueueMessage(message);
+    expect(result).toEqual({ published: false, reason: 'transport_disabled' });
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it('publishes with the idempotency key when the transport is enabled', async () => {
+    process.env.QUEUE_TRANSPORT = 'vercel';
+    sendMock.mockResolvedValue({ messageId: 'msg-123' });
+
+    const result = await publishQueueMessage(message);
+    expect(result).toEqual({ published: true, messageId: 'msg-123' });
+    expect(sendMock).toHaveBeenCalledWith(
+      expect.any(String),
+      message,
+      expect.objectContaining({ idempotencyKey: message.idempotencyKey })
+    );
+  });
+
+  it('treats a duplicate publish as success', async () => {
+    process.env.QUEUE_TRANSPORT = 'vercel';
+    sendMock.mockRejectedValue(new Error('Duplicate message rejected by dedup window'));
+
+    const result = await publishQueueMessage(message);
+    expect(result).toEqual({ published: true, messageId: null, reason: 'duplicate' });
+  });
+
+  it('never throws on a transport failure — the durable row stays the record', async () => {
+    process.env.QUEUE_TRANSPORT = 'vercel';
+    sendMock.mockRejectedValue(new Error('queue endpoint unreachable'));
+
+    const result = await publishQueueMessage(message);
+    expect(result.published).toBe(false);
+    expect(result.reason).toBe('queue endpoint unreachable');
   });
 });
 
@@ -71,11 +152,14 @@ describe('consumer lifecycle (drainQueue / processQueuedJob / checkQueueHealth)'
     store = new InMemoryJobStore();
     setJobStore(store);
     setCoordinationBackend(new InMemoryCoordination());
+    sendMock.mockReset();
+    process.env.QUEUE_TRANSPORT = 'off';
   });
 
   afterEach(async () => {
     setCoordinationBackend(null);
     setJobStore(null);
+    delete process.env.QUEUE_TRANSPORT;
   });
 
   it('drainQueue reschedules a deferred job through store.retry without completing it', async () => {

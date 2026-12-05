@@ -69,16 +69,9 @@ export interface FailOptions {
   maxAttempts?: number;
 }
 
-export type ClaimByIdResult =
-  | { status: 'claimed'; job: QueuedJob }
-  | { status: 'terminal' }
-  | { status: 'busy' }
-  | { status: 'missing' };
-
 export interface JobStore {
   enqueue(input: EnqueueInput): Promise<EnqueueResult>;
   claim(options: ClaimOptions): Promise<QueuedJob[]>;
-  claimById?(id: string, workerId: string, lockSeconds?: number): Promise<ClaimByIdResult>;
   complete(id: string, result: unknown): Promise<void>;
   fail(id: string, options: FailOptions): Promise<{ dead: boolean; attempts: number }>;
   retry(id: string, delaySeconds: number, reason: string): Promise<void>;
@@ -158,41 +151,6 @@ export class PostgresJobStore implements JobStore {
     );
 
     return res.rows.map((row) => this.mapRow(row));
-  }
-
-  async claimById(
-    id: string,
-    workerId: string,
-    lockSeconds = 240
-  ): Promise<ClaimByIdResult> {
-    const claimed = await this.db.query<any>(
-      `UPDATE hopper_job_queue
-       SET status = 'processing',
-           attempts = attempts + 1,
-           locked_at = NOW(),
-           locked_by = $2,
-           lock_expires_at = NOW() + make_interval(secs => $3),
-           updated_at = NOW()
-       WHERE id = $1
-         AND status IN ('pending', 'failed')
-         AND attempts < max_attempts
-         AND (lock_expires_at IS NULL OR lock_expires_at < NOW())
-       RETURNING *`,
-      [id, workerId, lockSeconds]
-    );
-
-    if (claimed.rows[0]) {
-      return { status: 'claimed', job: this.mapRow(claimed.rows[0]) };
-    }
-
-    const existing = await this.db.query<{ status: string }>(
-      `SELECT status FROM hopper_job_queue WHERE id = $1`,
-      [id]
-    );
-    const currentStatus = existing.rows[0]?.status;
-    if (!currentStatus) return { status: 'missing' };
-    if (currentStatus === 'completed' || currentStatus === 'dead') return { status: 'terminal' };
-    return { status: 'busy' };
   }
 
   async complete(id: string, result: unknown): Promise<void> {
@@ -400,31 +358,6 @@ export class InMemoryJobStore implements JobStore {
     }
 
     return claimed;
-  }
-
-  async claimById(
-    id: string,
-    workerId: string,
-    lockSeconds = 240
-  ): Promise<ClaimByIdResult> {
-    const job = this.jobs.get(id);
-    if (!job) return { status: 'missing' };
-    if (job.status === 'completed' || job.status === 'dead') return { status: 'terminal' };
-
-    const now = Date.now();
-    if (
-      (job.status === 'pending' || job.status === 'failed') &&
-      job.attempts < job.maxAttempts &&
-      (!job.lockExpiresAt || job.lockExpiresAt < now)
-    ) {
-      job.status = 'processing';
-      job.attempts += 1;
-      job.lockExpiresAt = now + lockSeconds * 1000;
-      void workerId;
-      return { status: 'claimed', job: { ...job } };
-    }
-
-    return { status: 'busy' };
   }
 
   async complete(id: string, result: unknown): Promise<void> {

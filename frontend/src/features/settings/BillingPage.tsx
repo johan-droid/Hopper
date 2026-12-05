@@ -96,7 +96,7 @@ const BillingPage: React.FC = () => {
           <li>Quota checks run server-side before a diagnosis is queued.</li>
           <li>Stripe webhooks are signature-verified and processed idempotently.</li>
           <li>No paid plan is activated without a completed checkout session.</li>
-          <li>Commercial billing runs only when live Stripe credentials and webhooks are active.</li>
+          <li>Vercel Hobby cannot host commercial billing — see the cost and limits document.</li>
         </ul>
       </Card>
     </>

@@ -34,7 +34,7 @@ To prevent agent divergence, hallucinated progress, and fragmented code ownershi
 5. **Documentation Discipline:** Every architectural decision or state change must be recorded in authoritative docs (`docs/project/CURRENT_STATE.md`, `docs/decisions/ADR_INDEX.md`). Do not create transient daily logs or redundant progress reports.
 
 ### Explicit Prohibitions for Agents
-- **DO NOT** reintroduce retired architecture: **Redis and BullMQ have been permanently removed** (and Next.js/Vercel hosting is superseded by Cloudflare Workers + Vite SPA + Workers Static Assets per `ADR-009`, with `vercel.json` retained strictly as an emergency rollback target). Do not re-add Redis or BullMQ dependencies or configuration.
+- **DO NOT** reintroduce retired architecture: **Redis, BullMQ, Cloudflare Workers, Cloudflare Pages, Wrangler, and Cloudflare Workers AI have been permanently removed.** Do not re-add dependencies or configuration for them.
 - **DO NOT** create redundant documentation or duplicate implementation plans. Update canonical docs in `docs/`.
 - **DO NOT** invent or fabricate implementation status, test metrics, or deployment URLs.
 - **DO NOT** commit real secrets, private keys, or actual credentials into repository files.
@@ -48,15 +48,15 @@ The repository is structured as an npm workspaces monorepo:
 
 | Layer | Technology | Key Files & Location |
 |---|---|---|
-| **Frontend** | Vite 5 + React 19, React Router v7, Tailwind CSS, TanStack Query v5, Zustand | `frontend/` (entry: `frontend/index.html`, `frontend/src/main.tsx`, `frontend/src/app/App.tsx`) |
-| **Backend API** | Node.js 20+ / Cloudflare Workers (`cloudflare:node`), Express 4, TypeScript, Zod | `backend/` (entry: `backend/src/worker.ts`, `backend/src/server/app.ts`, `backend/src/server/index.ts`) |
-| **Database & Search** | PostgreSQL 16 with `pgvector` extension (Supabase + Cloudflare Hyperdrive in prod, Docker in dev) | `backend/supabase/migrations/0001_initial_schema.sql` .. `0016_*.sql` |
-| **Queue & Outbox** | PostgreSQL durable outbox (`hopper_job_queue`, `hopper_job_dead_letters`) + Cloudflare Cron Triggers & optional Cloudflare Queues | `backend/src/queue/` (`job-store.ts`, `consumer.ts`, `cloudflare-queue.ts`, `ci-queue.ts`) |
+| **Frontend** | Next.js 14 (App Router), React 18, Tailwind CSS, TanStack Query v5, Zustand | `frontend/` (entry: `frontend/app/layout.tsx`, `frontend/app/page.tsx`) |
+| **Backend API** | Node.js 20+, Express 4, TypeScript, Zod | `backend/` (entry: `backend/src/server/app.ts`, `backend/src/server/index.ts`) |
+| **Database & Search** | PostgreSQL 16 with `pgvector` extension (Supabase in production, Docker in dev) | `backend/supabase/migrations/0001_initial_schema.sql` .. `0013_*.sql` |
+| **Queue & Outbox** | PostgreSQL durable outbox (`hopper_job_queue`, `hopper_job_dead_letters`) + Vercel Queues push delivery | `backend/src/queue/` (`job-store.ts`, `consumer.ts`, `transport.ts`) |
 | **AI Intelligence** | Multi-provider Agentic AI Gateway: Groq (Primary), NVIDIA NIM (Secondary), Anthropic, OpenAI, Deterministic Fallback | `backend/src/lib/ai/gateway/`, `backend/src/lib/ai/diagnose.ts` |
 | **Agent Orchestrator** | 6-stage bounded diagnostic orchestrator with safe read-only tools and line-grounded validation | `backend/src/lib/ai/gateway/orchestration/` |
 | **Authentication** | GitHub OAuth (session JWTs with HMAC-signed serverless state) + Supabase Auth | `backend/src/server/routes/auth.ts`, `backend/src/server/middleware/auth.ts` |
 | **Billing** | Stripe subscription webhook & checkout integration ($0 Free, $9 Pro, $29 Team) | `backend/src/server/routes/billing.ts`, `backend/src/lib/billing/` |
-| **Hosting & Ingress** | Cloudflare Workers (`backend/dist/worker.js`) + Workers Static Assets (`frontend/dist`) via `wrangler.jsonc` (`vercel.json` kept for rollback) | `wrangler.jsonc`, `frontend/public/_headers` |
+| **Hosting & Ingress** | Vercel multi-service routing (`services: { backend, frontend }` in `vercel.json`) | `vercel.json` |
 
 ---
 
@@ -121,15 +121,14 @@ Every agent change must pass the following verification ladder before being cons
 # 1. Typecheck & static validation (backend + frontend)
 npm run lint
 
-# 2. Backend test suite
+# 2. Backend test suite (48 test files / 347 tests)
 npm test
 
-# 3. Frontend test suite
+# 3. Frontend test suite (6 test files / 52 tests)
 npm run test:frontend
 
-# 4. Production build + Cloudflare Worker dry-run check
+# 4. Production build check
 npm run build
-npx wrangler deploy --dry-run --outdir .wrangler/dry-run
 
 # 5. Full 8-stage SDLC lifecycle run (no root script; workspace command)
 npm --prefix backend run lifecycle

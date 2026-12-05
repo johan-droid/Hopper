@@ -14,14 +14,18 @@ const getEnvVar = (key: string): string => {
   return '';
 };
 
+// Static member access on purpose: Next/Turbopack only inlines NEXT_PUBLIC_*
+// when it sees `process.env.NEXT_PUBLIC_X` literally. The dynamic
+// getEnvVar(key) form below is never inlined, so it can only see the VITE_*
+// fallbacks (vite/vitest), never the Next build-time values.
 const supabaseUrl =
-  getEnvVar('VITE_SUPABASE_URL') || getEnvVar('NEXT_PUBLIC_SUPABASE_URL');
+  process.env.NEXT_PUBLIC_SUPABASE_URL || getEnvVar('VITE_SUPABASE_URL');
 
 const supabaseAnonKey =
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
   getEnvVar('VITE_SUPABASE_ANON_KEY') ||
-  getEnvVar('VITE_SUPABASE_PUBLISHABLE_KEY') ||
-  getEnvVar('NEXT_PUBLIC_SUPABASE_ANON_KEY') ||
-  getEnvVar('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY');
+  getEnvVar('VITE_SUPABASE_PUBLISHABLE_KEY');
 
 /**
  * Supabase is configured only when both public values are present. When absent
