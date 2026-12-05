@@ -88,7 +88,7 @@ The local development environment is 100% self-contained (requiring only Postgre
 
 ## 4. Production Release Blockers
 
-The application code is complete and the local gates are green, but the system is **not production-ready**: deployment, live integrations, backup/restore and observability are unverified. The GitHub Actions end-to-end job previously failed on three stale visual baselines; the font-metric root cause is fixed and the job must be green on the pushed commit before that is called verified. See `docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`.
+The application code is complete and the local gates are green, but the system is **not production-ready**: deployment, live integrations, backup/restore and observability are unverified. The GitHub Actions end-to-end job previously failed on three stale visual baselines; the font-metric root cause is fixed and all five CI jobs (quality gate, Playwright, migration idempotency, Vercel config, security) are green on `main` @ `6c6db25` (run 47489981989). See `docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`.
 
 | Blocker ID | External Service | Required Configuration Keys | Impact if Unconfigured | Resolution |
 |---|---|---|---|---|

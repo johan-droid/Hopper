@@ -94,7 +94,7 @@ No single average is computed. A weak security or data-integrity dimension must 
 | `npm test` | 48 files / 347 tests passed |
 | `npm run test:frontend` | 6 files / 52 tests passed |
 | `npm run build` | backend `tsup` + Next.js 16.5, 20 routes, 0 errors |
-| `npx playwright test` | 59 passed, 1 skipped, 0 failed |
+| `npx playwright test` | 59 passed, 1 skipped, 0 failed (CI job green, run 47489981989) |
 | `npm run migrate` | 16 migrations applied; second run idempotent |
 | `npm run doctor` | 15 passed, 4 expected warnings |
 | `npm audit --omit=dev --audit-level=high` | exit 0 (2 moderate) |

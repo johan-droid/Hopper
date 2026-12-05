@@ -56,7 +56,7 @@ Phases 1–4 are complete. Phase 5 (production accounts and live SaaS launch) is
 | ⏳ | Phase 5 — Production Accounts & Live SaaS Launch | **Next — blocked on accounts** |
 | ✨ | Phase 6 — Auto-Fix PRs & Ecosystem Expansion | **Future** |
 
-**Release posture:** the local verification ladder is green. GitHub Actions runs the same ladder on every push (quality gate, Playwright end-to-end, migration idempotency, Vercel config, secret/dependency audit); the end-to-end job had been red on stale visual baselines and is fixed at the source (self-hosted fonts) — treat it as verified only on a green run for the pushed commit. Production deployment, backup/restore and live GitHub/Stripe/provider runs are **not verified**. The audit verdict is "not production-ready" until the P1 gates in [`docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`](docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md) are closed. This README does not claim otherwise.
+**Release posture:** the local verification ladder is green. GitHub Actions runs the same ladder on every push (quality gate, Playwright end-to-end, migration idempotency, Vercel config, secret/dependency audit); the end-to-end job had been red on stale visual baselines and is fixed at the source (self-hosted fonts); all five jobs are green on `main` @ `6c6db25` (run 47489981989). Production deployment, backup/restore and live GitHub/Stripe/provider runs are **not verified**. The audit verdict is "not production-ready" until the P1 gates in [`docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`](docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md) are closed. This README does not claim otherwise.
 
 ---
 
