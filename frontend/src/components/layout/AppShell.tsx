@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import { CommandPalette } from '../ui/CommandPalette';
+import { MotionPage } from '../ui/motion';
 import { OnboardingProvider } from '../../features/onboarding/OnboardingProvider';
 import { WelcomeModal } from '../../features/onboarding/WelcomeModal';
 import { TourSpotlightOverlay } from '../../features/onboarding/TourSpotlightOverlay';
@@ -27,9 +28,9 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
         <div className="flex min-w-0 flex-1 flex-col">
           <Topbar onOpenMobileNav={() => setMobileNavOpen(true)} />
           <main id="main-content" className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 md:px-6 lg:px-8">
-            <div key={location.pathname} className="page-enter">
+            <MotionPage routeKey={location.pathname}>
               {children ?? <Outlet />}
-            </div>
+            </MotionPage>
           </main>
           <footer className="border-t border-hairline px-4 py-3 text-[10px] text-ink-muted md:px-6">
             Hopper — CI/CD failure diagnosis · Supabase · Vercel

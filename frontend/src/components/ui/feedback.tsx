@@ -18,6 +18,7 @@ interface ToastInput {
 
 interface ToastRecord extends ToastInput {
   id: number;
+  exiting?: boolean;
 }
 
 interface ToastApi {
@@ -51,7 +52,15 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [toasts, setToasts] = useState<ToastRecord[]>([]);
 
   const dismiss = useCallback((id: number) => {
-    setToasts((current) => current.filter((toast) => toast.id !== id));
+    setToasts((current) =>
+      current.map((toast) => (toast.id === id ? { ...toast, exiting: true } : toast))
+    );
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    window.setTimeout(() => {
+      setToasts((current) => current.filter((toast) => toast.id !== id));
+    }, reduced ? 80 : 150);
   }, []);
 
   const push = useCallback((toast: ToastInput) => {
@@ -76,7 +85,8 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             <div
               key={toast.id}
               className={cn(
-                'toast-enter pointer-events-auto flex items-start gap-2 rounded-md border bg-raised px-3 py-2.5 shadow-raised',
+                'pointer-events-auto flex items-start gap-2 rounded-md border bg-raised px-3 py-2.5 shadow-raised',
+                toast.exiting ? 'toast-exit' : 'toast-enter',
                 tone.className
               )}
             >

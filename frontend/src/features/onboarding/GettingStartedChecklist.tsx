@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, ChevronDown, Circle, Compass, X } from 'lucide-react';
 import { Badge, Button, Card, CardHeader, IconButton } from '../../components/ui/primitives';
+import { MotionCollapsible } from '../../components/ui/motion';
 import { cn } from '../../lib/cn';
 import { ROUTES } from '../../lib/routes';
 import { useSession } from '../auth/useSession';
@@ -141,7 +142,7 @@ export const GettingStartedChecklist: React.FC<GettingStartedChecklistProps> = (
               onClick={() => setOpen((current) => !current)}
             >
               <ChevronDown
-                className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')}
+                className={cn('h-3.5 w-3.5 transition-transform duration-fast ease-standard', open && 'rotate-180')}
                 aria-hidden
               />
             </IconButton>
@@ -155,53 +156,53 @@ export const GettingStartedChecklist: React.FC<GettingStartedChecklistProps> = (
       <div className="px-5 pb-4">
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-inset">
           <div
-            className="h-full rounded-full bg-accent transition-all duration-300"
+            className="h-full rounded-full bg-accent transition-[width] duration-panel ease-standard"
             style={{ width: `${Math.round((completedCount / tasks.length) * 100)}%` }}
           />
         </div>
 
-        {open ? (
-          <>
-            <ul id="getting-started-tasks" className="mt-3 divide-y divide-hairline rounded-md border border-hairline">
-              {tasks.map((task) => (
-                <li
-                  key={task.id}
-                  className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5"
-                >
-                  <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                    {task.completed ? (
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />
-                    ) : (
-                      <Circle className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
-                    )}
-                    <div className="min-w-0">
-                      <p
-                        className={`text-xs font-medium ${
-                          task.completed ? 'text-ink-secondary line-through' : 'text-ink'
-                        }`}
-                      >
-                        {task.label}
-                      </p>
-                      <p className="text-[11px] text-ink-muted">{task.description}</p>
-                    </div>
+        <MotionCollapsible open={open} id="getting-started-tasks">
+          <ul className="mt-3 divide-y divide-hairline rounded-md border border-hairline">
+            {tasks.map((task) => (
+              <li
+                key={task.id}
+                className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 transition-colors duration-fast hover:bg-overlay/30"
+              >
+                <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                  {task.completed ? (
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />
+                  ) : (
+                    <Circle className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
+                  )}
+                  <div className="min-w-0">
+                    <p
+                      className={`text-xs font-medium ${
+                        task.completed ? 'text-ink-secondary line-through' : 'text-ink'
+                      }`}
+                    >
+                      {task.label}
+                    </p>
+                    <p className="text-[11px] text-ink-muted">{task.description}</p>
                   </div>
-                  <Button size="sm" variant={task.completed ? 'ghost' : 'secondary'} onClick={task.onAction}>
-                    {task.actionLabel}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-
-            {allComplete ? (
-              <div className="mt-3 flex items-center justify-between gap-2 rounded-md border border-success/30 bg-success/5 px-3 py-2 text-xs text-ink">
-                <span>All onboarding steps completed. You can dismiss this checklist or reopen it from Help.</span>
-                <Button size="sm" variant="ghost" onClick={dismissChecklist}>
-                  Dismiss
+                </div>
+                <Button size="sm" variant={task.completed ? 'ghost' : 'secondary'} onClick={task.onAction}>
+                  {task.actionLabel}
                 </Button>
-              </div>
-            ) : null}
-          </>
-        ) : (
+              </li>
+            ))}
+          </ul>
+
+          {allComplete ? (
+            <div className="mt-3 flex items-center justify-between gap-2 rounded-md border border-success/30 bg-success/5 px-3 py-2 text-xs text-ink">
+              <span>All onboarding steps completed. You can dismiss this checklist or reopen it from Help.</span>
+              <Button size="sm" variant="ghost" onClick={dismissChecklist}>
+                Dismiss
+              </Button>
+            </div>
+          ) : null}
+        </MotionCollapsible>
+
+        <MotionCollapsible open={!open}>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             <p className="text-[11px] text-ink-muted">
               {completedCount} of {tasks.length} complete
@@ -210,7 +211,7 @@ export const GettingStartedChecklist: React.FC<GettingStartedChecklistProps> = (
               Resume
             </Button>
           </div>
-        )}
+        </MotionCollapsible>
       </div>
     </Card>
   );

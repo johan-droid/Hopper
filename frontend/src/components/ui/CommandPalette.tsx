@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { NAV_GROUPS, ROUTES } from '../../lib/routes';
 import { useUiStore } from '../../store/useAppStore';
 import { cn } from '../../lib/cn';
+import { MOTION_DURATION, useAnimatedPresence } from './motion';
 import { signOut } from '../../features/auth/useSession';
 import { CornerDownLeft, LogOut, Moon, Search, Sun } from 'lucide-react';
 
@@ -23,8 +24,7 @@ export const CommandPalette: React.FC = () => {
   const setTheme = useUiStore((state) => state.setTheme);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
-  const [mounted, setMounted] = useState(open);
-  const [closing, setClosing] = useState(false);
+  const { mounted, exiting: closing } = useAnimatedPresence(open, MOTION_DURATION.fast);
   const inputRef = useRef<HTMLInputElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
 
@@ -93,26 +93,15 @@ export const CommandPalette: React.FC = () => {
   }, [open, setOpen]);
 
   useEffect(() => {
-    if (open) {
-      previouslyFocused.current = document.activeElement as HTMLElement | null;
-      setMounted(true);
-      setClosing(false);
-      setQuery('');
-      const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 0);
-      return () => window.clearTimeout(focusTimer);
-    }
-    if (!mounted) return;
-    setClosing(true);
-    const reduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const closeTimer = window.setTimeout(() => {
-      setMounted(false);
-      setClosing(false);
+    if (!open) return;
+    previouslyFocused.current = document.activeElement as HTMLElement | null;
+    setQuery('');
+    const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 0);
+    return () => {
+      window.clearTimeout(focusTimer);
       previouslyFocused.current?.focus();
-    }, reduced ? 80 : 140);
-    return () => window.clearTimeout(closeTimer);
-  }, [open, mounted]);
+    };
+  }, [open]);
 
   if (!mounted) return null;
 

@@ -7,6 +7,7 @@ import { useUiStore } from '../../store/useAppStore';
 import { useWorkspace } from '../../features/workspace/WorkspaceProvider';
 import { Button, IconButton, Kbd, StatusDot, GithubIcon } from '../ui/primitives';
 import { Tooltip, useToast } from '../ui/feedback';
+import { MotionDropdown } from '../ui/motion';
 import { NAV_GROUPS, ROUTES } from '../../lib/routes';
 import { Command, HelpCircle, LogOut, Menu, Moon, Search, Sun, User, RefreshCw } from 'lucide-react';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
@@ -26,19 +27,6 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const userMenuTriggerRef = React.useRef<HTMLButtonElement>(null);
-
-  React.useEffect(() => {
-    if (!userMenuOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setUserMenuOpen(false);
-        userMenuTriggerRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [userMenuOpen]);
 
   const healthy = health?.status === 'healthy';
   const statusTone = healthLoading ? 'neutral' : healthError ? 'danger' : healthy ? 'success' : 'warning';
@@ -161,85 +149,85 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
             </span>
           </button>
 
-          {userMenuOpen ? (
-            <>
-              <div className="fixed inset-0 z-layer-floating" aria-hidden onClick={() => setUserMenuOpen(false)} />
-              <div
-                role="menu"
-                className="dropdown-enter absolute right-0 z-layer-floating mt-1 w-56 origin-top-right overflow-hidden rounded-md border border-hairline bg-raised py-1 shadow-raised"
-              >
-                <div className="border-b border-hairline px-3 py-2">
-                  <p className="truncate text-xs font-medium text-ink">
-                    {user?.name || user?.login || user?.email}
-                  </p>
-                  <p className="truncate text-[11px] text-ink-muted">
-                    {user?.email || (user?.login ? `@${user.login}` : '')}
-                  </p>
-                  <div className="mt-1 flex items-center gap-1 text-[10px] text-accent">
-                    <GithubIcon className="h-3 w-3" />
-                    <span>Authenticated via GitHub</span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-overlay hover:text-ink"
-                  onClick={() => {
-                    setUserMenuOpen(false);
-                    void handleSyncGitHub();
-                  }}
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'motion-safe:animate-spin' : ''}`} />
-                  Sync GitHub Resources
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-overlay hover:text-ink"
-                  onClick={() => {
-                    setUserMenuOpen(false);
-                    navigate(ROUTES.settings);
-                  }}
-                >
-                  <User className="h-3.5 w-3.5" aria-hidden />
-                  Profile settings
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-overlay hover:text-ink"
-                  onClick={() => {
-                    setUserMenuOpen(false);
-                    setCommandPaletteOpen(true);
-                  }}
-                >
-                  <Command className="h-3.5 w-3.5" aria-hidden />
-                  Command palette
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-overlay hover:text-ink"
-                  onClick={() => {
-                    setUserMenuOpen(false);
-                    setHelpOpen(true);
-                  }}
-                >
-                  <HelpCircle className="h-3.5 w-3.5" aria-hidden />
-                  Help &amp; onboarding
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-danger hover:bg-overlay"
-                  onClick={handleSignOut}
-                >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden />
-                  Sign out
-                </button>
+          <MotionDropdown
+            open={userMenuOpen}
+            onClose={() => setUserMenuOpen(false)}
+            triggerRef={userMenuTriggerRef}
+            origin="top-right"
+            role="menu"
+            ariaLabel="Account menu"
+            className="w-56 overflow-hidden py-1"
+          >
+            <div className="border-b border-hairline px-3 py-2">
+              <p className="truncate text-xs font-medium text-ink">
+                {user?.name || user?.login || user?.email}
+              </p>
+              <p className="truncate text-[11px] text-ink-muted">
+                {user?.email || (user?.login ? `@${user.login}` : '')}
+              </p>
+              <div className="mt-1 flex items-center gap-1 text-[10px] text-accent">
+                <GithubIcon className="h-3 w-3" />
+                <span>Authenticated via GitHub</span>
               </div>
-            </>
-          ) : null}
+            </div>
+            <button
+              type="button"
+              role="menuitem"
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
+              onClick={() => {
+                setUserMenuOpen(false);
+                void handleSyncGitHub();
+              }}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'motion-safe:animate-spin' : ''}`} />
+              Sync GitHub Resources
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
+              onClick={() => {
+                setUserMenuOpen(false);
+                navigate(ROUTES.settings);
+              }}
+            >
+              <User className="h-3.5 w-3.5" aria-hidden />
+              Profile settings
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
+              onClick={() => {
+                setUserMenuOpen(false);
+                setCommandPaletteOpen(true);
+              }}
+            >
+              <Command className="h-3.5 w-3.5" aria-hidden />
+              Command palette
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
+              onClick={() => {
+                setUserMenuOpen(false);
+                setHelpOpen(true);
+              }}
+            >
+              <HelpCircle className="h-3.5 w-3.5" aria-hidden />
+              Help &amp; onboarding
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-danger transition-colors duration-instant hover:bg-overlay"
+              onClick={handleSignOut}
+            >
+              <LogOut className="h-3.5 w-3.5" aria-hidden />
+              Sign out
+            </button>
+          </MotionDropdown>
         </div>
       ) : (
         <Button size="sm" variant="primary" onClick={() => navigate(ROUTES.login)}>

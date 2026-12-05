@@ -142,7 +142,11 @@ export const AreaChart: React.FC<{
                 vectorEffect="non-scaling-stroke"
               />
             ))}
-            <polygon points={area} fill={`url(#${gradientId})`} />
+            <polygon
+              points={area}
+              fill={`url(#${gradientId})`}
+              className="transition-opacity duration-panel ease-standard"
+            />
             <polyline
               points={line}
               fill="none"
@@ -150,7 +154,7 @@ export const AreaChart: React.FC<{
               strokeLinejoin="round"
               strokeLinecap="round"
               vectorEffect="non-scaling-stroke"
-              className={TONE_STROKE[tone]}
+              className={cn(TONE_STROKE[tone], 'transition-opacity duration-panel ease-standard')}
             />
             {hoveredPoint ? (
               <line

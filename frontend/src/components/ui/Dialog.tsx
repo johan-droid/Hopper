@@ -1,6 +1,7 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import { cn } from '../../lib/cn';
 import { IconButton } from './primitives';
+import { MOTION_DURATION, useAnimatedPresence } from './motion';
 import { X } from 'lucide-react';
 
 export interface DialogProps {
@@ -36,26 +37,7 @@ export const Dialog: React.FC<DialogProps> = ({
   const descriptionId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
-  const [mounted, setMounted] = useState(open);
-  const [closing, setClosing] = useState(false);
-
-  useEffect(() => {
-    if (open) {
-      setMounted(true);
-      setClosing(false);
-      return;
-    }
-    if (!mounted) return;
-    setClosing(true);
-    const reduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const timer = window.setTimeout(() => {
-      setMounted(false);
-      setClosing(false);
-    }, reduced ? 80 : 150);
-    return () => window.clearTimeout(timer);
-  }, [open, mounted]);
+  const { mounted, exiting: closing } = useAnimatedPresence(open, MOTION_DURATION.fast);
 
   useEffect(() => {
     if (!open) return;

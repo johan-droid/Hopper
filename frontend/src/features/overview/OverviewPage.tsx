@@ -278,11 +278,13 @@ const OverviewPage: React.FC = () => {
             <Skeleton className="mx-5 mb-5 h-40" />
           ) : (
             <AreaChart
+              key={windowDays}
               data={windowBuckets}
               title={`Failures over the last ${windowDays} days`}
               valueLabel="Failures"
               tone={summary.verdict.tone === 'danger' ? 'danger' : 'accent'}
               height={145}
+              className="page-enter"
               emptyMessage="No failures were recorded in this window — the flat line you want."
             />
           )}

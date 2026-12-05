@@ -272,12 +272,28 @@
       transform: none;
     }
   }
+  @keyframes dropdown-exit {
+    from {
+      opacity: 1;
+      transform: none;
+    }
+    to {
+      opacity: 0;
+      transform: translateY(-3px) scale(0.98);
+    }
+  }
   .dropdown-enter {
     animation: dropdown-enter var(--motion-dropdown) var(--ease-enter) both;
+  }
+  .dropdown-exit {
+    animation: dropdown-exit var(--motion-instant) var(--ease-exit) both;
   }
   @media (prefers-reduced-motion: reduce) {
     .dropdown-enter {
       animation: page-enter-reduced 90ms var(--ease-standard) both;
+    }
+    .dropdown-exit {
+      animation: page-enter-reduced 70ms var(--ease-exit) reverse both;
     }
   }
 
@@ -332,12 +348,28 @@
       transform: none;
     }
   }
+  @keyframes toast-exit {
+    from {
+      opacity: 1;
+      transform: none;
+    }
+    to {
+      opacity: 0;
+      transform: translateX(12px) scale(0.98);
+    }
+  }
   .toast-enter {
     animation: toast-enter var(--motion-modal) var(--ease-enter) both;
+  }
+  .toast-exit {
+    animation: toast-exit var(--motion-fast) var(--ease-exit) both;
   }
   @media (prefers-reduced-motion: reduce) {
     .toast-enter {
       animation: page-enter-reduced 100ms var(--ease-standard) both;
+    }
+    .toast-exit {
+      animation: page-enter-reduced 80ms var(--ease-exit) reverse both;
     }
   }
 

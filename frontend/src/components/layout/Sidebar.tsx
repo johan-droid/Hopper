@@ -1,11 +1,12 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { cn } from '../../lib/cn';
 import { NAV_GROUPS, ROUTES } from '../../lib/routes';
 import { useUiStore } from '../../store/useAppStore';
 import { useWorkspace } from '../../features/workspace/WorkspaceProvider';
 import { IconButton, Spinner } from '../ui/primitives';
-import { PanelLeftClose, PanelLeftOpen, X, Zap } from 'lucide-react';
+import { MotionDropdown } from '../ui/motion';
+import { Check, ChevronDown, Layers, PanelLeftClose, PanelLeftOpen, X, Zap } from 'lucide-react';
 
 export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void }> = ({
   mobileOpen,
@@ -14,7 +15,9 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
   const collapsed = useUiStore((state) => state.sidebarCollapsed);
   const toggleSidebar = useUiStore((state) => state.toggleSidebar);
   const { workspace, workspaces, setWorkspaceId, loading } = useWorkspace();
-  const [isDesktop, setIsDesktop] = React.useState(false);
+  const [isDesktop, setIsDesktop] = useState(false);
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const workspaceTriggerRef = useRef<HTMLButtonElement>(null);
 
   React.useEffect(() => {
     const media = window.matchMedia('(min-width: 768px)');
@@ -102,39 +105,114 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
         </div>
 
         <div className="border-b border-hairline px-3 py-3" data-tour="workspace-selector">
-          <label
-            htmlFor="workspace-selector"
-            className={cn('mb-1 block text-[10px] font-medium uppercase tracking-wide text-ink-muted', collapsed && 'md:sr-only')}
+          <span
+            className={cn(
+              'mb-1 block text-[10px] font-medium uppercase tracking-wide text-ink-muted transition-opacity duration-fast ease-standard',
+              collapsed && 'md:h-0 md:mb-0 md:overflow-hidden md:opacity-0'
+            )}
           >
             Workspace
-          </label>
+          </span>
           {loading ? (
             <div className="flex items-center gap-2 px-1 py-1 text-xs text-ink-muted">
               <Spinner />
-              <span className={cn(collapsed && 'md:sr-only')}>Loading…</span>
+              <span
+                className={cn(
+                  'whitespace-nowrap transition-[opacity,transform] duration-fast ease-standard',
+                  collapsed && 'md:w-0 md:overflow-hidden md:opacity-0'
+                )}
+              >
+                Loading…
+              </span>
             </div>
           ) : (
-            <select
-              id="workspace-selector"
-              value={workspace?.id ?? ''}
-              onChange={(event) => setWorkspaceId(event.target.value)}
-              className={cn(
-                'w-full rounded-md border border-hairline bg-inset px-2 py-1.5 text-xs text-ink',
-                'focus:border-accent focus:outline-none',
-                collapsed && 'md:sr-only'
-              )}
-              aria-label="Active workspace"
-            >
-              {workspaces.length === 0 ? <option value="">No workspace</option> : null}
-              {workspaces.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
+            <div className="relative">
+              <button
+                ref={workspaceTriggerRef}
+                id="workspace-selector"
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded={workspaceMenuOpen}
+                aria-label="Active workspace"
+                title={collapsed ? workspace?.name ?? 'Select workspace' : undefined}
+                onClick={() => setWorkspaceMenuOpen((open) => !open)}
+                className={cn(
+                  'flex w-full items-center justify-between gap-2 rounded-md border border-hairline bg-inset px-2 py-1.5 text-left text-xs text-ink',
+                  'transition-[border-color,background-color] duration-fast ease-standard hover:border-ink-muted/40 hover:bg-overlay/40',
+                  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
+                  collapsed && 'md:justify-center md:px-0'
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <Layers className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
+                  <span
+                    className={cn(
+                      'truncate transition-[opacity,transform] duration-fast ease-standard',
+                      collapsed && 'md:w-0 md:overflow-hidden md:opacity-0'
+                    )}
+                  >
+                    {workspace?.name ?? 'No workspace'}
+                  </span>
+                </span>
+                <ChevronDown
+                  className={cn(
+                    'h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-fast ease-standard',
+                    workspaceMenuOpen && 'rotate-180',
+                    collapsed && 'md:hidden'
+                  )}
+                  aria-hidden
+                />
+              </button>
+
+              <MotionDropdown
+                open={workspaceMenuOpen}
+                onClose={() => setWorkspaceMenuOpen(false)}
+                triggerRef={workspaceTriggerRef}
+                origin="top-left"
+                role="listbox"
+                ariaLabel="Workspaces"
+                className="w-56 py-1"
+              >
+                {workspaces.length === 0 ? (
+                  <div className="px-3 py-2 text-xs text-ink-muted">No workspace available</div>
+                ) : (
+                  workspaces.map((item) => {
+                    const selected = item.id === workspace?.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onClick={() => {
+                          setWorkspaceId(item.id);
+                          setWorkspaceMenuOpen(false);
+                          workspaceTriggerRef.current?.focus();
+                        }}
+                        className={cn(
+                          'flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition-colors duration-instant',
+                          selected ? 'bg-accent/10 font-medium text-ink' : 'text-ink-secondary hover:bg-overlay hover:text-ink'
+                        )}
+                      >
+                        <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                        <span className="text-[10px] uppercase tracking-wide text-ink-muted">{item.type}</span>
+                        {selected ? <Check className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden /> : null}
+                      </button>
+                    );
+                  })
+                )}
+              </MotionDropdown>
+            </div>
           )}
-          {workspace && !collapsed ? (
-            <p className="mt-1.5 truncate px-1 text-[10px] text-ink-muted">{workspace.type}</p>
+          {workspace ? (
+            <p
+              className={cn(
+                'mt-1.5 truncate px-1 text-[10px] text-ink-muted transition-opacity duration-fast ease-standard',
+                collapsed && 'md:mt-0 md:h-0 md:overflow-hidden md:opacity-0'
+              )}
+            >
+              {workspace.type}
+            </p>
           ) : null}
         </div>
 
@@ -143,8 +221,8 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
             <div key={group.label} className="mb-4">
               <p
                 className={cn(
-                  'px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted',
-                  collapsed && 'md:sr-only'
+                  'px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted transition-opacity duration-fast ease-standard',
+                  collapsed && 'md:h-0 md:pb-0 md:overflow-hidden md:opacity-0'
                 )}
               >
                 {group.label}
@@ -190,8 +268,8 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                             />
                             <span
                               className={cn(
-                                'truncate transition-[opacity,transform] duration-fast ease-standard',
-                                collapsed && 'md:sr-only'
+                                'whitespace-nowrap truncate transition-[opacity,transform] duration-fast ease-standard',
+                                collapsed ? 'md:pointer-events-none md:w-0 md:overflow-hidden md:opacity-0 md:-translate-x-1' : 'opacity-100 translate-x-0'
                               )}
                             >
                               {item.label}

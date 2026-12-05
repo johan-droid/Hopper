@@ -17,7 +17,8 @@ import { Pagination } from '../../components/ui/DataTable';
 import { filterDiagnoses, pageCount, paginate, type TimeRange } from '../../lib/filters';
 import { formatRelativeTime, shortSha } from '../../lib/format';
 import type { DiagnosisHistoryItem } from '../../api/schema';
-import { ChevronDown, ChevronRight, History, Terminal } from 'lucide-react';
+import { History, ChevronRight, Terminal } from 'lucide-react';
+import { MotionCollapsible } from '../../components/ui/motion';
 
 const PAGE_SIZE = 12;
 
@@ -174,10 +175,12 @@ const DiagnosisRow: React.FC<{
       type="button"
       onClick={onToggle}
       aria-expanded={expanded}
-      className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-overlay/40"
+      className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors duration-fast ease-standard hover:bg-overlay/40"
     >
       <span className="mt-0.5 text-ink-muted" aria-hidden>
-        {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+        <ChevronRight
+          className={`h-3.5 w-3.5 transition-transform duration-fast ease-standard ${expanded ? 'rotate-90' : ''}`}
+        />
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
@@ -203,7 +206,7 @@ const DiagnosisRow: React.FC<{
       </div>
     </button>
 
-    {expanded ? (
+    <MotionCollapsible open={expanded}>
       <div className="space-y-3 border-t border-hairline bg-inset/40 px-10 py-4">
         <dl className="grid gap-2 text-[11px] sm:grid-cols-2 lg:grid-cols-4">
           {[
@@ -249,7 +252,7 @@ const DiagnosisRow: React.FC<{
           </p>
         ) : null}
       </div>
-    ) : null}
+    </MotionCollapsible>
   </li>
 );
 
