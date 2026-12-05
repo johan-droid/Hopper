@@ -49,6 +49,7 @@ export default {
         modal: 'var(--motion-modal)',
         sidebar: 'var(--motion-sidebar)',
         panel: 'var(--motion-panel)',
+        reveal: 'var(--motion-reveal)',
       },
       zIndex: {
         'layer-foundation': 'var(--layer-foundation)',

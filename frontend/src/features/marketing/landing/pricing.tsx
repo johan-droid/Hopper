@@ -72,10 +72,10 @@ export function PricingSection() {
           {TIERS.map((tier, i) => (
             <Reveal key={tier.name} delay={i * 100}>
               <div
-                className={`relative flex h-full flex-col rounded-xl p-8 ${
+                className={`group relative flex h-full flex-col rounded-xl p-8 transition-[border-color,box-shadow,transform] duration-fast ease-standard motion-safe:hover:-translate-y-0.5 ${
                   tier.highlighted
-                    ? 'border border-accent/50 bg-raised shadow-raised'
-                    : 'border border-hairline bg-raised'
+                    ? 'border border-accent/50 bg-raised shadow-raised hover:border-accent/80'
+                    : 'border border-hairline bg-raised hover:border-ink-muted/40'
                 }`}
               >
                 <div className="flex items-baseline justify-between">
@@ -93,7 +93,7 @@ export function PricingSection() {
                 </p>
                 <a
                   href="/signup"
-                  className={`mt-8 rounded-md px-4 py-3 text-center text-sm font-medium transition-opacity hover:opacity-90 ${
+                  className={`mt-8 rounded-md px-4 py-3 text-center text-sm font-medium transition-[opacity,transform] duration-fast ease-standard hover:opacity-90 motion-safe:active:scale-[0.99] ${
                     tier.highlighted
                       ? 'bg-accent text-accent-contrast'
                       : 'border border-hairline text-ink hover:bg-overlay'

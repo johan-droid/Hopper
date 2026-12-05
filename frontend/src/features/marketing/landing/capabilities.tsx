@@ -40,8 +40,10 @@ export function CapabilitiesSection() {
         <div className="mt-16 grid gap-x-16 border-t border-hairline md:grid-cols-2">
           {FEATURES.map((feature, i) => (
             <Reveal key={feature.title} delay={(i % 2) * 80}>
-              <div className="border-b border-hairline py-8">
-                <h3 className="text-base font-medium">{feature.title}</h3>
+              <div className="group border-b border-hairline py-8 transition-colors duration-fast hover:border-accent/40">
+                <h3 className="text-base font-medium transition-colors duration-fast group-hover:text-accent">
+                  {feature.title}
+                </h3>
                 <p className="mt-2.5 max-w-md text-sm leading-relaxed text-ink-secondary">
                   {feature.body}
                 </p>

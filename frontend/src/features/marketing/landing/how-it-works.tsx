@@ -1,3 +1,6 @@
+'use client';
+
+import { useInViewOnce } from '../../../components/ui/motion';
 import { Reveal } from './reveal';
 
 const STEPS = [
@@ -24,6 +27,12 @@ const STEPS = [
 ];
 
 export function HowItWorksSection() {
+  const { ref, inView } = useInViewOnce<HTMLOListElement>({ threshold: 0.15 });
+  const active = () =>
+    `transition-colors duration-panel ease-standard ${
+      inView ? 'text-accent' : 'text-ink-muted'
+    }`;
+
   return (
     <section id="how-it-works" className="border-t border-hairline py-28">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
@@ -36,14 +45,19 @@ export function HowItWorksSection() {
           </p>
         </Reveal>
 
-        <ol className="mt-16 border-t border-hairline">
+        <ol ref={ref} data-progress={inView} className="mt-16 border-t border-hairline">
           {STEPS.map((item, i) => (
             <Reveal key={item.title} delay={i * 60} as="li">
-              <div className="grid grid-cols-[3rem_1fr] items-baseline gap-4 border-b border-hairline py-7 sm:grid-cols-[4rem_16rem_1fr] sm:gap-6">
-                <span className="font-mono text-sm text-accent">
+              <div className="group grid grid-cols-[3rem_1fr] items-baseline gap-4 border-b border-hairline py-7 transition-colors duration-fast hover:bg-raised/20 sm:grid-cols-[4rem_16rem_1fr] sm:gap-6">
+                <span
+                  className={`font-mono text-sm ${active()}`}
+                  style={{ transitionDelay: `${i * 90}ms` }}
+                >
                   {String(i + 1).padStart(2, '0')}
                 </span>
-                <h3 className="text-base font-medium leading-snug">{item.title}</h3>
+                <h3 className="text-base font-medium leading-snug transition-colors duration-fast group-hover:text-ink">
+                  {item.title}
+                </h3>
                 <p className="col-start-2 max-w-xl text-sm leading-relaxed text-ink-secondary sm:col-start-3">
                   {item.body}
                 </p>

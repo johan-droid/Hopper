@@ -70,6 +70,43 @@ export function useScrollLock(active: boolean): void {
 }
 
 /**
+ * One-shot in-view detection with observer cleanup. Returns a stable ref and
+ * whether the element has entered the viewport at least once.
+ */
+export function useInViewOnce<T extends HTMLElement = HTMLElement>(options?: {
+  threshold?: number;
+  rootMargin?: string;
+}): { ref: React.RefObject<T | null>; inView: boolean } {
+  const ref = useRef<T | null>(null);
+  const [inView, setInView] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      {
+        threshold: options?.threshold ?? 0.25,
+        rootMargin: options?.rootMargin ?? '0px 0px -10% 0px',
+      }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [options?.threshold, options?.rootMargin]);
+
+  return { ref, inView };
+}
+
+/**
  * Manages mount/unmount lifecycle for animated overlays so exit animations
  * complete before DOM removal without blocking when reduced motion is active.
  */

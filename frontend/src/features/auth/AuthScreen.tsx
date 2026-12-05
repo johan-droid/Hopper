@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Bug, Github, Loader2 } from 'lucide-react';
 
 const SESSION_TOKEN_KEY = 'hopper_auth_token';
@@ -19,6 +20,8 @@ const COPY = {
     sentence: 'One GitHub account, every failed run diagnosed the moment it goes red.',
     cta: 'Sign in with GitHub',
     busyCta: 'Redirecting to GitHub',
+    exchangingCta: 'Finishing sign-in…',
+    successCta: 'Signed in',
     footnote: 'Free tier, no credit card. By continuing you agree to the terms of service and privacy policy.',
   },
   signup: {
@@ -26,15 +29,25 @@ const COPY = {
     sentence: 'Connect GitHub once and every failed run comes back as a diagnosis, not a log.',
     cta: 'Sign up with GitHub',
     busyCta: 'Redirecting to GitHub',
+    exchangingCta: 'Finishing sign-up…',
+    successCta: 'Signed in',
     footnote: 'Free tier, no credit card. By signing up you agree to the terms of service and privacy policy.',
   },
 } as const;
 
+type AuthPhase = 'idle' | 'redirecting' | 'exchanging' | 'success' | 'error';
+
+const index = (value: number): CSSProperties =>
+  ({ '--seq-index': value }) as unknown as CSSProperties;
+
 export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
   const copy = COPY[mode];
-  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<AuthPhase>('idle');
   const [error, setError] = useState<string | null>(null);
   const redirectRef = useRef('/app');
+  const busy = phase === 'redirecting' || phase === 'exchanging' || phase === 'success';
+  const label =
+    phase === 'exchanging' ? copy.exchangingCta : phase === 'success' ? copy.successCta : busy ? copy.busyCta : copy.cta;
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -42,6 +55,7 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
 
     const oauthError = params.get('error');
     if (oauthError) {
+      setPhase('error');
       setError(
         oauthError === 'access_denied'
           ? 'GitHub authorization was cancelled. Press the button to retry.'
@@ -60,7 +74,7 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
     const code = params.get('code');
     if (!code) return;
 
-    setBusy(true);
+    setPhase('exchanging');
     setError(null);
     const callbackUrl = `/api/auth/github/callback?code=${encodeURIComponent(code)}${
       params.get('state') ? `&state=${encodeURIComponent(params.get('state') as string)}` : ''
@@ -84,7 +98,7 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
         window.location.replace(redirectRef.current);
       })
       .catch((err: Error) => {
-        setBusy(false);
+        setPhase('error');
         setError(err.message || 'Failed to complete GitHub authorization.');
       });
   }, []);
@@ -92,68 +106,107 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
   const handleSignIn = () => {
     if (busy) return;
     setError(null);
-    setBusy(true);
+    setPhase('redirecting');
     window.location.href = '/api/auth/github';
   };
 
   return (
-    <div className="theme-solar relative flex min-h-screen flex-col bg-canvas text-ink antialiased">
+    <div
+      className="theme-solar relative flex min-h-screen flex-col bg-canvas text-ink antialiased"
+      data-auth-state={phase}
+    >
       {/* Ambient solar glow */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 -top-32 mx-auto h-96 max-w-2xl rounded-full bg-accent/15 blur-[120px]"
+        className="seq-enter pointer-events-none absolute inset-x-0 -top-32 mx-auto h-96 max-w-2xl rounded-full bg-accent/15 blur-[120px]"
+        style={index(0)}
       />
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-accent/40 to-transparent"
       />
 
-      <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-6 sm:px-6">
+      <header
+        className="seq-enter relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-6 sm:px-6"
+        style={index(0)}
+      >
         <a href="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
           <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent">
             <Bug className="h-4 w-4" size={16} />
           </span>
           Hopper
         </a>
-        <a
+        <Link
           href={mode === 'signin' ? '/signup' : '/login'}
-          className="text-sm text-ink-secondary transition-colors hover:text-ink"
+          className="text-sm text-ink-secondary transition-colors duration-fast hover:text-ink"
         >
           {mode === 'signin' ? 'Need an account?' : 'Already have an account?'}
-        </a>
+        </Link>
       </header>
 
       <main className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 pb-24 sm:px-6">
-        <h1 className="text-4xl font-semibold leading-tight tracking-tight">{copy.headline}</h1>
-        <p className="mt-4 text-base leading-relaxed text-ink-secondary">{copy.sentence}</p>
+        <h1 className="seq-enter text-4xl font-semibold leading-tight tracking-tight" style={index(1)}>
+          {copy.headline}
+        </h1>
+        <p className="seq-enter mt-4 text-base leading-relaxed text-ink-secondary" style={index(2)}>
+          {copy.sentence}
+        </p>
 
         <button
           type="button"
           onClick={handleSignIn}
           disabled={busy}
-          className="mt-10 inline-flex items-center justify-center gap-2.5 rounded-md bg-accent px-6 py-3.5 text-sm font-medium text-accent-contrast transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+          aria-busy={busy}
+          className="seq-enter mt-10 inline-flex items-center justify-center rounded-md bg-accent px-6 py-3.5 text-sm font-medium text-accent-contrast transition-[opacity,transform] duration-fast ease-standard hover:opacity-90 motion-safe:active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
+          style={index(3)}
         >
-          {busy ? (
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          ) : (
-            <Github className="h-4 w-4" aria-hidden="true" />
-          )}
-          {busy ? copy.busyCta : copy.cta}
+          {/* Two labels share one grid cell so the button never changes width. */}
+          <span className="grid">
+            <span
+              className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-2.5 transition-opacity duration-fast ${
+                busy ? 'opacity-0' : 'opacity-100'
+              }`}
+              aria-hidden={busy}
+            >
+              <Github className="h-4 w-4" aria-hidden="true" />
+              {copy.cta}
+            </span>
+            <span
+              className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-2.5 transition-opacity duration-fast ${
+                busy ? 'opacity-100' : 'opacity-0'
+              }`}
+              aria-hidden={!busy}
+            >
+              {phase === 'success' ? (
+                <Github className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              )}
+              {label}
+            </span>
+          </span>
         </button>
 
         {error && (
-          <p role="alert" className="mt-5 rounded-md border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+          <p
+            key={error}
+            role="alert"
+            className="notice-enter mt-5 rounded-md border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger"
+          >
             {error}
           </p>
         )}
 
-        <p className="mt-8 text-xs leading-relaxed text-ink-muted">
+        <p className="seq-enter mt-8 text-xs leading-relaxed text-ink-muted" style={index(4)}>
           Hopper requests only your account identity and email. Repositories are accessed
           through the GitHub App you install later, and you can revoke access at any time.
         </p>
       </main>
 
-      <footer className="relative z-10 mx-auto w-full max-w-6xl px-4 pb-8 text-xs text-ink-muted sm:px-6">
+      <footer
+        className="seq-enter relative z-10 mx-auto w-full max-w-6xl px-4 pb-8 text-xs text-ink-muted sm:px-6"
+        style={index(5)}
+      >
         {copy.footnote}
       </footer>
     </div>

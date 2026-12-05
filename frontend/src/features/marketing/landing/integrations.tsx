@@ -25,7 +25,10 @@ export function IntegrationsSection() {
         <Reveal delay={120}>
           <ul className="mt-12 flex flex-wrap gap-x-3 gap-y-3 font-mono text-sm text-ink-secondary">
             {INTEGRATIONS.map((name, i) => (
-              <li key={name} className="flex items-center gap-3">
+              <li
+                key={name}
+                className="flex items-center gap-3 transition-[color,transform] duration-fast ease-standard hover:text-ink motion-safe:hover:-translate-y-0.5"
+              >
                 {i > 0 && (
                   <span aria-hidden="true" className="text-ink-muted/50">
                     /

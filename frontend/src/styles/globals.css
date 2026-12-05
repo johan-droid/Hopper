@@ -58,6 +58,8 @@
     --motion-modal: 220ms;
     --motion-sidebar: 250ms;
     --motion-panel: 260ms;
+    /* Marketing section reveal + auth sequence (400–650ms band). */
+    --motion-reveal: 560ms;
 
     /* Easing curves */
     --ease-standard: cubic-bezier(0.2, 0, 0, 1);
@@ -407,6 +409,96 @@
       transform: none;
       width: 100%;
       opacity: 0.6;
+    }
+  }
+}
+
+/*
+ * Product-wide entrance utilities.
+ *
+ * `seq-enter` is the coordinated first-paint sequence shared by the marketing
+ * hero, the marketing/auth headers and the authentication screen. The index is
+ * a custom property so content order lives in markup, not repeated CSS.
+ */
+@layer utilities {
+  @keyframes seq-enter {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .seq-enter {
+    animation: seq-enter var(--motion-reveal) var(--ease-enter) both;
+    animation-delay: calc(var(--seq-index, 0) * 80ms);
+  }
+
+  @keyframes notice-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .notice-enter {
+    animation: notice-in var(--motion-fast) var(--ease-enter) both;
+  }
+
+  @keyframes drawer-enter {
+    from {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes drawer-exit {
+    from {
+      opacity: 1;
+      transform: none;
+    }
+    to {
+      opacity: 0;
+      transform: translateY(-6px);
+    }
+  }
+
+  .drawer-enter {
+    animation: drawer-enter var(--motion-dropdown) var(--ease-enter) both;
+  }
+
+  .drawer-exit {
+    animation: drawer-exit var(--motion-fast) var(--ease-exit) both;
+  }
+
+  /* Anchor navigation must clear the fixed marketing header. */
+  section[id] {
+    scroll-margin-top: 5.5rem;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .seq-enter,
+    .notice-enter,
+    .drawer-enter,
+    .drawer-exit {
+      animation: none;
     }
   }
 }

@@ -1,3 +1,8 @@
+'use client';
+
+import { useId, useState } from 'react';
+import { Plus } from 'lucide-react';
+import { MotionCollapsible } from '../../../components/ui/motion';
 import { Reveal } from './reveal';
 
 const FAQS = [
@@ -28,6 +33,9 @@ const FAQS = [
 ];
 
 export function FaqSection() {
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const baseId = useId();
+
   return (
     <section id="faq" className="border-t border-hairline py-24">
       <div className="mx-auto max-w-3xl px-4 sm:px-6">
@@ -39,20 +47,38 @@ export function FaqSection() {
 
         <Reveal delay={100}>
           <div className="mt-12 divide-y divide-hairline">
-            {FAQS.map((faq) => (
-              <details key={faq.q} className="group py-5">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-medium [&::-webkit-details-marker]:hidden">
-                  {faq.q}
-                  <span
-                    className="text-xl leading-none text-ink-muted transition-transform duration-200 group-open:rotate-45"
-                    aria-hidden="true"
-                  >
-                    +
-                  </span>
-                </summary>
-                <p className="mt-3 text-sm leading-relaxed text-ink-secondary">{faq.a}</p>
-              </details>
-            ))}
+            {FAQS.map((faq, index) => {
+              const open = openIndex === index;
+              const buttonId = `${baseId}-faq-${index}`;
+              const panelId = `${baseId}-faq-panel-${index}`;
+              return (
+                <div key={faq.q} className="py-1">
+                  <h3>
+                    <button
+                      type="button"
+                      id={buttonId}
+                      aria-expanded={open}
+                      aria-controls={panelId}
+                      onClick={() => setOpenIndex(open ? null : index)}
+                      className="flex w-full cursor-pointer items-center justify-between gap-4 py-4 text-left font-medium transition-colors duration-fast hover:text-ink"
+                    >
+                      {faq.q}
+                      <Plus
+                        aria-hidden="true"
+                        className={`h-5 w-5 shrink-0 text-ink-muted transition-transform duration-panel ease-standard ${
+                          open ? 'rotate-45' : 'rotate-0'
+                        }`}
+                      />
+                    </button>
+                  </h3>
+                  <MotionCollapsible open={open} id={panelId}>
+                    <div role="region" aria-labelledby={buttonId}>
+                      <p className="pb-4 text-sm leading-relaxed text-ink-secondary">{faq.a}</p>
+                    </div>
+                  </MotionCollapsible>
+                </div>
+              );
+            })}
           </div>
         </Reveal>
       </div>

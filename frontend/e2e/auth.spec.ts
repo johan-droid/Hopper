@@ -1,0 +1,88 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const blockBackend = async (page: Page) => {
+  await page.route('**/api/**', (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: false, error: { code: 'UNAVAILABLE', message: 'stubbed' } }),
+    })
+  );
+};
+
+test.beforeEach(async ({ page }) => {
+  await blockBackend(page);
+});
+
+test.describe('authentication experience', () => {
+  test('login renders its entrance and the GitHub action is available', async ({ page }) => {
+    await page.goto('/login');
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Hopper.' })).toBeVisible();
+    const cta = page.getByRole('button', { name: /sign in with github/i });
+    await expect(cta).toBeVisible();
+    await expect(cta).toBeEnabled();
+    await expect(page.locator('[data-auth-state]')).toHaveAttribute('data-auth-state', 'idle');
+
+    // Entrance settles to fully visible content.
+    await expect
+      .poll(() => page.getByRole('heading', { level: 1 }).evaluate((el) => getComputedStyle(el).opacity))
+      .toBe('1');
+  });
+
+  test('OAuth error shows an alert and the button stays retryable', async ({ page }) => {
+    await page.goto('/login?error=access_denied');
+    // Scope to our notice; Next renders its own route-announcer role="alert".
+    const alert = page.locator('main p[role="alert"]');
+    await expect(alert).toContainText(/authorization was cancelled/i);
+    await expect(page.getByRole('button', { name: /sign in with github/i })).toBeEnabled();
+    await expect(page.locator('[data-auth-state]')).toHaveAttribute('data-auth-state', 'error');
+  });
+
+  test('authorization exchange shows a busy state, then restores the button on failure', async ({
+    page,
+  }) => {
+    // Hold the code exchange: this is the one auth phase with real duration.
+    await page.unroute('**/api/**');
+    await page.route('**/api/auth/github/callback**', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: false, error: { message: 'exchange failed' } }),
+      });
+    });
+
+    await page.goto('/login?code=test-code&state=test-state');
+
+    const button = page.getByRole('button', { name: /finishing sign-in/i });
+    await expect(button).toBeVisible();
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('[data-auth-state]')).toHaveAttribute('data-auth-state', 'exchanging');
+
+    // Failure lands in the alert and the action becomes retryable again.
+    await expect(page.locator('main p[role="alert"]')).toContainText(/exchange failed/i);
+    await expect(page.locator('[data-auth-state]')).toHaveAttribute('data-auth-state', 'error');
+    const retry = page.getByRole('button', { name: /sign in with github/i });
+    await expect(retry).toBeEnabled();
+    await expect(retry).toHaveAttribute('aria-busy', 'false');
+  });
+
+  test('signup shares the screen and switches mode without a hard reload', async ({ page }) => {
+    await page.goto('/signup');
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Create your Hopper account.' })
+    ).toBeVisible();
+
+    await page.getByRole('link', { name: /already have an account/i }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Hopper.' })).toBeVisible();
+  });
+
+  test('reduced motion keeps the authentication content visible', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/login');
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Hopper.' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /sign in with github/i })).toBeVisible();
+  });
+});
