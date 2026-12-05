@@ -43,7 +43,8 @@ graph TD
 
 ### 2.1 Dual-Mode Authentication Architecture
 1. **Hopper Session JWTs:** Issued upon successful GitHub OAuth token exchange. Encodes verified user identity (`userId`, `username`, `currentWorkspaceId`) strictly without leaking upstream GitHub access tokens. Delivered to browsers via secure `HttpOnly; SameSite=Lax; Path=/` cookies (`hopper_session`) or `Authorization: Bearer <token>` headers.
-2. **Supabase Auth JWTs:** Fully supported for cloud-native installations. Verified via `SUPABASE_JWT_SECRET` (symmetric HS256) or `SUPABASE_JWT_PUBLIC_KEY` (asymmetric RS256/ES256).
+4. **Supabase Auth JWTs:** Fully supported for cloud-native installations. Verified via `SUPABASE_JWT_SECRET` (symmetric HS256) or `SUPABASE_JWT_PUBLIC_KEY` (asymmetric RS256/ES256).
+5. **Dual Storage Caveat (SEC-004):** the backend sets an HttpOnly cookie, but the client also persists `hopper_auth_token` in `localStorage` and sends it as a bearer token. Any XSS can read it. Cookie-only storage is tracked as P1-4 in `docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`.
 
 ### 2.2 Minimal OAuth Scope Enforcement & App Boundary
 GitHub OAuth is restricted to minimal identity scopes:
@@ -70,8 +71,8 @@ GitHub OAuth state tokens are generated via `generateSignedOAuthState()` (`backe
 $$\text{State} = \text{base64}(\text{timestamp} \mathbin{\Vert} \text{randomBytes} \mathbin{\Vert} \text{HMAC}_{\text{JWT\_SECRET}}(\text{timestamp} \mathbin{\Vert} \text{randomBytes}))$$
 This allows any serverless function instance to verify state authenticity and enforce a 10-minute validity window without relying on shared in-memory state.
 
-### 2.7 Ad-Hoc Diagnostic Rate Limiting & Resource Protection
-The unauthenticated ad-hoc diagnostic endpoint (`POST /api/diagnose/adhoc`) enforces a strict sliding-window rate limit (max 15 requests/minute per client IP) and a 500 KB payload ceiling to prevent AI provider token exhaustion and memory DoS attacks.
+### 2.7 Ad-Hoc Diagnostic Authentication & Resource Protection
+The ad-hoc diagnostic endpoint (`POST /api/diagnose/adhoc`) spends AI budget, so it requires an authenticated session. It is rate-limited per user through the shared coordination store (`checkTenantRateLimit('adhoc:<profileId>', 15, 60)`) and enforces a 500 KB payload ceiling to prevent token exhaustion and memory DoS. Anonymous callers receive `401 UNAUTHORIZED` (`backend/tests/adhoc-auth.test.ts`).
 
 ### 2.8 Fail-Closed Stripe Billing
 When Stripe credentials are not provisioned in production, `/api/billing/checkout` fails closed with HTTP 503 (`status: 'blocked'`), preventing synthetic mock checkout sessions from misleading users.
@@ -91,6 +92,8 @@ Hopper guarantees that no tenant can inspect, modify, or delete another tenant's
   SET LOCAL app.current_workspace_id = '...';
   ```
   Because context is set with `SET LOCAL`, it is automatically discarded when the transaction completes, preventing context leakage across pooled connections.
+- **Infrastructure RLS (`0016`):** `hopper_job_queue`, `hopper_job_dead_letters`, `hopper_webhook_deliveries`, `hopper_rate_limits`, `hopper_processed_events` and `hopper_diagnosis_locks` now have RLS enabled with `TO hopper_app` policies.
+- **PostgREST Exposure Removed (`0016`):** All `public`-schema table, sequence and function grants are revoked from `anon` and `authenticated`, including default privileges. Supabase's public anon key can no longer read any table. Verified with `SET ROLE anon` probes (`42501`) and `backend/tests/rls-coverage.test.ts`.
 
 ### 3.2 Denormalized Leaf RLS
 Migration `0011` denormalized `workspace_id` onto leaf tables (`failure_signatures`, `workflow_failures`, `diagnostic_reports`). Policies evaluate directly:
@@ -149,3 +152,19 @@ If you discover a potential security vulnerability in Hopper:
 2. Email security findings to `security@hopper.dev` (or the repository maintainer).
 3. Include detailed reproduction steps and affected components.
 4. The maintainer team will acknowledge receipt within 24 hours and provide an estimated remediation timeline.
+
+---
+
+## 8. Open Security Items (December 2026 Audit)
+
+The full evidence-based review lives in [`docs/audit/SECURITY_AUDIT.md`](../audit/SECURITY_AUDIT.md). Summary:
+
+| ID | Item | Severity | Status |
+|---|---|---|---|
+| SEC-001 | Anonymous PostgREST access to infrastructure tables + `auth.uid() IS NULL` escape | Critical | **Fixed** in migration `0016` |
+| SEC-002 | Unauthenticated AI-spending `/api/diagnose/adhoc` | High | **Fixed** (auth + DB rate limit) |
+| SEC-003 | Default `hopper_app` password committed in migration `0008` | Medium | **Open** — rotate out-of-band |
+| SEC-004 | Session JWT duplicated in `localStorage` | Medium | **Open** — cookie-only pending |
+| SEC-005 | `?token=` login injection branch | Medium | **Fixed** (branch removed) |
+| SEC-006 | No Content-Security-Policy | Low | **Open** — report-only CSP first |
+| SEC-007 | Error envelope missing top-level `requestId` | Low | **Fixed** |

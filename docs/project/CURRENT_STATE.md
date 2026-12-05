@@ -2,7 +2,7 @@
 
 > **Document Status:** Authoritative System Baseline  
 > **Repository Branch:** `main`  
-> **Last Verified:** November 14, 2026  
+> **Last Verified:** December 5, 2026  
 > **Auditor / Architect:** Principal Software Engineer & Repository Maintainer  
 
 ---
@@ -11,7 +11,7 @@
 
 Hopper is a fully functional, verified, and architecturally consolidated multi-tenant CI/CD failure diagnosis engine. The core application logic, database schemas, background workers, security verifiers, and user interfaces are completed, typechecked, and verified by automated test suites.
 
-The local development environment is 100% self-contained (requiring only PostgreSQL 16 + pgvector via Docker). Full production deployment to general public users is gated exclusively by external cloud provider account creation (Supabase Cloud, GitHub App credentials, and Stripe billing keys).
+The local development environment is 100% self-contained (requiring only PostgreSQL 16 + pgvector via Docker). Application code and CI gates are complete. Production readiness is **not** established: deployment, live provider/integration runs, backup/restore and observability remain unverified. See `docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`.
 
 ---
 
@@ -29,10 +29,10 @@ The local development environment is 100% self-contained (requiring only Postgre
 | **Agent Orchestrator** | **WORKING** | `backend/src/lib/ai/gateway/orchestration/` | 6-stage bounded workflow tested in `ai-gateway.test.ts` |
 | **Sticky PR Reporting** | **WORKING** | `backend/src/lib/github/pr-reporter.ts` | Comment upsert & gating tested in `pr-reporter.test.ts` |
 | **Workspaces & RBAC** | **WORKING** | `backend/src/server/routes/workspaces.ts` | Multi-tenant tests in `workspace-api.test.ts` |
-| **Row-Level Security (RLS)** | **WORKING** | `backend/supabase/migrations/0005`, `0011` | Cross-tenant rejection in `security-tenant-isolation.test.ts` |
+| **Row-Level Security (RLS)** | **WORKING** | `backend/supabase/migrations/0005`, `0011`, `0016` | Cross-tenant rejection in `security-tenant-isolation.test.ts`; RLS coverage + revoked `anon`/`authenticated` grants in `rls-coverage.test.ts` |
 | **Serverless OAuth State** | **WORKING** | `backend/src/server/routes/auth.ts` | HMAC-signed state tested in `github-auth-sync.test.ts` |
 | **Stripe Billing Lifecycle** | **WORKING** | `backend/src/server/routes/billing.ts` | Webhooks and checkout tested in `stripe-billing.test.ts` |
-| **Next.js 14 App Router** | **WORKING** | `frontend/app/` (20 prerendered routes) | `next build` static export & SSR compilation check (0 errors, 0 warnings) |
+| **Next.js 16 App Router** | **WORKING** | `frontend/app/` (20 build routes) | `next build` compilation check (0 errors) |
 | **Marketing Landing Page** | **WORKING** | `frontend/src/features/marketing/` (modular sections in `landing/`, solar dark theme) | Minimal editorial redesign (hairline rhythm, no card grids); SSR HTML verified via dev-server render |
 | **Overview Dashboard (health-led)** | **WORKING** | `frontend/src/features/overview/OverviewPage.tsx`, `overview/health.ts`, `frontend/src/components/ui/Chart.tsx` | Graph-first redesign: health verdict + ring, area trend chart with 7/14/30-day window, stacked category band, repeat-signature meters; dependency-free SVG charts with sr-only data tables; verdict logic unit-tested in `health.test.ts`; tsc + vitest (43) + `next build` + Playwright app-shell/visual suites pass |
 | **Login Page (GitHub OAuth)** | **WORKING** | `frontend/app/login/page.tsx` (Next-native) | "Sign in with GitHub" over `/api/auth/github`, code exchange, sanitized redirect; tsc + vitest pass |
@@ -68,8 +68,8 @@ The local development environment is 100% self-contained (requiring only Postgre
 ### 3.3 Automated Test Execution
 - **Backend Test Suite (`npm test`):**
   - Test runner: Vitest v2.1.9
-  - Result: **46 passed (46 test files)**
-  - Test count: **344 passed (344 tests)**
+  - Result: **48 passed (48 test files)**
+  - Test count: **347 passed (347 tests)**
   - Duration: ~24s
 - **Frontend Test Suite (`npm run test:frontend`):**
   - Test runner: Vitest v2.1.9
@@ -78,30 +78,30 @@ The local development environment is 100% self-contained (requiring only Postgre
   - Duration: ~1.0s
 - **End-to-End Suite (`npx playwright test`, `frontend/`):**
   - Runner: Playwright (desktop 1440×900 + mobile 390×844 projects)
-  - Result: **38 passed** — app shell, onboarding tours, public routes, visual baselines, and the motion suite (route/sidebar/dropdown/modal/palette/toast/spotlight behaviour, scroll lock, reduced-motion contract)
+  - Result: **55 passed, 1 skipped** (desktop-only skip) — public routes, auth, marketing motion, app shell, onboarding tours, motion suite, visual baselines
 
 ### 3.3 Environment Preflight (`npm run doctor`)
-- 17 passed checks: Node.js (v24), npm, Docker, Docker Compose, root/backend/frontend dependencies, `.env` configs, database connectivity, port availability, and retired Cloudflare artifact guards.
+- **15 passed, 4 expected warnings** (webhook secret, AI key, and API/frontend not running). Covers Node.js (v24), npm, Docker, Docker Compose, workspaces, `.env` configs, database connectivity, and retired Cloudflare artifact guards.
 
 ---
 
 ## 4. Production Release Blockers
 
-The code is production-ready. Public deployment is gated on account setup for external SaaS services:
+The application code is complete and CI gates are green, but the system is **not production-ready**: deployment, live integrations, backup/restore and observability are unverified. See `docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`.
 
 | Blocker ID | External Service | Required Configuration Keys | Impact if Unconfigured | Resolution |
 |---|---|---|---|---|
 | **BLOCKER-01** | **Supabase Cloud** | `VITE_SUPABASE_URL`<br>`VITE_SUPABASE_ANON_KEY`<br>`SUPABASE_JWT_SECRET` | External users cannot register via Supabase Auth | Create Supabase project; configure secrets in Vercel |
 | **BLOCKER-02** | **GitHub App** | `GITHUB_APP_ID`<br>`GITHUB_APP_CLIENT_ID`<br>`GITHUB_APP_CLIENT_SECRET`<br>`GITHUB_APP_WEBHOOK_SECRET`<br>`GITHUB_APP_PRIVATE_KEY` | External repos cannot install Hopper; cannot receive live webhooks or post PR comments | Register GitHub App in GitHub Developer Settings; generate `.pem` private key |
 | **BLOCKER-03** | **Stripe Billing** | `STRIPE_SECRET_KEY`<br>`STRIPE_WEBHOOK_SECRET`<br>`STRIPE_PRICE_ID_PRO_DEV_9`<br>`STRIPE_PRICE_ID_TEAM_29` | Users cannot checkout or upgrade to Pro ($9) or Team ($29) | Create Stripe account; create products; register webhook endpoint |
-| **BLOCKER-04** | **Repository License** | Add standard `LICENSE` file | Repository declares Apache-2.0 in `package.json` but lacks root `LICENSE` file | Commit standard Apache-2.0 license file to root |
+| **BLOCKER-04** | **Repository License** | `LICENSE` file present | — | **RESOLVED** — Apache-2.0 text committed |
 
 ---
 
 ## 5. Security Posture Assessment
 
 - **Authentication:** Dual-mode auth supporting Hopper session JWTs (with cryptographic HMAC-signed serverless state) and Supabase JWTs. Strict algorithm allowlisting (HS256, RS256, ES256).
-- **Tenant Isolation:** Enforced at the database engine level via PostgreSQL Row-Level Security (`FORCE ROW LEVEL SECURITY`) under the non-superuser `hopper_app` runtime role. Leaf tables (`failure_signatures`, `workflow_failures`, `diagnostic_reports`) include denormalized `workspace_id` for direct RLS enforcement.
+- **Tenant Isolation:** Enforced at the database engine level via PostgreSQL Row-Level Security (`FORCE ROW LEVEL SECURITY`) under the non-superuser `hopper_app` runtime role. Leaf tables (`failure_signatures`, `workflow_failures`, `diagnostic_reports`) include denormalized `workspace_id` for direct RLS enforcement. Migration `0016` revoked all `public`-schema grants from `anon`/`authenticated` and enabled RLS on the six infrastructure tables (queue, dead letters, webhook dedup, rate limits, processed events, diagnosis locks).
 - **Log Data Scrubbing:** Regex-based scrubbing redacts AWS credentials, GitHub tokens, database URIs, and SSH keys before storage or LLM prompting.
 - **Prompt Injection Hardening:** Log content is wrapped in `<UNTRUSTED_CI_LOG>` boundaries with strict non-instructional parsing directives.
 - **Webhook Authenticity:** Constant-time HMAC comparison prevents timing attacks on GitHub and Stripe webhooks.

@@ -1,27 +1,26 @@
 # Hopper ⚡
 
-**Next-Generation CI/CD Failure Diagnosis Engine & SDLC Lifecycle Runner.**
-Hopper ingests failing continuous integration runs, slices and sanitizes raw terminal logs, fingerprints error patterns into a historical cloud moat, scores flakiness across runs, and delivers structured root-cause diagnoses directly to pull requests.
+**CI/CD Failure Diagnosis Engine & SDLC Lifecycle Runner.**
 
-> Named after **Rear Admiral Grace Hopper** — compiler pioneer, programming languages visionary, and finder of the first literal computer bug.
+Hopper ingests failing continuous-integration runs, slices and sanitizes raw terminal logs, fingerprints error patterns into a historical signature store, scores flakiness across runs, and delivers structured root-cause diagnoses directly to pull requests.
+
+> Named after **Rear Admiral Grace Hopper** — compiler pioneer, programming-languages visionary, and finder of the first literal computer bug.
 
 ---
 
 ## Highlights
 
-- ⚡ **Zero-YAML Setup:** Connects in seconds via GitHub App installation without modifying existing workflow configurations.
-- ⏱️ **Sub-15-Second Diagnosis:** Slices 50MB+ CI logs, strips ANSI noise, redacts secrets, and computes root-cause diagnoses before developers context-switch.
-- 🛡️ **The Failure Signature Moat:** Hashes normalized stack traces (SHA-256) and clusters them in PostgreSQL with `pgvector` to collapse repeat occurrences and track historical recurrence.
-- 🎯 **Bayesian Flakiness Engine:** Differentiates genuine code breakages from non-deterministic flaky test failures across retries, PRs, and branches.
-- 🤖 **Zero-Cost & Low-Cost AI Intelligence:** Multi-provider agentic AI gateway powered by **Groq** and **NVIDIA NIM API Catalog** with automatic provider failover, bounded agentic workflows, Anthropic Claude, OpenAI, and deterministic offline mocks.
-- 💬 **Sticky Pull-Request Comments:** Continuously updates a single clean comment on GitHub PRs with diagnostic explanations, code fixes, and diffs.
-- 🔒 **Zero-Leakage Multi-Tenancy:** Hardened Row-Level Security (RLS) in PostgreSQL 16 enforced under a dedicated unprivileged runtime role.
+- ⚡ **Zero-YAML Setup:** Connects through a GitHub App installation without editing existing workflows.
+- ⏱️ **Bounded Diagnosis Pipeline:** Trims 50 MB+ CI logs to a 300 KB tail, strips ANSI noise, redacts secrets, and produces a structured diagnosis. Sub-15-second diagnosis is a design target, not a measured production SLA.
+- 🛡️ **Failure Signature Moat:** Hashes normalized stack traces (SHA-256) and stores them in PostgreSQL with `pgvector` to collapse repeat occurrences and track recurrence.
+- 🎯 **Bayesian Flakiness Engine:** Separates genuine breakages from non-deterministic failures across retries, PRs, and branches.
+- 🤖 **Multi-Provider AI Intelligence:** Agentic gateway over **Groq** (primary), **NVIDIA NIM Catalog**, **Anthropic Claude**, and **OpenAI**, with automatic failover, circuit breakers, budget control, and a deterministic offline fallback.
+- 💬 **Sticky Pull-Request Comments:** Continuously updates one diagnostic comment instead of posting noise on every run.
+- 🔒 **Multi-Tenant Isolation:** PostgreSQL Row-Level Security on every `public` table, a dedicated unprivileged runtime role, and no direct PostgREST access for `anon`/`authenticated`.
 
 ---
 
-## How It Works — Failure-to-Fix Stage Progression
-
-Every failed CI run travels through eight verified stages:
+## How It Works
 
 ```mermaid
 graph LR
@@ -37,50 +36,36 @@ graph LR
     class S1,S2,S3,S4,S5,S6,S7,S8 stage;
 ```
 
-Terminal failures land in `hopper_job_dead_letters` for inspection instead of disappearing.
+Terminal failures land in `hopper_job_dead_letters` instead of disappearing.
 
-> **Platform:** Node.js 20+ · Express 4 · Next.js 16 (App Router) + React 19 · PostgreSQL 16 + `pgvector` · Vercel multi-service ingress · Multi-provider AI (Groq, NVIDIA NIM, Claude, OpenAI, deterministic mock).
-> **No Redis. No Cloudflare. No BullMQ.**
+> **Platform:** Node.js 20+ · Express 4 · Next.js 16.5 (App Router) + React 19 · PostgreSQL 16 + `pgvector` · Vercel multi-service ingress · AI gateway (Groq, NVIDIA NIM, Claude, OpenAI, deterministic mock).
+> **No Redis. No Cloudflare. No BullMQ. No Wrangler.**
 
 ---
 
-## Project Stage Progression
+## Project Status
 
-Roadmap status across the six delivery phases (details in [`docs/project/ROADMAP.md`](docs/project/ROADMAP.md)):
-
-```mermaid
-graph LR
-    P1["Phase 1<br/>Local Engine Baseline<br/>& Core Moat"] --> P2["Phase 2<br/>Vercel Platform<br/>& Outbox Migration"]
-    P2 --> P3["Phase 3<br/>Multi-Provider<br/>Agentic AI Gateway"]
-    P3 --> P4["Phase 4<br/>Consolidation &<br/>Single-Agent Governance"]
-    P4 --> P5["Phase 5<br/>Production Accounts<br/>& Live SaaS Launch"]
-    P5 --> P6["Phase 6<br/>Auto-Fix PRs &<br/>Ecosystem Expansion"]
-
-    classDef done fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b;
-    classDef current fill:#fef3c7,stroke:#d97706,stroke-width:3px,color:#78350f;
-    classDef future fill:#f3f4f6,stroke:#9ca3af,stroke-width:1px,color:#6b7280,stroke-dasharray: 5 5;
-    class P1,P2,P3 done;
-    class P4 current;
-    class P5,P6 future;
-```
+Phases 1–4 are complete. Phase 5 (production accounts and live SaaS launch) is blocked on external provider accounts, not on application code. See [`docs/project/CURRENT_STATE.md`](docs/project/CURRENT_STATE.md) and the audit programme in [`docs/audit/`](docs/audit/).
 
 | | Phase | Status |
 |---|---|---|
 | ✅ | Phase 1 — Local Engine Baseline & Core Moat | **Completed** |
-| ✅ | Phase 2 — Vercel Native Platform & Outbox Migration | **Completed** |
+| ✅ | Phase 2 — Vercel Platform & Outbox Migration | **Completed** |
 | ✅ | Phase 3 — Multi-Provider Agentic AI Gateway | **Completed** |
-| 🔄 | Phase 4 — Repository Consolidation & Single-Agent Governance | **Current** |
-| ⏳ | Phase 5 — Production Account Provisioning & Live SaaS Launch | **Next** |
-| ✨ | Phase 6 — Automated Fix Pull Requests & Ecosystem Expansion | **Future** |
+| ✅ | Phase 4 — Consolidation & Single-Agent Governance | **Completed** |
+| ⏳ | Phase 5 — Production Accounts & Live SaaS Launch | **Next — blocked on accounts** |
+| ✨ | Phase 6 — Auto-Fix PRs & Ecosystem Expansion | **Future** |
+
+**Release posture:** the local system and CI gates are green. Production deployment, backup/restore and live GitHub/Stripe/provider runs are **not verified**. The audit verdict is "not production-ready" until the P1 gates in [`docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`](docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md) are closed. This README does not claim otherwise.
 
 ---
 
 ## Quick Start
 
 ### Prerequisites
-- **Node.js** `>= 20.0.0`
-- **Docker** & **Docker Compose** (for local PostgreSQL 16 + `pgvector`)
-- **npm** `>= 9.0.0`
+- **Node.js** `>= 20`
+- **Docker** & **Docker Compose** (local PostgreSQL 16 + `pgvector`)
+- **npm** `>= 9`
 
 ### 1. Clone & Install
 ```bash
@@ -94,25 +79,25 @@ npm install
 cp .env.example backend/.env
 cp frontend/.env.example frontend/.env
 ```
-*(Default settings run offline with local PostgreSQL and deterministic Mock AI.)*
+*(Defaults run offline against local PostgreSQL with deterministic Mock AI.)*
 
-### 3. Start Database & Run Preflight Checks
+### 3. Start Database & Run Preflight
 ```bash
-npm run infra:up    # Starts PostgreSQL 16 + pgvector container
-npm run doctor      # Verifies dependencies, node version, and config
-npm run migrate     # Applies forward-only SQL migrations (0001-0014)
+npm run infra:up    # PostgreSQL 16 + pgvector container
+npm run doctor      # Node, deps, config, database, retired-artifact guards
+npm run migrate     # Forward-only migrations 0001–0016
 ```
 
-### 4. Launch Full Development Stack
+### 4. Launch the Development Stack
 ```bash
 npm run dev
 ```
 
-- **Frontend App:** <http://localhost:5173>
-- **API Gateway:** <http://localhost:3000>
-- **Health Check:** <http://localhost:3000/api/health>
+- **Frontend:** <http://localhost:5173>
+- **API:** <http://localhost:3000>
+- **Health:** <http://localhost:3000/api/health>
 
-Stop everything with `npm run stop`; inspect ports/processes with `npm run status`.
+Stop everything with `npm run stop`; inspect ports with `npm run status`.
 
 ---
 
@@ -120,66 +105,77 @@ Stop everything with `npm run stop`; inspect ports/processes with `npm run statu
 
 | Command | Description |
 |---|---|
-| `npm run dev` | Full-stack development orchestrator (API + worker + Next.js frontend) |
-| `npm run dev:backend` | Starts only the Express backend API (`tsx watch`) |
-| `npm run dev:frontend` | Starts only the Next.js frontend (`next dev`) |
-| `npm run dev:worker` | Starts only the local durable queue worker |
-| `npm run status` | Inspects running processes and port allocations |
-| `npm run stop` | Cleanly terminates all Hopper-owned child processes |
-| `npm run doctor` | Comprehensive environment and configuration health audit |
-| `npm run infra:up` / `infra:down` / `infra:reset` | Manage the local PostgreSQL 16 + pgvector container |
-| `npm run migrate` | Applies pending database migrations |
-| `npm run lint` / `npm run typecheck` | Strict TypeScript compilation across all workspaces |
-| `npm test` | Backend Vitest suites (44 test files / 334 tests) |
-| `npm run test:frontend` | Frontend Vitest suites (4 test files / 37 tests) |
-| `npm --prefix frontend run test:e2e` | Playwright end-to-end suite (28 tests, incl. visual baselines) |
-| `npm --prefix backend run test -- --coverage` | Backend suite with coverage report |
-| `npm run build` | Compiles production backend (`tsup`) and frontend (`next build`) |
+| `npm run dev` | Full-stack orchestrator (API + worker + Next.js frontend) |
+| `npm run dev:backend` | Express API only (`tsx watch`) |
+| `npm run dev:frontend` | Next.js frontend only |
+| `npm run dev:worker` | Local durable queue worker |
+| `npm run status` / `npm run stop` | Inspect / terminate Hopper processes |
+| `npm run doctor` | Environment and configuration health audit |
+| `npm run infra:up` / `infra:down` / `infra:reset` | Manage the PostgreSQL 16 + pgvector container |
+| `npm run migrate` | Apply pending migrations |
+| `npm run lint` / `npm run typecheck` | Strict TypeScript across both workspaces |
+| `npm test` | Backend Vitest suites |
+| `npm run test:frontend` | Frontend Vitest suites |
+| `npm --prefix frontend run test:e2e` | Playwright suite (desktop + mobile) |
+| `npm run build` | Backend (`tsup`) + frontend (`next build`) |
 | `npm --prefix backend run simulate -- -s timeout` | Offline CI failure simulation (`timeout`, `assertion`, `oom`) |
-| `npm --prefix backend run lifecycle` | Full 8-stage automated SDLC build/test lifecycle |
+| `npm --prefix backend run lifecycle` | 8-stage automated SDLC lifecycle |
 
 ---
 
-## Testing & Quality Gates
+## Verification Ledger
 
-| Gate | Command | Current Result |
+Results from the December 5, 2026 audit run on `main`:
+
+| Gate | Command | Result |
 |---|---|---|
-| Backend unit/integration | `npm test` | ✅ 44 files / 334 tests |
-| Frontend unit | `npm run test:frontend` | ✅ 4 files / 37 tests |
-| Browser e2e + visual | `npm --prefix frontend run test:e2e` | ✅ 28/28 |
-| Line coverage | `npm --prefix backend run test -- --coverage` | ✅ 79.55% (queue 87.67%, auth 93.16%) |
-| Type-check / lint | `npm run lint` | ✅ clean |
-| Production build | `npm run build` | ✅ tsup + Next.js |
+| Type-check | `npm run lint` | ✅ clean (backend + frontend) |
+| Backend tests | `npm test` | ✅ 48 files / 347 tests |
+| Frontend tests | `npm run test:frontend` | ✅ 6 files / 52 tests |
+| Browser e2e | `npx playwright test` (`frontend/`) | ✅ 55 passed, 1 skipped, 0 failed |
+| Production build | `npm run build` | ✅ backend `tsup` + Next.js 16.5 build |
 | Migration idempotency | `npm run migrate` ×2 | ✅ both pass |
-| Security audit (prod deps) | `npm audit --omit=dev --audit-level=high` | ✅ exit 0 |
+| Environment preflight | `npm run doctor` | ✅ 15 passed, 4 expected warnings |
+| Dependency audit | `npm audit --omit=dev --audit-level=high` | ✅ exit 0 (2 moderate) |
+| RLS probes | `SET ROLE anon` against local PostgreSQL | ✅ denied (`42501`) on every public table |
 
-Coverage gates: **≥ 75% lines overall, ≥ 85% for `src/queue/` and auth.** The coverage scope excludes dev tooling verified by running it (`src/cli`, `src/lib/ai/evaluation`, `bin`, `src/index.ts`) — see `backend/vitest.config.ts`.
+Coverage is reported by `npm --prefix backend run test -- --coverage` but is **not** enforced by a numeric threshold in `backend/vitest.config.ts`. Do not treat a coverage percentage as a gate until one is configured.
+
+What is **not** verified: preview/production deployment, live GitHub App webhooks, live Stripe webhooks, live AI-provider calls, backup restore, and screen-reader behaviour.
 
 ---
 
 ## Authoritative Documentation
 
-Detailed technical documentation is organized in the [`docs/`](docs/README.md) directory:
+- 📖 [Product Vision](docs/product/VISION.md)
+- 🏛️ [System Overview](docs/architecture/SYSTEM_OVERVIEW.md)
+- ⚙️ [Architecture](docs/architecture/ARCHITECTURE.md)
+- 🗄️ [Data Model](docs/architecture/DATA_MODEL.md) — 24 tables, migrations 0001–0016
+- 🔌 [Integrations](docs/architecture/INTEGRATIONS.md)
+- 🤖 [AI Gateway](docs/architecture/AI_GATEWAY.md)
+- 🚀 [Getting Started](docs/development/GETTING_STARTED.md)
+- 📏 [Development Guidelines](docs/development/DEVELOPMENT_GUIDELINES.md)
+- 🧪 [Testing Strategy](docs/development/TESTING.md)
+- 🤝 [Contributing](docs/development/CONTRIBUTING.md)
+- 📊 [Current State](docs/project/CURRENT_STATE.md)
+- 🗺️ [Roadmap](docs/project/ROADMAP.md)
+- 📋 [Tasks & Gaps](docs/project/TASKS_AND_GAPS.md)
+- ⚠️ [Known Issues](docs/project/KNOWN_ISSUES.md)
+- 🔒 [Security Overview](docs/security/SECURITY_OVERVIEW.md)
+- 📑 [ADR Index](docs/decisions/ADR_INDEX.md)
 
-- 📖 **[Product Vision & Philosophy](docs/product/VISION.md):** Mission, value prop, target users, pricing tiers, and non-goals.
-- 🏛️ **[System Architecture](docs/architecture/SYSTEM_OVERVIEW.md):** System topology, event lifecycle, and delivery guarantees.
-- ⚙️ **[Subsystems & Engine](docs/architecture/ARCHITECTURE.md):** Deep dive into backend API, queue worker, and parser pipelines.
-- 🗄️ **[Database Architecture & ERD](docs/architecture/DATA_MODEL.md):** Entity models, migrations 0001-0014, RLS policies, and SQL functions.
-- 🔌 **[External Integrations](docs/architecture/INTEGRATIONS.md):** GitHub App, Stripe, Groq, NVIDIA NIM, Vercel, and AI providers.
-- 🚀 **[Getting Started](docs/development/GETTING_STARTED.md):** Complete developer onboarding and local setup guide.
-- 📏 **[Development Guidelines](docs/development/DEVELOPMENT_GUIDELINES.md):** Coding conventions, API standards, and migration policies.
-- 🧪 **[Testing Strategy](docs/development/TESTING.md):** Test suites, adversarial tests, E2E flows, and simulations.
-- 🤝 **[Contributing](docs/development/CONTRIBUTING.md):** Branching model, PR checklists, and commit standards.
-- 📊 **[Current State Baseline](docs/project/CURRENT_STATE.md):** Verified capabilities, test metrics, and launch blockers.
-- 🗺️ **[Phased Roadmap](docs/project/ROADMAP.md):** Completed milestones and future roadmap.
-- 📋 **[Tasks & Gap Register](docs/project/TASKS_AND_GAPS.md):** Actionable unfinished tasks and acceptance criteria.
-- ⚠️ **[Known Issues](docs/project/KNOWN_ISSUES.md):** Issue tracking register and architectural limitations.
-- 🔒 **[Security Architecture](docs/security/SECURITY_OVERVIEW.md):** Threat model, secret scrubbing, and tenant isolation.
-- 📑 **[ADR Index](docs/decisions/ADR_INDEX.md):** Architecture Decision Records (ADR-001 through ADR-007).
-- 🤖 **[Agent Operating Manual (AGENTS.md)](AGENTS.md):** Mandatory single-agent governance manual.
+### Audit & design reports (December 2026)
+
+- 🔍 [Complete Application Audit](docs/audit/COMPLETE_APPLICATION_AUDIT.md)
+- 🗄️ [Database Maturity Audit](docs/audit/DATABASE_MATURITY_AUDIT.md)
+- 🔐 [Security Audit](docs/audit/SECURITY_AUDIT.md)
+- ♿ [Frontend / UX / Accessibility Audit](docs/audit/FRONTEND_UX_ACCESSIBILITY_AUDIT.md)
+- 🧭 [Engineering Maturity & Implementation Plan](docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md)
+- 🎬 [Motion System](docs/design/HOPPER_MOTION_SYSTEM.md) · [Motion Audit](docs/design/MOTION_IMPLEMENTATION_AUDIT.md) · [Motion Verification](docs/design/MOTION_VERIFICATION_REPORT.md)
+- 🎨 [Design System](docs/design/HOPPER_DESIGN_SYSTEM.md)
 
 ---
 
 ## License
 
-Hopper is licensed under the Apache License, Version 2.0 (see [`LICENSE`](LICENSE)).
+Apache License 2.0 — see [`LICENSE`](LICENSE).

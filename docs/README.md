@@ -16,7 +16,7 @@ docs/
 ├── architecture/
 │   ├── SYSTEM_OVERVIEW.md              # High-level architecture, event flows, delivery guarantees
 │   ├── ARCHITECTURE.md                 # Frontend and backend subsystems, queue and parser details
-│   ├── DATA_MODEL.md                   # Database schema, ERD, migrations 0001-0014, RLS policies
+│   ├── DATA_MODEL.md                   # Database schema, ERD, migrations 0001-0016, RLS policies
 │   ├── INTEGRATIONS.md                 # GitHub App, Stripe, Groq, NVIDIA NIM, Vercel, and AI providers
 │   └── AI_GATEWAY.md                   # Multi-provider AI gateway, routing, resilience, and orchestrator
 │
@@ -34,6 +34,19 @@ docs/
 │
 ├── security/
 │   └── SECURITY_OVERVIEW.md            # Threat model, tenant isolation, secret scrubbing, auth
+│
+├── audit/                              # December 2026 evidence-based programme audit
+│   ├── COMPLETE_APPLICATION_AUDIT.md   # Whole-application findings and verdict
+│   ├── DATABASE_MATURITY_AUDIT.md      # Schema, RLS, transactions, lifecycle
+│   ├── SECURITY_AUDIT.md               # Findings SEC-001..008 with runtime proof
+│   ├── FRONTEND_UX_ACCESSIBILITY_AUDIT.md
+│   └── ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md  # P0–P3 programme
+│
+├── design/                             # Design system and motion contract
+│   ├── HOPPER_DESIGN_SYSTEM.md
+│   ├── HOPPER_MOTION_SYSTEM.md
+│   ├── MOTION_IMPLEMENTATION_AUDIT.md
+│   └── MOTION_VERIFICATION_REPORT.md
 │
 ├── decisions/
 │   └── ADR_INDEX.md                    # Architecture Decision Records (ADR-001 through ADR-007)
@@ -62,15 +75,15 @@ docs/
 ## 2. Reading Paths
 
 ### For AI Coding Agents
-1. Begin with [`AGENTS.md`](file:///home/ashutoshsahoo/Downloads/Hopper/AGENTS.md) in the repository root.
-2. Review [`docs/project/CURRENT_STATE.md`](file:///home/ashutoshsahoo/Downloads/Hopper/docs/project/CURRENT_STATE.md) for current implementation evidence and blockers.
-3. Review [`docs/architecture/SYSTEM_OVERVIEW.md`](file:///home/ashutoshsahoo/Downloads/Hopper/docs/architecture/SYSTEM_OVERVIEW.md) and [`docs/architecture/DATA_MODEL.md`](file:///home/ashutoshsahoo/Downloads/Hopper/docs/architecture/DATA_MODEL.md) before making structural changes.
-4. Verify all work against [`docs/development/TESTING.md`](file:///home/ashutoshsahoo/Downloads/Hopper/docs/development/TESTING.md).
+1. Begin with [`AGENTS.md`](../AGENTS.md) in the repository root.
+2. Review [`CURRENT_STATE.md`](project/CURRENT_STATE.md) for current implementation evidence and blockers.
+3. Review [`SYSTEM_OVERVIEW.md`](architecture/SYSTEM_OVERVIEW.md) and [`DATA_MODEL.md`](architecture/DATA_MODEL.md) before making structural changes.
+4. Read the latest programme audit in [`audit/`](audit/) and verify all work against [`TESTING.md`](development/TESTING.md).
 
 ### For Human Developers & Contributors
-1. Begin with the root [`README.md`](file:///home/ashutoshsahoo/Downloads/Hopper/README.md) for a project overview.
-2. Follow [`docs/development/GETTING_STARTED.md`](file:///home/ashutoshsahoo/Downloads/Hopper/docs/development/GETTING_STARTED.md) to set up your local development environment.
-3. Consult [`docs/development/DEVELOPMENT_GUIDELINES.md`](file:///home/ashutoshsahoo/Downloads/Hopper/docs/development/DEVELOPMENT_GUIDELINES.md) and [`docs/development/CONTRIBUTING.md`](file:///home/ashutoshsahoo/Downloads/Hopper/docs/development/CONTRIBUTING.md) when preparing pull requests.
+1. Begin with the root [`README.md`](../README.md) for a project overview.
+2. Follow [`GETTING_STARTED.md`](development/GETTING_STARTED.md) to set up your local development environment.
+3. Consult [`DEVELOPMENT_GUIDELINES.md`](development/DEVELOPMENT_GUIDELINES.md) and [`CONTRIBUTING.md`](development/CONTRIBUTING.md) when preparing pull requests.
 
 ---
 

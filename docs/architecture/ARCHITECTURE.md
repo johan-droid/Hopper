@@ -23,7 +23,7 @@ Hopper/
 │   │   ├── server/                   # Express application factory, routes, and middleware
 │   │   └── workers/                  # Queue processors (workflow-job, slack-alert)
 │   ├── supabase/migrations/          # Idempotent forward-only SQL migrations (0001 to 0014)
-│   └── tests/                        # 44 Vitest suites covering all subsystems (334 tests)
+│   └── tests/                        # 48 Vitest suites covering all subsystems (347 tests)
 ├── frontend/                         # Next.js 16 App Router + React 19 Application
 │   ├── app/                          # Next.js App Router (layout, providers, 20 routes)
 │   ├── src/

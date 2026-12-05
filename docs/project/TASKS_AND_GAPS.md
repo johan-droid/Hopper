@@ -6,9 +6,11 @@
 
 This document tracks all actionable remaining engineering tasks and operational gaps. Never mark a task complete without concrete test or deployment evidence.
 
+> The December 2026 audit programme (`docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`) is the detailed source for prioritisation. Tasks `TASK-301`…`TASK-306` below are the release gates derived from it.
+
 | Task ID | Priority | Subsystem | Title | Status | Dependencies |
 |---|:---:|---|---|:---:|---|
-| **TASK-001** | **P0** | Legal / Repo | Commit Apache-2.0 `LICENSE` File Text | **READY** | None |
+| **TASK-001** | **P0** | Legal / Repo | Commit Apache-2.0 `LICENSE` File Text | **DONE** | None |
 | **TASK-002** | **P0** | Database | Provision Production Supabase Cloud & Run Migrations | **BLOCKED** | SaaS Account |
 | **TASK-003** | **P0** | Ingress | Register Official GitHub App & Store Private Key | **BLOCKED** | GitHub Org |
 | **TASK-004** | **P0** | Billing | Configure Production Stripe Products & Webhooks | **BLOCKED** | Stripe Account |
@@ -19,18 +21,21 @@ This document tracks all actionable remaining engineering tasks and operational 
 | **TASK-201** | **P2** | GitHub App | Automated Branching & Code Fix PR Creation | **PLANNED** | TASK-101 |
 | **TASK-202** | **P2** | QA / CI | Incorporate Playwright E2E Suite into GitHub Actions CI | **READY** | None |
 | **TASK-203** | **P2** | Database | Automated Signature Archival & Partitioning Policy | **PLANNED** | High Volume |
+| **TASK-301** | **P1** | Operations | Backup Policy + One Recorded Restore Drill (RPO ≤ 24 h, RTO ≤ 1 h) | **READY** | TASK-005 |
+| **TASK-302** | **P1** | Operations | Metrics, Tracing and Alerts for API, queue depth and diagnosis outcomes | **READY** | TASK-005 |
+| **TASK-303** | **P1** | Auth | Remove `localStorage` session token; cookie-only API auth | **READY** | None |
+| **TASK-304** | **P2** | QA | Per-route Playwright coverage for the 12 unverified authenticated routes | **READY** | TASK-202 |
+| **TASK-305** | **P2** | Accessibility | `@axe-core/playwright` + contrast checks on landing, login, overview and dialog | **READY** | None |
+| **TASK-306** | **P2** | Security | Report-only CSP, fix violations, then enforce | **READY** | TASK-005 |
 
 ---
 
 ## 2. Priority 0 Tasks (Production Launch Blockers)
 
-### TASK-001: Commit Apache-2.0 `LICENSE` File Text
-- **Context:** `package.json` declares `"license": "Apache-2.0"`, but the standard Apache 2.0 license text file is missing from the repository root.
-- **Dependencies:** None.
-- **Acceptance Criteria:**
-  - A standard `LICENSE` file containing the official Apache 2.0 terms is added to `/`.
-  - `npm run doctor` acknowledges license presence.
-- **Verification:** `cat LICENSE | grep "Apache License"` returns 0 exit code.
+### TASK-001: Commit Apache-2.0 `LICENSE` File Text — DONE
+- **Context:** `package.json` declares `"license": "Apache-2.0"`, but the standard Apache 2.0 license text file was missing from the repository root.
+- **Status:** Completed — `LICENSE` now exists at the repository root with the Apache 2.0 text.
+- **Verification:** `ls LICENSE` and `head -3 LICENSE` confirm the license text.
 
 ### TASK-002: Provision Production Supabase Cloud & Run Migrations
 - **Context:** Production requires a dedicated Supabase PostgreSQL 16 project with the `pgvector` extension enabled.
@@ -38,7 +43,7 @@ This document tracks all actionable remaining engineering tasks and operational 
 - **Acceptance Criteria:**
   - Supabase project created in appropriate region (e.g. AWS `us-east-1` or `ap-south-1`).
   - Pooled database URL (`DATABASE_URL`) and direct DDL URL (`DIRECT_URL`) configured in Vercel.
-  - Migrations `0001` through `0014` applied cleanly via `npm run migrate`.
+  - Migrations `0001` through `0016` applied cleanly via `npm run migrate`.
   - Row-Level Security policies active under non-superuser role `hopper_app`.
 - **Verification:** Run `backend/tests/database.test.ts` against the live connection string.
 

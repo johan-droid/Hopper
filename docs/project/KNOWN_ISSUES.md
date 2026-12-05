@@ -26,10 +26,18 @@
 | **ISSUE-018** | MEDIUM | Frontend | Vercel Analytics Script Failure & Aggressive Viewport Prefetch | **RESOLVED** | Removed `<Analytics />`, `prefetch={false}` on links, health response cache |
 | **ISSUE-019** | CRITICAL | Auth / Frontend | Post-Auth Stuck Loading Skeleton & OAuth/Session Waterfall | **RESOLVED** | Mounted `useSessionBootstrap` in `Providers`, aligned `/api/auth/me` schema, seeded RQ cache, batched GitHub sync |
 | **ISSUE-020** | HIGH | Security / Billing | Unauthenticated `POST /api/billing/checkout` & Unvalidated Redirect URLs | **RESOLVED** | Added `requireAuth`, org/workspace membership check, Zod validation, and origin allowlist in `billing.ts` |
+| **ISSUE-021** | CRITICAL | Database / Security | Anonymous PostgREST reach to infrastructure tables + `auth.uid() IS NULL` escape | **RESOLVED** | Migration `0016` revokes `anon`/`authenticated` grants and enables RLS; guarded by `rls-coverage.test.ts` |
+| **ISSUE-022** | HIGH | API | Unauthenticated AI-spending `POST /api/diagnose/adhoc` | **RESOLVED** | `requireAuth` + shared DB rate limit; guarded by `adhoc-auth.test.ts` |
+| **ISSUE-023** | MEDIUM | Auth | Session JWT duplicated in `localStorage` | **ACTIVE** | SEC-004; cookie-only migration pending |
+| **ISSUE-024** | MEDIUM | Security | Default `hopper_app` password committed in migration `0008` | **ACTIVE** | SEC-003; rotate out-of-band, never edit applied migrations |
+| **ISSUE-025** | LOW | Security | No Content-Security-Policy | **ACTIVE** | SEC-006; add report-only CSP first |
+| **ISSUE-026** | MEDIUM | QA | Several authenticated routes (activity, investigations, trends, integrations, repo detail, security) lack dedicated browser tests | **ACTIVE** | P2-1 in the audit programme |
+| **ISSUE-027** | MEDIUM | Accessibility | No automated axe/contrast scan in CI | **ACTIVE** | P2-2 in the audit programme |
 | **LIMIT-001** | LOW | Deployment | Vercel Hobby Cron Frequency Limited to Daily | **ACTIVE** | Backstop only; primary path is push delivery |
 | **LIMIT-002** | LOW | Queue | Vercel Queues Lacks Native Dead-Letter Queue | **ACTIVE** | Application-level DLQ in PostgreSQL |
 | **LIMIT-003** | LOW | Dev / CI | Local Offline Runs Rely on Mock AI by Default | **ACTIVE** | By design; live keys optional |
 | **LIMIT-004** | LOW | Deployment Docs | `docs/deployment/` Describes Retired Vite/Serverless Setup | **ACTIVE** | Rewrite to multi-service `vercel.json` architecture pending |
+| **LIMIT-005** | MEDIUM | Database / Ops | No backup/restore drill, no retention policy for AI or audit tables | **ACTIVE** | P1-1 in the audit programme |
 
 ---
 
@@ -54,6 +62,11 @@
 - **Description:** `docs/deployment/VERCEL_SETUP.md` and `docs/deployment/VERCEL_DEPLOYMENT_RUNBOOK.md` still document the retired single-project Vite SPA deployment (`outputDirectory: frontend/dist`, serverless `/api/index` rewrite, `queue/v2beta` triggers), while the current architecture is the root `vercel.json` multi-service routing (container backend + Next.js frontend).
 - **Impact:** Following those guides would misconfigure a deployment; the authoritative config is the root `vercel.json` and `docs/architecture/SYSTEM_OVERVIEW.md`.
 - **Mitigation:** Treat the deployment guides as historical until rewritten; `VERCEL_MIGRATION_EXECUTION.md` is an execution record and stays as-is.
+
+### LIMIT-005: No Backup, Restore or Retention Policy
+- **Description:** Backups depend entirely on the hosting platform. No restore drill has been executed and no retention job exists for `ai_gateway_requests`, `github_integration_audit_events` or `diagnostic_reports`; only queue coordination rows are pruned (24 h).
+- **Impact:** Recovery time/point objectives are undefined and unproven; storage grows without a documented policy.
+- **Mitigation:** P1-1 in `docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md` — define RPO/RTO, schedule backups + PITR, execute one recorded restore drill, then add retention jobs.
 
 ---
 

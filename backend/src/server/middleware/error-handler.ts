@@ -61,6 +61,7 @@ export function errorHandlerMiddleware(
   res.status(statusCode).json({
     success: false,
     status: 'error',
+    requestId,
     error: {
       code,
       message,

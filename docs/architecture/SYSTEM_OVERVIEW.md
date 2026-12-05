@@ -20,7 +20,7 @@ graph TD
     end
 
     subgraph Vercel ["Vercel Single-Origin Deployment"]
-        FE[Next.js 14 App Router · Tailwind]
+        FE[Next.js 16 App Router · Tailwind]
         GW[Express API Gateway · /api/*]
         CRON[Vercel Cron · Daily Drain]
         VQ[Vercel Queues · hopper-ci-events]

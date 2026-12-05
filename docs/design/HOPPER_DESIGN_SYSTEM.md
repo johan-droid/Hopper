@@ -4,6 +4,10 @@
 > `frontend/src/styles/globals.css` and are surfaced through
 > `frontend/tailwind.config.js`. Marketing pages use the scoped `.theme-solar`
 > palette and are explicitly out of scope here.
+>
+> Motion is part of the same contract: see
+> [`HOPPER_MOTION_SYSTEM.md`](HOPPER_MOTION_SYSTEM.md) for tokens, primitives and
+> per-surface behaviour, including the marketing and auth surfaces.
 
 ## 1. Design thesis
 

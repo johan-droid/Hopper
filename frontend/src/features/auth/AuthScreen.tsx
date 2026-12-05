@@ -64,13 +64,6 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
       return;
     }
 
-    const token = params.get('token');
-    if (token) {
-      localStorage.setItem(SESSION_TOKEN_KEY, token);
-      window.location.replace(redirectRef.current);
-      return;
-    }
-
     const code = params.get('code');
     if (!code) return;
 

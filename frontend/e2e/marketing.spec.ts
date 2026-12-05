@@ -53,9 +53,14 @@ test.describe('marketing motion & interactions', () => {
     page,
   }) => {
     await page.goto('/');
-    await page.evaluate(() => document.getElementById('pricing')?.scrollIntoView({ block: 'center' }));
+    // Wait for hydration to settle, then scroll like a visitor would.
+    const pricingHeading = page.locator('#pricing h2').first();
+    await pricingHeading.scrollIntoViewIfNeeded();
     await expect(page.locator('#pricing').getByText('Pays for itself the first week.')).toBeVisible();
-    await expect(page.locator('#pricing [data-visible="true"]').first()).toBeVisible();
+    // The reveal completed: the heading is fully opaque (it starts at 0).
+    await expect
+      .poll(() => pricingHeading.evaluate((el) => getComputedStyle(el).opacity))
+      .toBe('1');
 
     // Anchor targets are offset below the fixed header.
     const margin = await page

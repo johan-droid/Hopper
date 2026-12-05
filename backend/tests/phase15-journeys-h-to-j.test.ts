@@ -165,9 +165,17 @@ describe('Phase 15: Extended User Journeys (H, I, J)', () => {
 2026-11-06T12:00:04.000Z [INFO] Test run failed with code 1
     `;
 
+    // The endpoint spends AI budget, so it requires a session.
+    const adhocToken = createTestToken(
+      '77777777-0000-4000-8000-000000000777',
+      'adhoc-journey@example.com'
+    );
     const res = await fetch(`http://127.0.0.1:${port}/api/diagnose/adhoc`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adhocToken}`,
+      },
       body: JSON.stringify({
         rawLog: rawNoisyLog,
         jobName: 'E2E Testing',

@@ -12,9 +12,7 @@ import { WorkspaceRepository } from '../../db/repositories/workspace.repository.
 import { UserProfileRepository } from '../../db/repositories/user-profile.repository.js';
 import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../middleware/error-handler.js';
-
-// In-memory rate limiter for public ad-hoc triage: max 15 requests per minute per IP
-const adhocLimiterMap = new Map<string, { count: number; resetAt: number }>();
+import { checkTenantRateLimit } from '../../queue/coordination.js';
 
 export function createDiagnoseRouter(
   diagnosticReportRepo: DiagnosticReportRepository = new DiagnosticReportRepository(),
@@ -77,90 +75,94 @@ export function createDiagnoseRouter(
     }
   });
 
-  // Ad-hoc diagnostic endpoint for developer CLI or manual testing with bounded abuse controls
-  router.post('/adhoc', async (req: Request, res: Response) => {
-    // 1. Sliding window rate limiting
-    const clientIp = req.ip || req.socket.remoteAddress || 'unknown-client';
-    const now = Date.now();
-    const entry = adhocLimiterMap.get(clientIp);
-
-    if (entry && now < entry.resetAt) {
-      if (entry.count >= 15) {
-        return res.status(429).json({
-          error: 'Rate limit exceeded: maximum 15 ad-hoc diagnostic requests per minute. Please try again later.',
-        });
+  // Ad-hoc diagnosis for the CLI and manual triage. Authenticated: the
+  // endpoint spends AI budget, so anonymous internet traffic must not reach it.
+  // Rate limited per user through the shared coordination store.
+  router.post('/adhoc', auth, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { allowed, remaining } = await checkTenantRateLimit(
+        `adhoc:${req.userProfileId}`,
+        15,
+        60
+      );
+      if (!allowed) {
+        res.setHeader('Retry-After', '60');
+        throw new ApiError(
+          429,
+          'RATE_LIMITED',
+          `Rate limit exceeded: maximum 15 ad-hoc diagnostic requests per minute (${remaining} remaining).`
+        );
       }
-      entry.count += 1;
-    } else {
-      adhocLimiterMap.set(clientIp, { count: 1, resetAt: now + 60_000 });
-    }
 
-    const { rawLog, jobName = 'build', stepName = 'test', modifiedFiles = [] } = req.body;
+      const { rawLog, jobName = 'build', stepName = 'test', modifiedFiles = [] } = req.body;
 
-    if (!rawLog || typeof rawLog !== 'string') {
-      return res.status(400).json({ error: 'rawLog string is required' });
-    }
+      if (!rawLog || typeof rawLog !== 'string') {
+        throw ApiError.badRequest('rawLog string is required');
+      }
 
-    // 2. Bound log size to prevent denial of service (max 500 KB)
-    if (rawLog.length > 500_000) {
-      return res.status(413).json({ error: 'Payload Too Large: rawLog exceeds maximum limit of 500KB' });
-    }
+      // Bound log size to prevent denial of service (max 500 KB)
+      if (rawLog.length > 500_000) {
+        throw new ApiError(413, 'PAYLOAD_TOO_LARGE', 'rawLog exceeds the 500KB limit');
+      }
 
-    const cleanJob = typeof jobName === 'string' ? jobName.slice(0, 100) : 'build';
-    const cleanStep = typeof stepName === 'string' ? stepName.slice(0, 100) : 'test';
-    const cleanFiles = Array.isArray(modifiedFiles)
-      ? modifiedFiles.filter((f): f is string => typeof f === 'string').slice(0, 50)
-      : [];
+      const cleanJob = typeof jobName === 'string' ? jobName.slice(0, 100) : 'build';
+      const cleanStep = typeof stepName === 'string' ? stepName.slice(0, 100) : 'test';
+      const cleanFiles = Array.isArray(modifiedFiles)
+        ? modifiedFiles.filter((f): f is string => typeof f === 'string').slice(0, 50)
+        : [];
 
-    const sliced = sliceFailedStepLog(rawLog);
-    const signature = computeFailureSignature(cleanJob, cleanStep, sliced.detectedTestIdentifier, sliced.cleanedSnippet);
-    const flakinessScore = calculateFlakinessScore({
-      sameShaRetryPasses: 0,
-      uniquePrsAffected: 1,
-      totalOccurrences: 1,
-      mainBranchOccurrences: 0,
-      cleanedSnippet: sliced.cleanedSnippet,
-    });
-
-    const diagnosis = await synthesizeDiagnosis({
-      workflowName: 'Adhoc Diagnostic',
-      jobName: cleanJob,
-      stepName: cleanStep,
-      exitCode: sliced.detectedExitCode,
-      commitSha: '0000000000000000000000000000000000000000',
-      modifiedFiles: cleanFiles,
-      historicalStats: {
-        totalOccurrences: 1,
-        uniquePrsAffected: 1,
+      const sliced = sliceFailedStepLog(rawLog);
+      const signature = computeFailureSignature(cleanJob, cleanStep, sliced.detectedTestIdentifier, sliced.cleanedSnippet);
+      const flakinessScore = calculateFlakinessScore({
         sameShaRetryPasses: 0,
-        computedFlakinessScore: flakinessScore,
-      },
-      slicedLogSnippet: sliced.cleanedSnippet,
-    });
+        uniquePrsAffected: 1,
+        totalOccurrences: 1,
+        mainBranchOccurrences: 0,
+        cleanedSnippet: sliced.cleanedSnippet,
+      });
 
-    return res.json({
-      signatureHash: signature.signatureHash,
-      detectedFramework: sliced.detectedFramework,
-      detectedExitCode: sliced.detectedExitCode,
-      flakinessScore,
-      provider: diagnosis.telemetry?.provider,
-      isFallback: diagnosis.telemetry?.isFallback ?? false,
-      diagnosis: {
-        ...diagnosis,
-        root_cause_clues: diagnosis.root_cause_clues,
-        likely_flaky_test: {
-          ...diagnosis.likely_flaky_test,
-          is_flaky: diagnosis.likely_flaky_test.is_likely_flaky,
-          confidence: flakinessScore,
-          test_name: diagnosis.likely_flaky_test.test_name || stepName,
+      const diagnosis = await synthesizeDiagnosis({
+        workflowName: 'Adhoc Diagnostic',
+        jobName: cleanJob,
+        stepName: cleanStep,
+        exitCode: sliced.detectedExitCode,
+        commitSha: '0000000000000000000000000000000000000000',
+        modifiedFiles: cleanFiles,
+        historicalStats: {
+          totalOccurrences: 1,
+          uniquePrsAffected: 1,
+          sameShaRetryPasses: 0,
+          computedFlakinessScore: flakinessScore,
         },
-        relevant_log_lines: diagnosis.relevant_log_lines,
-        recommended_next_checks: [
-          diagnosis.suggested_next_check,
-          diagnosis.local_repro_command ? `Local repro: ${diagnosis.local_repro_command}` : 'Inspect failure patterns across recent runs.',
-        ].filter(Boolean),
-      },
-    });
+        slicedLogSnippet: sliced.cleanedSnippet,
+      });
+
+      return res.json({
+        signatureHash: signature.signatureHash,
+        detectedFramework: sliced.detectedFramework,
+        detectedExitCode: sliced.detectedExitCode,
+        flakinessScore,
+        provider: diagnosis.telemetry?.provider,
+        isFallback: diagnosis.telemetry?.isFallback ?? false,
+        diagnosis: {
+          ...diagnosis,
+          root_cause_clues: diagnosis.root_cause_clues,
+          likely_flaky_test: {
+            ...diagnosis.likely_flaky_test,
+            is_flaky: diagnosis.likely_flaky_test.is_likely_flaky,
+            confidence: flakinessScore,
+            test_name: diagnosis.likely_flaky_test.test_name || stepName,
+          },
+          relevant_log_lines: diagnosis.relevant_log_lines,
+          recommended_next_checks: [
+            diagnosis.suggested_next_check,
+            diagnosis.local_repro_command ? `Local repro: ${diagnosis.local_repro_command}` : 'Inspect failure patterns across recent runs.',
+          ].filter(Boolean),
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
   });
 
   return router;

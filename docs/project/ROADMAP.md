@@ -10,7 +10,7 @@ The Hopper development roadmap tracks the evolution of the platform from local p
 flowchart LR
     P1["Phase 1: Engine Baseline<br/>(COMPLETED)"] --> P2["Phase 2: Vercel & Outbox<br/>(COMPLETED)"]
     P2 --> P3["Phase 3: AI Gateway & Groq/NIM<br/>(COMPLETED)"]
-    P3 --> P4["Phase 4: Consolidation<br/>(ACTIVE)"]
+    P3 --> P4["Phase 4: Consolidation<br/>(COMPLETED)"]
     P4 --> P5["Phase 5: Cloud Provisioning<br/>(NEXT)"]
     P5 --> P6["Phase 6: Auto-Fix PRs<br/>(FUTURE)"]
 ```
@@ -47,7 +47,7 @@ flowchart LR
 - [x] Denormalized `workspace_id` onto leaf tables (`0011`) for optimized Row-Level Security evaluation.
 - [x] Automated test suite expanded to 246 backend tests and 34 frontend tests (100% passing).
 
-### Phase 4: Repository Consolidation & Single-Agent Governance (CURRENT)
+### Phase 4: Repository Consolidation & Single-Agent Governance (COMPLETED)
 - [x] Establish single primary AI development agent model (`AGENTS.md`).
 - [x] Eliminate all redundant, conflicting, and root-level duplicate phase reports.
 - [x] Create comprehensive, authoritative documentation hierarchy in `docs/`:
@@ -69,13 +69,14 @@ flowchart LR
 - [x] Rewrite root `README.md` as an approachable developer introduction.
 
 ### Phase 5: Production Account Provisioning & Live SaaS Launch (NEXT)
-- [ ] Commit standard Apache-2.0 `LICENSE` file to repository root.
-- [ ] Create production Supabase project and apply migrations `0001` to `0014`.
+- [x] Commit standard Apache-2.0 `LICENSE` file to repository root.
+- [ ] Create production Supabase project and apply migrations `0001` to `0016`.
 - [ ] Register official GitHub App in GitHub Developer Settings; generate private key `.pem`.
 - [ ] Configure Stripe production products ($9 Pro Dev, $29 Team) and webhook signing secret.
 - [ ] Deploy preview and production environments to Vercel.
 - [ ] Conduct live webhook delivery test with a public GitHub test repository.
 - [ ] Verify sticky PR comment generation in live GitHub Actions workflow.
+- [ ] Close the P1 release gates in `docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md` (restore drill, observability, live integrations, cookie-only session token).
 
 ### Phase 6: Automated Fix Pull Requests & Ecosystem Expansion (FUTURE)
 - [ ] **Automated Fix PR Branching:** Allow Hopper to generate a new git branch and open a ready-to-merge pull request with the suggested code fix.

@@ -161,6 +161,9 @@ The schema is managed through forward-only, idempotent migrations in `backend/su
 | **0011** | `0011_denormalize_workspace_id_and_leaf_rls.sql` | Denormalized `workspace_id` on leaf tables (`failure_signatures`, `workflow_failures`, `diagnostic_reports`) for direct RLS enforcement |
 | **0012** | `0012_organization_ai_budget_ledgers.sql` | Per-tenant and per-workspace AI expenditure tracking |
 | **0013** | `0013_github_integration_and_rate_limiting.sql` | GitHub installation sync metadata and per-installation rate limiting |
+| **0014** | `0014_ai_gateway_and_circuit_breakers.sql` | `ai_gateway_requests`, `ai_circuit_breakers` — provider telemetry and breaker state |
+| **0015** | `0015_onboarding_guidance_state.sql` | `user_onboarding_states` — per-user tours, suppression and expiry |
+| **0016** | `0016_close_anonymous_access_and_cover_infrastructure_tables.sql` | Revokes `anon`/`authenticated` grants on `public`, enables RLS on the six infrastructure tables, adds `hopper_app` policies |
 
 ---
 
@@ -225,3 +228,5 @@ Hopper implements strict Row-Level Security:
 2. **Workspace-Scoped Policies:** Users can only query rows belonging to workspaces where they hold an active membership in `workspace_members`.
 3. **Denormalized Leaf RLS:** Migration `0011` denormalized `workspace_id` onto `failure_signatures`, `workflow_failures`, and `diagnostic_reports` so queries filter directly on `workspace_id = current_setting('app.current_workspace_id', true)::uuid` without requiring expensive multi-table joins.
 4. **Dedicated Runtime Role:** Migration `0008` established `hopper_app`, a dedicated non-superuser PostgreSQL role. Connections set transaction-local context (`SET LOCAL app.current_user_id` and `SET LOCAL app.current_workspace_id`), preventing tenant context leakage across pooled database connections.
+5. **Infrastructure Table Coverage:** Migration `0016` enables RLS on `hopper_job_queue`, `hopper_job_dead_letters`, `hopper_webhook_deliveries`, `hopper_rate_limits`, `hopper_processed_events`, and `hopper_diagnosis_locks`, with explicit `TO hopper_app` policies.
+6. **No PostgREST Table Access:** Migration `0016` revokes all `public`-schema table, sequence, and function grants from `anon` and `authenticated` (including default privileges). The Express API is the sole data path; the frontend uses Supabase only for session management. `backend/tests/rls-coverage.test.ts` guards this configuration.

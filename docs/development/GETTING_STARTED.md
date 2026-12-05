@@ -82,7 +82,7 @@ npm run dev
 ```
 
 The orchestrator (`scripts/local/start.mjs`) automatically:
-1. Detects port conflicts on `3000` (backend) and `3001`/`5173` (frontend).
+1. Detects port conflicts on `3000` (backend) and `5173` (frontend).
 2. Verifies PostgreSQL connectivity.
 3. Spawns the Express backend API on `http://localhost:3000`.
 4. Spawns the local durable queue worker.

@@ -167,9 +167,27 @@ describe('Phase C: Workspace-Organization Bridge & Decoupled Routers', () => {
           AssertionError: Expected 200 to equal 401
       `;
 
+      const suffix = Math.floor(Math.random() * 899999 + 100000).toString();
+      const adhocUserId = `88888888-0000-4000-8000-${suffix}000008`;
+      const ah = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+      const ap = Buffer.from(
+        JSON.stringify({
+          sub: adhocUserId,
+          email: `adhoc_${suffix}@example.com`,
+          aud: 'authenticated',
+          role: 'authenticated',
+          exp: Math.floor(Date.now() / 1000) + 3600,
+        })
+      ).toString('base64url');
+      const asig = crypto.createHmac('sha256', DEFAULT_DEV_JWT_SECRET).update(`${ah}.${ap}`).digest('base64url');
+      const adhocToken = `${ah}.${ap}.${asig}`;
+
       const res = await fetch(`http://127.0.0.1:${port}/api/diagnose/adhoc`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adhocToken}`,
+        },
         body: JSON.stringify({
           rawLog: sampleLog,
           jobName: 'test',
