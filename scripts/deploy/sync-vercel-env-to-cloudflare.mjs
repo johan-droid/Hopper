@@ -129,10 +129,16 @@ function main() {
 
     const parsed = parseDotEnv(fs.readFileSync(pulledEnvPath, 'utf8'));
     const secretsPayload = {};
+    const redactedByVercel = [];
 
     for (const key of BACKEND_SECRET_KEYS) {
-      if (parsed[key] && parsed[key].length > 0) {
-        secretsPayload[key] = parsed[key];
+      const val = parsed[key];
+      if (val === '[SENSITIVE]') {
+        redactedByVercel.push(key);
+        continue;
+      }
+      if (val && val.length > 0) {
+        secretsPayload[key] = val;
       }
     }
 
@@ -142,24 +148,48 @@ function main() {
       secretsPayload.CORS_ALLOWED_ORIGINS = opts.origin;
     } else {
       for (const originKey of ['APP_URL', 'FRONTEND_URL', 'CORS_ALLOWED_ORIGINS']) {
-        if (parsed[originKey]) {
+        if (parsed[originKey] === '[SENSITIVE]') {
+          redactedByVercel.push(originKey);
+        } else if (parsed[originKey]) {
           secretsPayload[originKey] = parsed[originKey];
         }
       }
       console.warn(
-        '[cf:sync-env] WARN: `--origin https://<worker-url>` was omitted; retaining Vercel URL values for APP_URL/FRONTEND_URL/CORS_ALLOWED_ORIGINS.'
+        '[cf:sync-env] WARN: `--origin https://<worker-url>` was omitted; retaining Vercel URL values where readable.'
+      );
+    }
+
+    if (redactedByVercel.length > 0) {
+      console.error(
+        `[cf:sync-env] ERROR: Vercel marked ${redactedByVercel.length} variable(s) as "sensitive" and redacted them as "[SENSITIVE]":\n  ${redactedByVercel.join(', ')}\n` +
+          'Vercel intentionally blocks reading back "sensitive" variables via CLI/API after creation.\n' +
+          'Recover the original secret values from your password manager / Supabase / GitHub App / Groq / NVIDIA dashboards\n' +
+          'and upload them directly via `npx wrangler secret put <KEY>` or `npx wrangler secret bulk <secrets.json>`.'
       );
     }
 
     const keys = Object.keys(secretsPayload).sort();
     console.log(
-      `[cf:sync-env] Prepared ${keys.length} Worker secret keys (values hidden): ${keys.join(', ')}`
+      `[cf:sync-env] Prepared ${keys.length} readable Worker secret keys (values hidden): ${keys.join(', ') || '(none)'}`
     );
 
-    const presentPublic = FRONTEND_PUBLIC_KEYS.filter((k) => Boolean(parsed[k]));
-    console.log(
-      `[cf:sync-env] Frontend build-time public keys present in Vercel (${presentPublic.join(', ')}). Ensure these are also configured in Cloudflare Workers Builds -> Build variables.`
-    );
+    const presentPublic = FRONTEND_PUBLIC_KEYS.filter((k) => parsed[k] && parsed[k] !== '[SENSITIVE]');
+    const redactedPublic = FRONTEND_PUBLIC_KEYS.filter((k) => parsed[k] === '[SENSITIVE]');
+    if (presentPublic.length > 0) {
+      console.log(
+        `[cf:sync-env] Frontend build-time public keys present in Vercel (${presentPublic.join(', ')}). Ensure these are also configured in Cloudflare Workers Builds -> Build variables.`
+      );
+    }
+    if (redactedPublic.length > 0) {
+      console.warn(
+        `[cf:sync-env] Frontend build-time public keys also marked [SENSITIVE] in Vercel: ${redactedPublic.join(', ')}. Configure them manually in Cloudflare Workers Builds.`
+      );
+    }
+
+    if (redactedByVercel.length > 0 && keys.filter((k) => !['APP_URL', 'FRONTEND_URL', 'CORS_ALLOWED_ORIGINS'].includes(k)).length === 0) {
+      console.error('[cf:sync-env] Aborting upload so "[SENSITIVE]" placeholders do not overwrite Worker secrets.');
+      process.exit(1);
+    }
 
     if (opts.dryRun) {
       console.log('[cf:sync-env] Dry-run enabled; skipping `wrangler secret bulk`.');
