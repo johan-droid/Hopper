@@ -237,7 +237,7 @@ export const TourSpotlightOverlay: React.FC = () => {
           {/* Subtle spotlight ring */}
           <div
             data-testid="tour-spotlight"
-            className={`pointer-events-none fixed rounded-lg border-2 border-accent shadow-[0_0_0_2px_rgba(6,182,212,0.18)] ${transitionClass}`}
+            className={`pointer-events-none fixed rounded-lg border-2 border-accent shadow-glow-accent ${transitionClass}`}
             style={{
               top: targetRect.top,
               left: targetRect.left,
@@ -281,7 +281,7 @@ export const TourSpotlightOverlay: React.FC = () => {
         {/* Header & Progress */}
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <p className="text-[10px] font-medium uppercase tracking-wider text-accent">
+            <p className="text-xs font-medium text-accent">
               {activeTour.title}
             </p>
             <h3 id="tour-step-title" className="mt-0.5 text-sm font-semibold text-ink">
@@ -305,20 +305,20 @@ export const TourSpotlightOverlay: React.FC = () => {
 
         {/* Progress Bar */}
         <div className="mt-3">
-          <div className="flex items-center justify-between text-[11px] text-ink-muted" aria-live="polite">
+          <div className="flex items-center justify-between text-xs text-ink-muted" aria-live="polite">
             <span>
               Step {activeStepIndex + 1} of {totalSteps}
             </span>
-            <span>{progressPct}%</span>
+            <span className="tabular-nums">{progressPct}%</span>
           </div>
           <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-inset">
             <div
               className={
                 reducedMotion
-                  ? 'h-full rounded-full bg-accent'
-                  : 'h-full rounded-full bg-accent transition-[width] duration-panel ease-standard'
+                  ? 'h-full w-full origin-left rounded-full bg-accent'
+                  : 'h-full w-full origin-left rounded-full bg-accent transition-transform duration-panel ease-standard'
               }
-              style={{ width: `${progressPct}%` }}
+              style={{ transform: `scaleX(${progressPct / 100})` }}
             />
           </div>
         </div>

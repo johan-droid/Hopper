@@ -18,7 +18,7 @@ import {
   Skeleton,
   StatusDot,
 } from '../../components/ui/primitives';
-import { AreaChart, HealthRing, StackedBand } from '../../components/ui/Chart';
+import { AreaChart, StackedBand } from '../../components/ui/Chart';
 import { DataTable } from '../../components/ui/DataTable';
 import { bucketByDay } from '../../lib/filters';
 import { flakinessLabel, formatRelativeTime, shortSha } from '../../lib/format';
@@ -131,7 +131,7 @@ const OverviewPage: React.FC = () => {
       items.push({
         id: `signature-${topSignature.hash}`,
         title: `Repeat signature ${topSignature.hash.slice(0, 12)}`,
-        detail: `${topSignature.count}× seen · ${topSignature.category}`,
+        detail: `${topSignature.count}× seen, ${topSignature.category}`,
         to: ROUTES.investigation(topSignature.hash),
         tone: tone.tone,
       });
@@ -223,8 +223,8 @@ const OverviewPage: React.FC = () => {
         title="Overview"
         description={
           workspace
-            ? `How CI is behaving across ${workspace.name} — the verdict first, evidence underneath.`
-            : 'How CI is behaving across your repositories — the verdict first, evidence underneath.'
+            ? `How CI is behaving across ${workspace.name}: the verdict first, evidence underneath.`
+            : 'How CI is behaving across your repositories: the verdict first, evidence underneath.'
         }
         actions={
           <>
@@ -246,25 +246,21 @@ const OverviewPage: React.FC = () => {
 
       {/* Layer 3: the verdict surface the whole page hangs from. */}
       <div className="grid gap-4 lg:grid-cols-12" data-tour="overview-health">
-        <Card variant="focus" className="relative flex flex-col overflow-hidden lg:col-span-7">
-          <div
-            aria-hidden
-            className="pointer-events-none absolute -left-24 -top-32 h-64 w-64 rounded-full bg-accent/10 blur-3xl"
-          />
+        <Card variant="focus" className="flex flex-col overflow-hidden lg:col-span-7">
           {/* The verdict centres in whatever height the row takes. */}
-          <div className="relative flex flex-1 items-center px-5 pb-4 pt-5">
+          <div className="flex flex-1 items-center px-5 pb-5 pt-5">
             {loadingFeed ? (
-              <div className="flex items-center gap-4">
-                <Skeleton className="h-[72px] w-[72px] shrink-0 rounded-full" />
+              <div className="flex items-center gap-5">
+                <Skeleton className="h-14 w-20 shrink-0 rounded-md" />
                 <div className="flex-1 space-y-2">
                   <Skeleton className="h-5 w-44" />
                   <Skeleton className="h-3.5 w-full max-w-md" />
                 </div>
               </div>
             ) : summary.score === null ? (
-              <div className="flex items-center gap-4">
-                <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-hairline bg-inset font-mono text-sm text-ink-muted">
-                  —
+              <div className="flex items-center gap-5">
+                <span className="flex h-14 min-w-[4.5rem] shrink-0 items-center justify-center rounded-md border border-hairline bg-inset px-3 font-mono text-2xl text-ink-muted tabular-nums">
+                  --
                 </span>
                 <div className="min-w-0">
                   <h2 className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink">
@@ -280,8 +276,25 @@ const OverviewPage: React.FC = () => {
                 </div>
               </div>
             ) : (
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-                <HealthRing percent={summary.score} tone={summary.verdict.tone} size={72} />
+              <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                <div className="flex shrink-0 flex-col rounded-md border border-hairline bg-inset px-4 py-3">
+                  <span className="text-[11px] font-medium text-ink-muted">Health score</span>
+                  <div className="mt-1 flex items-baseline gap-1">
+                    <span
+                      className={
+                        'font-mono text-[40px] font-semibold leading-none tracking-display tabular-nums ' +
+                        (summary.verdict.tone === 'danger'
+                          ? 'text-danger'
+                          : summary.verdict.tone === 'warning'
+                            ? 'text-warning'
+                            : 'text-ink')
+                      }
+                    >
+                      {Math.round(summary.score)}
+                    </span>
+                    <span className="font-mono text-xs text-ink-muted tabular-nums">/ 100</span>
+                  </div>
+                </div>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="inline-flex items-center gap-1.5 text-base font-semibold tracking-[-0.01em] text-ink">
@@ -310,38 +323,38 @@ const OverviewPage: React.FC = () => {
                   </div>
                   <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
                     {summary.verdict.sentence}{' '}
-                    <span className="text-ink-muted">· {summary.trendSentence}</span>
+                    <span className="text-ink-muted">{summary.trendSentence}</span>
                   </p>
                 </div>
               </div>
             )}
           </div>
 
-          <div className="relative flex flex-wrap items-center justify-between gap-3 border-t border-hairline px-5 py-3">
-            <dl className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[11px]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline px-5 py-3">
+            <dl className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
               <div className="flex items-center gap-2">
-                <dt className="text-ink-faint">Failures in window</dt>
+                <dt className="text-ink-muted">Failures in window</dt>
                 <dd className="font-mono tabular-nums text-ink">
-                  {loadingFeed ? '—' : failures.length}
+                  {loadingFeed ? '--' : failures.length}
                 </dd>
               </div>
               <div className="flex items-center gap-2">
-                <dt className="text-ink-faint">Stored diagnoses</dt>
+                <dt className="text-ink-muted">Stored diagnoses</dt>
                 <dd className="font-mono tabular-nums text-ink">
-                  {diagnosesQuery.isLoading ? '—' : diagnoses.length}
+                  {diagnosesQuery.isLoading ? '--' : diagnoses.length}
                 </dd>
               </div>
               <div className="flex items-center gap-2">
-                <dt className="text-ink-faint">Repeat share</dt>
+                <dt className="text-ink-muted">Repeat share</dt>
                 <dd className="font-mono tabular-nums text-ink">
-                  {summary.repeatShare === null ? '—' : `${Math.round(summary.repeatShare * 100)}%`}
+                  {summary.repeatShare === null ? '--' : `${Math.round(summary.repeatShare * 100)}%`}
                 </dd>
               </div>
             </dl>
 
             <div className="flex shrink-0 items-center gap-3">
               {refreshedLabel ? (
-                <span className="hidden text-[10px] text-ink-faint sm:inline">
+                <span className="hidden text-[11px] text-ink-faint sm:inline">
                   Updated {refreshedLabel}
                 </span>
               ) : null}
@@ -357,7 +370,7 @@ const OverviewPage: React.FC = () => {
                     aria-pressed={windowDays === option.days}
                     onClick={() => setWindowDays(option.days)}
                     className={
-                      'px-2.5 py-1 text-[11px] font-medium transition-[color,background-color] duration-fast ease-standard ' +
+                      'px-2.5 py-1 text-xs font-medium transition-[color,background-color] duration-fast ease-standard ' +
                       (windowDays === option.days
                         ? 'bg-overlay text-ink'
                         : 'text-ink-muted hover:bg-overlay/50 hover:text-ink-secondary')
@@ -401,7 +414,7 @@ const OverviewPage: React.FC = () => {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-xs font-medium text-ink">{item.title}</span>
-                      <span className="mt-0.5 block truncate text-[11px] text-ink-muted">
+                      <span className="mt-0.5 block truncate text-xs text-ink-muted">
                         {item.detail}
                       </span>
                     </span>
@@ -435,7 +448,7 @@ const OverviewPage: React.FC = () => {
               tone={summary.verdict.tone === 'danger' ? 'danger' : 'accent'}
               height={145}
               className="page-enter"
-              emptyMessage="No failures were recorded in this window — the flat line you want."
+              emptyMessage="No failures were recorded in this window: the flat line you want."
             />
           )}
         </Card>
@@ -461,9 +474,10 @@ const OverviewPage: React.FC = () => {
             actions={
               <Link
                 to={ROUTES.activity}
-                className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
               >
-                All activity <span aria-hidden>→</span>
+                View activity
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
               </Link>
             }
           />
@@ -477,7 +491,7 @@ const OverviewPage: React.FC = () => {
                   <div className="min-w-0">
                     <p className="truncate font-medium text-ink">{row.repoFullName}</p>
                     <p className="truncate text-[11px] text-ink-muted">
-                      {row.workflowName ?? 'Workflow'} · {row.jobName ?? 'job'}
+                      {row.workflowName ?? 'Workflow'} / {row.jobName ?? 'job'}
                     </p>
                   </div>
                 ),
@@ -540,9 +554,10 @@ const OverviewPage: React.FC = () => {
             actions={
               <Link
                 to={ROUTES.trends}
-                className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
               >
-                Reliability <span aria-hidden>→</span>
+                View reliability
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
               </Link>
             }
           />
@@ -562,31 +577,36 @@ const OverviewPage: React.FC = () => {
               {signatures.map((signature) => {
                 const tone = flakinessLabel(signature.score);
                 return (
-                  <li key={signature.hash} className="px-5 py-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="min-w-0 truncate font-mono text-[11px] text-ink-secondary">
-                        {signature.hash}
-                      </p>
-                      <Badge tone={tone.tone}>{tone.label}</Badge>
-                    </div>
-                    <div className="mt-2 flex items-center gap-3">
-                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-overlay" aria-hidden>
-                        <div
-                          className={
-                            'h-full rounded-full ' +
-                            (tone.tone === 'danger'
-                              ? 'bg-danger/70'
-                              : tone.tone === 'warning'
-                                ? 'bg-warning/70'
-                                : 'bg-ink-muted/50')
-                          }
-                          style={{ width: `${Math.min(100, Math.max(3, signature.score))}%` }}
-                        />
+                  <li key={signature.hash}>
+                    <Link
+                      to={ROUTES.investigation(signature.hash)}
+                      className="block px-5 py-3 transition-colors duration-fast ease-standard hover:bg-accent/[0.045]"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="min-w-0 truncate font-mono text-xs text-ink-secondary">
+                          {signature.hash}
+                        </p>
+                        <Badge tone={tone.tone}>{tone.label}</Badge>
                       </div>
-                      <span className="shrink-0 text-[10px] text-ink-muted">
-                        {signature.category} · seen {signature.count}×
-                      </span>
-                    </div>
+                      <div className="mt-2 flex items-center gap-3">
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-overlay" aria-hidden>
+                          <div
+                            className={
+                              'h-full rounded-full ' +
+                              (tone.tone === 'danger'
+                                ? 'bg-danger/70'
+                                : tone.tone === 'warning'
+                                  ? 'bg-warning/70'
+                                  : 'bg-ink-muted/50')
+                            }
+                            style={{ width: `${Math.min(100, Math.max(3, signature.score))}%` }}
+                          />
+                        </div>
+                        <span className="shrink-0 text-[11px] tabular-nums text-ink-muted">
+                          {signature.category}, seen {signature.count}×
+                        </span>
+                      </div>
+                    </Link>
                   </li>
                 );
               })}

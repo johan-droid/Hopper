@@ -67,7 +67,7 @@ export function DataTable<T>({
                 scope="col"
                 aria-sort={column.sortDirection}
                 className={cn(
-                  'whitespace-nowrap px-4 py-2.5 text-[10px] font-semibold uppercase tracking-eyebrow text-ink-faint',
+                  'whitespace-nowrap px-4 py-2.5 text-xs font-medium text-ink-muted',
                   column.hideOnMobile && 'hidden md:table-cell',
                   column.className
                 )}
@@ -138,7 +138,7 @@ export const SortHeader: React.FC<SortHeaderProps> = ({ label, direction, onTogg
     type="button"
     onClick={onToggle}
     className={cn(
-      'group inline-flex items-center gap-1 rounded text-[10px] font-semibold uppercase tracking-eyebrow transition-colors duration-fast ease-standard',
+      'group inline-flex items-center gap-1 rounded text-xs font-medium transition-colors duration-fast ease-standard',
       direction ? 'text-ink' : 'text-ink-muted hover:text-ink-secondary'
     )}
   >
@@ -180,7 +180,7 @@ export const Pagination: React.FC<PaginationProps> = ({
       className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-4 py-2.5 text-xs text-ink-muted"
     >
       <span>
-        {start}–{end} of {totalItems}
+        {start} to {end} of {totalItems}
       </span>
       <div className="flex items-center gap-1.5">
         <Button

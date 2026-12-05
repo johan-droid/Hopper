@@ -89,7 +89,7 @@ const SettingsPage: React.FC = () => {
         </InlineNotice>
         <InlineNotice tone="neutral" title="Workspace switching">
           Use the selector in the sidebar. The selection is a UI preference and is re-validated against
-          the server's workspace list on every load, so a stale id cannot address another tenant.
+          the server’s workspace list on every load, so a stale id cannot address another tenant.
         </InlineNotice>
       </div>
     </>

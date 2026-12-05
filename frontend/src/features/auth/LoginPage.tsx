@@ -11,7 +11,6 @@ import {
   Button,
   Card,
   InlineNotice,
-  Badge,
 } from '../../components/ui/primitives';
 import { DotGridBackground } from '../../components/ui/DotGridBackground';
 import { GithubIcon } from '../../components/ui/primitives';
@@ -128,20 +127,17 @@ export const LoginPage: React.FC = () => {
       <DotGridBackground glowColor="cyan" />
 
       {/* Top Header: Identity & Back Navigation */}
-      <header className="relative z-10 w-full border-b border-hairline/60 bg-canvas/40 backdrop-blur-md">
+      <header className="relative z-10 w-full border-b border-hairline bg-base">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
           <Link
             to={ROUTES.landing}
             className="group inline-flex items-center gap-2.5 text-sm font-semibold tracking-tight text-ink transition-colors hover:text-accent"
             aria-label="Hopper Home"
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-accent-contrast shadow-md shadow-accent/20 ring-1 ring-white/10 transition-transform duration-200 group-hover:scale-105">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-accent-contrast transition-transform duration-fast group-hover:scale-105">
               <Zap className="h-4 w-4" aria-hidden="true" />
             </span>
             <span className="font-semibold text-base tracking-tight text-ink">Hopper</span>
-            <Badge tone="neutral" mono className="text-[10px] uppercase tracking-wider hidden sm:inline-flex">
-              Auth Gateway
-            </Badge>
           </Link>
 
           <Link
@@ -149,7 +145,7 @@ export const LoginPage: React.FC = () => {
             className="inline-flex items-center gap-1.5 text-xs text-ink-secondary transition-colors hover:text-ink"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Return to Overview</span>
+            <span>Return to overview</span>
           </Link>
         </div>
       </header>
@@ -157,16 +153,10 @@ export const LoginPage: React.FC = () => {
       {/* Main Centered Authentication Composition */}
       <main className="relative z-10 flex flex-1 items-center justify-center px-4 py-12 sm:px-6">
         <div className="w-full max-w-md">
-          <Card className="relative overflow-hidden border-hairline/80 bg-raised/90 p-7 shadow-2xl backdrop-blur-xl sm:p-9">
-            {/* Signature top accent line */}
-            <div
-              className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-accent to-transparent"
-              aria-hidden="true"
-            />
-
+          <Card className="relative overflow-hidden border-hairline bg-raised p-7 shadow-e2 sm:p-9">
             {/* Header */}
             <div className="text-center">
-              <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-hairline bg-inset text-ink shadow-inner">
+              <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-hairline bg-inset text-ink">
                 <GithubIcon className="h-6 w-6" />
               </div>
               <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
@@ -191,15 +181,15 @@ export const LoginPage: React.FC = () => {
 
             {authStep === 'exchanging' ? (
               <div className="mt-6 flex items-center justify-center gap-2.5 rounded-lg border border-hairline bg-inset/80 p-3 text-xs text-ink-secondary" role="status" aria-live="polite">
-                <Loader2 className="h-4 w-4 animate-spin text-accent" />
-                <span>Completing GitHub authentication...</span>
+                <Loader2 className="h-4 w-4 motion-safe:animate-spin text-accent" />
+                <span>Completing GitHub authentication…</span>
               </div>
             ) : null}
 
             {authStep === 'success' ? (
               <div className="mt-6 flex items-center justify-center gap-2.5 rounded-lg border border-accent/30 bg-accent/10 p-3 text-xs text-accent" role="status" aria-live="polite">
                 <CheckCircle2 className="h-4 w-4" />
-                <span>Authentication successful. Entering Hopper...</span>
+                <span>Authentication successful. Entering Hopper…</span>
               </div>
             ) : null}
 
@@ -208,18 +198,18 @@ export const LoginPage: React.FC = () => {
               <Button
                 type="button"
                 variant="primary"
-                className="group relative flex w-full h-12 items-center justify-center gap-3 rounded-lg bg-accent px-4 text-sm font-semibold text-accent-contrast shadow-lg shadow-accent/10 transition-all duration-200 hover:bg-accent/90 hover:shadow-accent/20 focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-60"
+                className="group relative flex w-full h-12 items-center justify-center gap-3 rounded-lg bg-accent px-4 text-sm font-semibold text-accent-contrast transition-[background-color,opacity] duration-fast hover:bg-accent-bright focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-60"
                 onClick={handleGitHubOAuth}
                 loading={busy || authStep === 'redirecting'}
                 disabled={busy || authStep === 'redirecting' || authStep === 'exchanging' || authStep === 'success'}
                 aria-label="Continue with GitHub"
               >
-                <GithubIcon className="h-5 w-5 shrink-0 transition-transform group-hover:scale-110" />
+                <GithubIcon className="h-5 w-5 shrink-0" />
                 <span>
                   {authStep === 'redirecting'
-                    ? 'Connecting to GitHub...'
+                    ? 'Connecting to GitHub…'
                     : authStep === 'exchanging'
-                    ? 'Authenticating...'
+                    ? 'Authenticating…'
                     : 'Continue with GitHub'}
                 </span>
               </Button>
@@ -243,8 +233,8 @@ export const LoginPage: React.FC = () => {
 
             {/* Legal / Policy Footer */}
             <div className="mt-6 border-t border-hairline/60 pt-4 text-center">
-              <p className="text-[11px] text-ink-muted">
-                By signing in, you agree to Hopper's{' '}
+              <p className="text-xs text-ink-muted">
+                By signing in, you agree to Hopper’s{' '}
                 <span className="text-ink-secondary">Terms of Service</span> and{' '}
                 <span className="text-ink-secondary">Security Protocol</span>.
               </p>
@@ -255,7 +245,7 @@ export const LoginPage: React.FC = () => {
 
       {/* Footer */}
       <footer className="relative z-10 w-full border-t border-hairline/40 py-4 text-center text-xs text-ink-muted">
-        <p>Hopper CI/CD Failure Diagnosis Engine · Apache-2.0</p>
+        <p>Hopper CI/CD Failure Diagnosis Engine (Apache-2.0)</p>
       </footer>
     </div>
   );

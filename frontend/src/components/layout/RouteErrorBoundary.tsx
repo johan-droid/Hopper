@@ -32,26 +32,15 @@ export const RouteErrorBoundary: React.FC = () => {
   return (
     <div className="flex min-h-screen w-full items-center justify-center bg-canvas px-4 py-12 text-ink selection:bg-accent/20">
       <div className="w-full max-w-lg">
-        <Card className="relative overflow-hidden border-hairline/80 bg-raised p-6 shadow-2xl sm:p-8">
-          {/* Subtle accent border at top */}
-          <div
-            className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-danger via-rose-500 to-accent"
-            aria-hidden="true"
-          />
-
+        <Card className="relative overflow-hidden border-hairline/80 bg-raised p-6 shadow-e3 sm:p-8">
           <div className="flex items-start gap-4">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-danger/30 bg-danger/10 text-danger">
               <AlertTriangle className="h-6 w-6" aria-hidden="true" />
             </div>
 
             <div className="min-w-0 flex-1">
-              {status ? (
-                <span className="font-mono text-xs font-semibold uppercase tracking-wider text-danger">
-                  Error {status}
-                </span>
-              ) : null}
               <h1 className="text-xl font-bold tracking-tight text-ink sm:text-2xl">
-                {title}
+                {status ? `${title} (${status})` : title}
               </h1>
               <p className="mt-2 text-xs leading-relaxed text-ink-secondary sm:text-sm">
                 {isChunkLoadError
@@ -63,12 +52,12 @@ export const RouteErrorBoundary: React.FC = () => {
 
           {/* Collapsible stack details in dev */}
           {process.env.NODE_ENV !== 'production' && details ? (
-            <div className="mt-5 rounded-lg border border-hairline bg-inset p-3 font-mono text-[11px] text-ink-muted">
-              <div className="mb-1.5 flex items-center gap-1.5 text-xs text-ink-secondary">
+            <div className="mt-5 rounded-lg border border-hairline bg-inset p-3 text-xs text-ink-muted">
+              <div className="mb-1.5 flex items-center gap-1.5 font-medium text-ink-secondary">
                 <Terminal className="h-3.5 w-3.5" />
                 <span>Debug Stack Trace</span>
               </div>
-              <pre className="max-h-36 overflow-auto whitespace-pre-wrap leading-relaxed">
+              <pre className="max-h-36 overflow-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed">
                 {details}
               </pre>
             </div>

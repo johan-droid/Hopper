@@ -66,13 +66,13 @@ export const WorkflowVisualizer: React.FC<{ className?: string }> = ({ className
       {/* Header bar */}
       <div className="flex items-center justify-between border-b border-hairline/60 pb-3">
         <div className="flex items-center gap-2">
-          <span className="flex h-2 w-2 rounded-full bg-cyan-400 motion-safe:animate-pulse" />
-          <span className="font-mono text-[11px] font-medium tracking-wide uppercase text-ink-muted">
-            Failure Diagnosis Pipeline
+          <span className="flex h-2 w-2 rounded-full bg-accent" aria-hidden />
+          <span className="text-xs font-medium text-ink-secondary">
+            Failure diagnosis pipeline
           </span>
         </div>
-        <span className="font-mono text-[10px] text-ink-muted bg-inset/80 px-2 py-0.5 rounded border border-hairline">
-          v2.0-engine
+        <span className="text-[11px] tabular-nums text-ink-muted bg-inset/80 px-2 py-0.5 rounded border border-hairline">
+          5 stages
         </span>
       </div>
 
@@ -95,9 +95,9 @@ export const WorkflowVisualizer: React.FC<{ className?: string }> = ({ className
             >
               {/* Step indicator circle */}
               <div
-                className={`relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border text-xs font-mono transition-transform duration-200 group-hover:scale-105 ${
+                className={`relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border text-xs font-mono transition-colors duration-fast ${
                   isFinal
-                    ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-400'
+                    ? 'border-accent/40 bg-accent/10 text-accent'
                     : 'border-hairline bg-inset text-ink-secondary group-hover:text-accent group-hover:border-accent/40'
                 }`}
               >
@@ -108,20 +108,20 @@ export const WorkflowVisualizer: React.FC<{ className?: string }> = ({ className
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-[10px] text-ink-muted">{step.number}</span>
+                    <span className="font-mono text-[11px] tabular-nums text-ink-muted">{step.number}</span>
                     <h2 className="text-xs font-medium text-ink tracking-tight">{step.title}</h2>
                   </div>
                   <span
-                    className={`font-mono text-[9px] px-1.5 py-0.5 rounded border uppercase tracking-wider ${
+                    className={`text-[11px] px-2 py-0.5 rounded border ${
                       isFinal
-                        ? 'border-cyan-500/30 bg-cyan-500/10 text-cyan-400'
+                        ? 'border-accent/30 bg-accent/10 text-accent'
                         : 'border-hairline bg-inset text-ink-muted'
                     }`}
                   >
                     {step.tag}
                   </span>
                 </div>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-ink-secondary">
+                <p className="mt-0.5 text-xs leading-relaxed text-ink-secondary">
                   {step.detail}
                 </p>
               </div>
@@ -132,8 +132,8 @@ export const WorkflowVisualizer: React.FC<{ className?: string }> = ({ className
 
       {/* Evidence-First Callout */}
       <div className="mt-3 flex items-start gap-2.5 rounded-lg border border-hairline/60 bg-inset/70 p-3">
-        <ShieldCheck className="h-4 w-4 shrink-0 text-cyan-400 mt-0.5" />
-        <div className="text-[11px] leading-relaxed text-ink-secondary">
+        <ShieldCheck className="h-4 w-4 shrink-0 text-accent mt-0.5" />
+        <div className="text-xs leading-relaxed text-ink-secondary">
           <strong className="font-medium text-ink">Evidence-First Guarantee:</strong>{' '}
           Every diagnosis cites verifiable log line numbers and concrete stack frames.{' '}
           <span className="text-ink">Zero speculative hallucination.</span>

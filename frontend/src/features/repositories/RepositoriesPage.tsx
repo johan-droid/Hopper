@@ -231,7 +231,7 @@ const RepositoriesPage: React.FC = () => {
                     <GitBranch className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden />
                     <div className="min-w-0">
                       <p className="truncate font-medium text-ink">{name ?? repository.full_name}</p>
-                      <p className="truncate text-[10px] text-ink-muted">{owner ?? '—'}</p>
+                      <p className="truncate text-[11px] text-ink-muted">{owner ?? '—'}</p>
                     </div>
                   </div>
                 );

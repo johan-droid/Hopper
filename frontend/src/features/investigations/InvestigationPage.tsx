@@ -157,7 +157,7 @@ const InvestigationPage: React.FC = () => {
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge tone={flakinessLabel(signature.flakinessScore).tone === 'danger' ? 'danger' : flakinessLabel(signature.flakinessScore).tone === 'warning' ? 'warning' : 'neutral'}>
-                      {signature.flakinessScore}% · {flakinessLabel(signature.flakinessScore).label}
+                      {signature.flakinessScore}% ({flakinessLabel(signature.flakinessScore).label})
                     </Badge>
                     <Badge tone="neutral" mono>
                       {signature.errorCategory}
@@ -167,7 +167,7 @@ const InvestigationPage: React.FC = () => {
                   <h2 className="mt-2 break-words text-base font-semibold text-ink">
                     {signature.testIdentifier || signature.normalizedTemplate}
                   </h2>
-                  <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-ink-muted">
+                  <div className="mt-1.5 flex items-center gap-1.5 text-xs text-ink-muted">
                     <span className="font-mono">{signature.signatureHash.slice(0, 40)}…</span>
                     <CopyButton value={signature.signatureHash} label="Copy hash" />
                   </div>
@@ -179,8 +179,8 @@ const InvestigationPage: React.FC = () => {
                     ['PRs affected', signature.uniquePrsAffected],
                   ].map(([label, value]) => (
                     <div key={String(label)} className="surface-inset rounded-md px-3 py-2">
-                      <dt className="text-[10px] uppercase tracking-eyebrow text-ink-faint">{label}</dt>
-                      <dd className="mt-0.5 font-mono text-sm font-semibold text-ink">{value}</dd>
+                      <dt className="text-[11px] font-medium text-ink-muted">{label}</dt>
+                      <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-ink">{value}</dd>
                     </div>
                   ))}
                 </dl>
@@ -192,13 +192,13 @@ const InvestigationPage: React.FC = () => {
                 <CardHeader title="Diagnosis" description="Stored root cause and next check." />
                 <div className="space-y-4 px-5 pb-5">
                   <div>
-                    <p className="text-[11px] uppercase tracking-eyebrow text-ink-faint">Root cause clues</p>
+                    <p className="text-xs font-medium text-ink-secondary">Root cause clues</p>
                     <p className="mt-1 text-sm leading-relaxed text-ink">
                       {signature.cachedRootCause ?? 'No diagnosis has been stored for this signature yet.'}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] uppercase tracking-eyebrow text-ink-faint">Suggested next check</p>
+                    <p className="text-xs font-medium text-ink-secondary">Suggested next check</p>
                     <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
                       {signature.cachedNextCheck ?? 'Run the failing job locally and compare the log excerpt below.'}
                     </p>
@@ -214,7 +214,7 @@ const InvestigationPage: React.FC = () => {
               <Card>
                 <CardHeader
                   title="Cross-run evidence"
-                  description={`First seen ${formatDate(signature.firstSeenAt)} · last seen ${formatRelativeTime(signature.lastSeenAt)}`}
+                  description={`First seen ${formatDate(signature.firstSeenAt)}, last seen ${formatRelativeTime(signature.lastSeenAt)}`}
                 />
                 <ul className="divide-y divide-hairline">
                   {signature.crossRunTimeline.length === 0 ? (
@@ -224,7 +224,7 @@ const InvestigationPage: React.FC = () => {
                   ) : (
                     signature.crossRunTimeline.slice(0, 6).map((item, index) => (
                       <li key={`${item.githubRunId}-${index}`} className="px-5 py-3">
-                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
                           <GitCommit className="h-3 w-3 text-ink-muted" aria-hidden />
                           <span className="font-mono text-ink">{item.commitSha.slice(0, 8)}</span>
                           <span className="text-ink-muted">{item.branch}</span>
@@ -235,7 +235,7 @@ const InvestigationPage: React.FC = () => {
                           ) : null}
                           <span className="ml-auto text-ink-muted">{formatRelativeTime(item.failedAt)}</span>
                         </div>
-                        <pre className="surface-inset mt-1.5 max-h-24 overflow-auto whitespace-pre-wrap break-words rounded p-2 font-mono text-[10.5px] leading-relaxed text-ink-secondary">
+                        <pre className="surface-inset mt-1.5 max-h-24 overflow-auto whitespace-pre-wrap break-words rounded p-2 font-mono text-[11px] leading-relaxed text-ink-secondary">
                           {item.sanitizedLogSnippet}
                         </pre>
                       </li>
@@ -330,13 +330,13 @@ const InvestigationPage: React.FC = () => {
             </Field>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[11px] text-ink-muted">
+              <span className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
                 <ContextualHelp
                   title={CONTEXTUAL_HELP_COPY.secretScrubbing.title}
                   body={CONTEXTUAL_HELP_COPY.secretScrubbing.body}
                 />
                 {usedSample
-                  ? 'Example content is loaded — edit or replace it before relying on the result.'
+                  ? 'Example content is loaded. Edit or replace it before relying on the result.'
                   : `${rawLog.length.toLocaleString()} characters`}
               </span>
               <Button type="submit" variant="primary" loading={isDiagnosing} data-tour="diagnose-submit">
@@ -361,11 +361,7 @@ const InvestigationPage: React.FC = () => {
       ) : null}
 
       {activeResult ? (
-        <Card variant="focus" className="relative mt-4 overflow-hidden">
-          <div
-            aria-hidden
-            className="pointer-events-none absolute -right-20 -top-24 h-56 w-56 rounded-full bg-accent/10 blur-3xl"
-          />
+        <Card variant="focus" className="mt-4 overflow-hidden">
           <CardHeader
             title="Diagnosis result"
             description={`Fingerprint ${activeResult.signatureHash.slice(0, 32)}…`}
@@ -378,22 +374,23 @@ const InvestigationPage: React.FC = () => {
               </>
             }
           />
-          <div className="relative space-y-4 px-5 pb-5">
+          <div className="space-y-5 px-5 pb-5">
             {activeResult.isFallback ? (
               <InlineNotice tone="warning" title="Deterministic result">
                 No AI provider answered this request, so the diagnosis came from the deterministic
                 rule engine. Treat it as a structural reading of the log, not a model analysis.
               </InlineNotice>
             ) : (
-              <p className="flex flex-wrap items-center gap-2 text-[11px] leading-relaxed text-ink-muted">
+              <div className="flex flex-wrap items-center gap-2 rounded-md border border-hairline bg-inset/60 px-3 py-2 text-xs text-ink-secondary">
                 <Badge tone="accent">AI hypothesis</Badge>
-                Generated from this log only. The root cause below is an inference, not a
-                confirmed finding; the cited log lines are the verified record.
-              </p>
+                <span>
+                  Generated from this log only. The root cause below is an inference; the cited log lines are the verified record.
+                </span>
+              </div>
             )}
 
             <div>
-              <p className="text-[11px] uppercase tracking-eyebrow text-ink-faint">
+              <p className="text-xs font-medium text-ink-secondary">
                 Root cause clues
               </p>
               <p className="mt-1 text-sm leading-relaxed text-ink">
@@ -401,7 +398,7 @@ const InvestigationPage: React.FC = () => {
               </p>
             </div>
 
-            <div className="flex flex-wrap gap-2 text-[11px]">
+            <div className="flex flex-wrap gap-2 text-xs">
               {activeResult.detectedFramework ? (
                 <Badge tone="neutral" mono>{activeResult.detectedFramework}</Badge>
               ) : null}
@@ -415,7 +412,7 @@ const InvestigationPage: React.FC = () => {
             {/* Evidence and next checks sit side by side: verified, then action. */}
             <div className="grid gap-4 lg:grid-cols-2">
               <div>
-                <p className="mb-1.5 text-[11px] uppercase tracking-eyebrow text-ink-faint">
+                <p className="mb-1.5 text-xs font-medium text-ink-secondary">
                   Line-grounded evidence
                 </p>
                 <LogViewer
@@ -426,15 +423,15 @@ const InvestigationPage: React.FC = () => {
                 />
               </div>
 
-                          {activeResult.diagnosis.recommended_next_checks.length > 0 ? (
+              {activeResult.diagnosis.recommended_next_checks.length > 0 ? (
                 <div>
-                  <p className="text-[11px] uppercase tracking-eyebrow text-ink-faint">
+                  <p className="text-xs font-medium text-ink-secondary">
                     Recommended next checks
                   </p>
                   <ul className="mt-1.5 space-y-1.5">
                     {activeResult.diagnosis.recommended_next_checks.map((check) => (
                       <li key={check} className="flex gap-2 text-xs text-ink-secondary">
-                        <ArrowUpRight className="mt-0.5 h-3 w-3 shrink-0 text-accent" aria-hidden />
+                        <ArrowUpRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
                         <span>{check}</span>
                       </li>
                     ))}
@@ -446,7 +443,7 @@ const InvestigationPage: React.FC = () => {
             {activeResult.diagnosis.local_repro_command ? (
               <div>
                 <div className="flex items-center justify-between">
-                  <p className="text-[11px] uppercase tracking-eyebrow text-ink-faint">Reproduction command</p>
+                  <p className="text-xs font-medium text-ink-secondary">Reproduction command</p>
                   <CopyButton value={activeResult.diagnosis.local_repro_command} />
                 </div>
                 <pre className="surface-inset mt-1 overflow-auto rounded p-2.5 font-mono text-xs text-success">

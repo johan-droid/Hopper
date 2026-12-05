@@ -1,7 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, ChevronDown, Circle, Compass, X } from 'lucide-react';
-import { Badge, Button, Card, CardHeader, IconButton } from '../../components/ui/primitives';
+import { Badge, Button, Card, IconButton } from '../../components/ui/primitives';
 import { MotionCollapsible } from '../../components/ui/motion';
 import { cn } from '../../lib/cn';
 import { ROUTES } from '../../lib/routes';
@@ -113,51 +113,49 @@ export const GettingStartedChecklist: React.FC<GettingStartedChecklistProps> = (
       data-testid="getting-started-checklist"
       data-tour="getting-started-checklist"
     >
-      <CardHeader
-        title={
-          <span className="inline-flex items-center gap-2">
-            <Compass className="h-4 w-4 text-accent" aria-hidden />
+      <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="flex flex-wrap items-center gap-2 text-sm font-semibold tracking-[-0.01em] text-ink">
+            <Compass className="h-4 w-4 shrink-0 text-accent" aria-hidden />
             <span>Getting started with Hopper</span>
             <Badge tone={allComplete ? 'success' : 'accent'}>
               {completedCount} / {tasks.length}
             </Badge>
-          </span>
-        }
-        description={
-          allComplete
-            ? 'All onboarding steps completed.'
-            : open
-              ? 'Tasks update automatically as you complete real workspace setup and diagnostic steps.'
-              : nextTask
-                ? `Next: ${nextTask.label}`
-                : undefined
-        }
-        actions={
-          <>
-            <IconButton
-              label={open ? 'Collapse getting started checklist' : 'Expand getting started checklist'}
-              size="sm"
-              aria-expanded={open}
-              aria-controls="getting-started-tasks"
-              onClick={() => setOpen((current) => !current)}
-            >
-              <ChevronDown
-                className={cn('h-3.5 w-3.5 transition-transform duration-fast ease-standard', open && 'rotate-180')}
-                aria-hidden
-              />
-            </IconButton>
-            <IconButton label="Dismiss getting started checklist" size="sm" onClick={dismissChecklist}>
-              <X className="h-3.5 w-3.5" aria-hidden />
-            </IconButton>
-          </>
-        }
-      />
+          </h2>
+          <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+            {allComplete
+              ? 'All onboarding steps completed.'
+              : open
+                ? 'Tasks update automatically as you complete real workspace setup and diagnostic steps.'
+                : nextTask
+                  ? `Next: ${nextTask.label}`
+                  : null}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <IconButton
+            label={open ? 'Collapse getting started checklist' : 'Expand getting started checklist'}
+            size="sm"
+            aria-expanded={open}
+            aria-controls="getting-started-tasks"
+            onClick={() => setOpen((current) => !current)}
+          >
+            <ChevronDown
+              className={cn('h-3.5 w-3.5 transition-transform duration-fast ease-standard', open && 'rotate-180')}
+              aria-hidden
+            />
+          </IconButton>
+          <IconButton label="Dismiss getting started checklist" size="sm" onClick={dismissChecklist}>
+            <X className="h-3.5 w-3.5" aria-hidden />
+          </IconButton>
+        </div>
+      </div>
 
       <div className="px-5 pb-4">
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-inset">
           <div
-            className="h-full rounded-full bg-accent transition-[width] duration-panel ease-standard"
-            style={{ width: `${Math.round((completedCount / tasks.length) * 100)}%` }}
+            className="h-full w-full origin-left rounded-full bg-accent transition-transform duration-panel ease-standard"
+            style={{ transform: `scaleX(${completedCount / tasks.length})` }}
           />
         </div>
 
@@ -182,7 +180,7 @@ export const GettingStartedChecklist: React.FC<GettingStartedChecklistProps> = (
                     >
                       {task.label}
                     </p>
-                    <p className="text-[11px] text-ink-muted">{task.description}</p>
+                    <p className="text-xs text-ink-muted">{task.description}</p>
                   </div>
                 </div>
                 <Button size="sm" variant={task.completed ? 'ghost' : 'secondary'} onClick={task.onAction}>

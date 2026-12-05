@@ -41,7 +41,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
       {/* Mobile scrim */}
       <div
         className={cn(
-          'fixed inset-0 z-layer-scrim bg-black/60 backdrop-blur-[2px] transition-opacity duration-sidebar ease-standard md:hidden',
+          'fixed inset-0 z-layer-scrim bg-canvas/80 transition-opacity duration-sidebar ease-standard md:hidden',
           mobileOpen ? 'opacity-100' : 'pointer-events-none opacity-0'
         )}
         aria-hidden
@@ -54,7 +54,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
         inert={!isDesktop && !mobileOpen ? true : undefined}
         className={cn(
           'fixed inset-y-0 left-0 z-layer-modal flex flex-col border-r border-hairline bg-base md:z-layer-shell',
-          'transition-[width,transform] duration-sidebar ease-standard md:static md:translate-x-0',
+          'transition-transform duration-sidebar ease-standard md:static md:translate-x-0',
           collapsed ? 'md:w-[72px]' : 'md:w-60',
           'w-64',
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
@@ -115,11 +115,11 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
         <div className="border-b border-hairline px-3 py-3" data-tour="workspace-selector">
           <span
             className={cn(
-              'mb-1 block text-[10px] font-semibold uppercase tracking-eyebrow text-ink-faint transition-opacity duration-fast ease-standard',
+              'mb-1.5 block text-xs font-medium text-ink-muted transition-opacity duration-fast ease-standard',
               collapsed && 'md:h-0 md:mb-0 md:overflow-hidden md:opacity-0'
             )}
           >
-            Workspace
+            Active workspace
           </span>
           {loading ? (
             <div className="flex items-center gap-2 px-1 py-1 text-xs text-ink-muted">
@@ -203,7 +203,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                         )}
                       >
                         <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                        <span className="text-[10px] uppercase tracking-eyebrow text-ink-faint">{item.type}</span>
+                        <span className="text-[11px] text-ink-muted">{item.type}</span>
                         {selected ? <Check className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden /> : null}
                       </button>
                     );
@@ -215,7 +215,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
           {workspace ? (
             <p
               className={cn(
-                'mt-1.5 truncate px-1 text-[10px] text-ink-muted transition-opacity duration-fast ease-standard',
+                'mt-1.5 truncate px-1 text-[11px] text-ink-muted transition-opacity duration-fast ease-standard',
                 collapsed && 'md:mt-0 md:h-0 md:overflow-hidden md:opacity-0'
               )}
             >
@@ -234,7 +234,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                   collapsed && 'md:h-0 md:mb-0 md:overflow-hidden md:opacity-0'
                 )}
               >
-                <span className="text-[10px] font-semibold uppercase tracking-eyebrow text-ink-faint">
+                <span className="text-xs font-medium text-ink-muted">
                   {group.label}
                 </span>
                 <span aria-hidden className="edge-highlight h-px flex-1 opacity-60" />
@@ -301,15 +301,15 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
 
         <div
           className={cn(
-            'flex items-center justify-between border-t border-hairline px-3 py-2.5 text-[10px] text-ink-faint',
+            'flex items-center justify-between border-t border-hairline px-3 py-2.5 text-[11px] text-ink-faint',
             collapsed && 'md:sr-only'
           )}
         >
           <span className="flex items-center gap-1.5">
-            <span aria-hidden className="h-1 w-1 rounded-full bg-accent/70" />
+            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent/80" />
             Hopper Engine
           </span>
-          <span className="rounded border border-hairline bg-overlay/60 px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
+          <span className="rounded border border-hairline bg-overlay/60 px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
             ⌘K
           </span>
         </div>

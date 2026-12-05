@@ -10,7 +10,7 @@ const INTEGRATIONS = [
   'Stripe',
   'Slack',
   'Discord',
-  'Vercel Queues',
+  'PostgreSQL Outbox',
 ];
 
 /** A two-column index of the stack, parted by hairlines rather than chips. */

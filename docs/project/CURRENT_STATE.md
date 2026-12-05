@@ -111,6 +111,15 @@ The local development environment is 100% self-contained (requiring only Postgre
 ### 3.3 Environment Preflight (`npm run doctor`)
 - **15 passed, 4 expected warnings** (webhook secret, AI key, and API/frontend not running). Covers Node.js (v24), npm, Docker, Docker Compose, workspaces, `.env` configs, database connectivity, and retired Cloudflare artifact guards.
 
+### 3.4 Hallmark UI/UX Redesign Verification (`design.md`)
+- **Hallmark Skill Reference:** Activated via Antigravity's installed `hallmark` skill (`~/.gemini/config/skills/hallmark/SKILL.md`), verified identical to `Nutlope/hallmark` @ `04977e15f3dfd6ee4b74c887dac3eb52665d6c92`.
+- **Static & App Audit (`sloplint.mjs`):**
+  - Before: `2 FAIL, 4 WARN` (marketing/auth) and `44 FAIL, 7 REFLEX, 11 WARN` (app components and routes).
+  - After: **0 FAIL, 0 REFLEX, 0 WARN** across both marketing/auth (`15` files) and app scope (`35` files).
+- **Browser & Responsive Sweep (`1440px`, `1280px`, `768px`, `390px`, `360px`):**
+  - Captured 43 before/after screenshots across `/`, `/login`, `/auth`, `/app/overview`, `/app/investigations`, `/app/investigations/:signatureId`, `/app/activity`, `/app/diagnoses`, `/app/repositories`, `/app/trends`, `/app/integrations`, `/app/settings/general`, `/app/settings/billing`, `/app/failures/:failureId` with `0` horizontal overflow and `0` console/page errors.
+- **Key Architectural & Craft Improvements:** Locked `design.md`; eliminated tracked-caps eyebrows (`PageHeader`, `Sidebar`, `DataTable`, `InvestigationPage`, `DiagnosesPage`, `TrendsPage`, `IntegrationsPage`, `CommandPalette`, `TourSpotlightOverlay`, `RouteErrorBoundary`); raised all functional text to `>= 11px`; replaced `HealthRing` donut gauge with a typographic tabular Health Score verdict tile; removed decorative glow orbs and translucent blur washes; unified `/auth` (`LoginPage.tsx`) with Hallmark gateway craft; aligned landing pricing limits with `quota-guard.ts`.
+
 ---
 
 ## 4. Production Release Blockers

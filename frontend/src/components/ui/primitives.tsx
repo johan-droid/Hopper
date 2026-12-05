@@ -110,7 +110,7 @@ export const Badge: React.FC<{
 }> = ({ tone = 'neutral', children, className, mono }) => (
   <span
     className={cn(
-      'inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium leading-5',
+      'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5',
       mono && 'font-mono',
       TONE_CLASSES[tone],
       className
@@ -186,7 +186,7 @@ export const CardHeader: React.FC<{
 }> = ({ title, description, actions, className }) => (
   <div className={cn('flex flex-wrap items-start justify-between gap-3 px-5 pt-4 pb-3', className)}>
     <div className="min-w-0">
-      <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-ink">{title}</h2>
+      <h2 className="text-sm font-semibold tracking-[-0.01em] text-ink">{title}</h2>
       {description ? <p className="mt-0.5 text-xs leading-relaxed text-ink-secondary">{description}</p> : null}
     </div>
     {actions ? <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div> : null}
@@ -195,20 +195,14 @@ export const CardHeader: React.FC<{
 
 export const PageHeader: React.FC<{
   title: string;
-  /** Short uppercase qualifier that anchors the page in the product map. */
+  /** Retained for prop compatibility; suppressed visually per Hallmark Gate 54. */
   eyebrow?: string;
   description?: string;
   breadcrumbs?: React.ReactNode;
   actions?: React.ReactNode;
-}> = ({ title, eyebrow, description, breadcrumbs, actions }) => (
+}> = ({ title, description, breadcrumbs, actions }) => (
   <header className="mb-6">
     {breadcrumbs ? <div className="mb-2 text-xs text-ink-muted">{breadcrumbs}</div> : null}
-    {eyebrow ? (
-      <p className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-eyebrow text-ink-muted">
-        <span aria-hidden className="h-3 w-0.5 rounded-full brand-surface" />
-        {eyebrow}
-      </p>
-    ) : null}
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">
         <h1 className="text-[26px] font-semibold leading-tight tracking-display text-ink sm:text-3xl">
@@ -230,7 +224,7 @@ export const Divider: React.FC<{ className?: string }> = ({ className }) => (
 );
 
 export const Kbd: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <kbd className="rounded border border-hairline bg-overlay px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary shadow-[inset_0_-1px_0_rgb(0_0_0/0.25)]">
+  <kbd className="rounded border border-hairline bg-overlay px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
     {children}
   </kbd>
 );
@@ -419,7 +413,7 @@ export const MetricCard: React.FC<{
     {/* Tone rail: the metric's state is readable before the label is scanned. */}
     <span aria-hidden className={cn('metric-rail', METRIC_RAIL[tone])} />
     <div className="flex items-center justify-between gap-2">
-      <span className="text-[10px] font-semibold uppercase tracking-eyebrow text-ink-muted">
+      <span className="text-xs font-medium text-ink-muted">
         {label}
       </span>
       <StatusDot tone={tone} />
@@ -427,14 +421,14 @@ export const MetricCard: React.FC<{
     {unavailableReason ? (
       <>
         <p className="mt-2 text-sm text-ink-muted">Unavailable</p>
-        <p className="mt-1 text-[11px] leading-snug text-ink-faint">{unavailableReason}</p>
+        <p className="mt-1 text-xs leading-snug text-ink-faint">{unavailableReason}</p>
       </>
     ) : (
       <>
         <p className="mt-2 font-mono text-[26px] font-semibold leading-none tracking-display text-ink tabular-nums">
           {value}
         </p>
-        {hint ? <p className="mt-1.5 text-[11px] leading-snug text-ink-muted">{hint}</p> : null}
+        {hint ? <p className="mt-1.5 text-xs leading-snug text-ink-muted">{hint}</p> : null}
       </>
     )}
   </div>

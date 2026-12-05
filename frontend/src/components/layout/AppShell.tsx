@@ -47,12 +47,9 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
             </MotionPage>
           </main>
           <footer className="mt-auto border-t border-hairline px-4 py-3.5 md:px-6">
-            <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center justify-between gap-2 text-[10px] text-ink-faint">
-              <span className="flex items-center gap-2">
-                <span aria-hidden className="h-1 w-1 rounded-full bg-accent/70" />
-                Hopper · CI/CD failure diagnosis
-              </span>
-              <span className="font-mono text-ink-faint/80">Supabase · Vercel</span>
+            <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
+              <span>Hopper CI/CD failure diagnosis</span>
+              <span className="text-ink-faint">Supabase PostgreSQL, Cloudflare Workers</span>
             </div>
           </footer>
         </div>

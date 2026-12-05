@@ -60,13 +60,13 @@ const IntegrationsPage: React.FC = () => {
         : 'Health has not confirmed the database yet.',
     },
     {
-      name: 'Vercel Queues',
-      purpose: 'Push delivery of workflow events',
+      name: 'Durable Outbox & Queues',
+      purpose: 'PostgreSQL outbox and push delivery of workflow events',
       icon: Sparkles,
       state: dependency('queue')?.isHealthy ? 'verified' : 'unverified',
       detail: dependency('queue')?.isHealthy
-        ? `Transport ${dependency('queue')?.backend ?? 'postgres'} · ${formatNumber(dependency('queue')?.pending ?? 0)} pending`
-        : 'Queue health is reported by the API; delivery requires the queue trigger on the deployed function.',
+        ? `Transport ${dependency('queue')?.backend ?? 'postgres'}, ${formatNumber(dependency('queue')?.pending ?? 0)} pending`
+        : 'Queue health is reported by the API; delivery requires the queue consumer on the deployed worker.',
     },
     {
       name: 'AI Gateway (Groq + NVIDIA NIM)',
@@ -99,7 +99,7 @@ const IntegrationsPage: React.FC = () => {
       <PageHeader
         eyebrow="Connections"
         title="Integrations"
-        description="Service status as reported by the API. Anything the browser cannot verify is labelled as such — no integration is shown as connected on assumption."
+        description="Service status as reported by the API. Anything the browser cannot verify is labelled as such: no integration is shown as connected on assumption."
       />
 
       <Card data-tour="api-runtime-health">
@@ -137,7 +137,7 @@ const IntegrationsPage: React.FC = () => {
               const value = dependency(key);
               return (
                 <div key={key} className="rounded-md border border-hairline px-3 py-2.5">
-                  <dt className="flex items-center gap-1.5 text-[11px] uppercase tracking-eyebrow text-ink-faint">
+                  <dt className="flex items-center gap-1.5 text-xs font-medium capitalize text-ink-secondary">
                     <StatusDot tone={value?.isHealthy ? 'success' : 'warning'} />
                     {key}
                   </dt>

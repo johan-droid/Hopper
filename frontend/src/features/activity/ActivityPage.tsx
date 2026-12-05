@@ -77,7 +77,7 @@ const ActivityPage: React.FC = () => {
       <PageHeader
         eyebrow="Signal feed"
         title="Pipeline Activity"
-        description="Every workflow failure Hopper has recorded. Feed entries are stored events, refreshed on demand — not a live stream."
+        description="Every workflow failure Hopper has recorded. Feed entries are stored events, refreshed on demand, not a live stream."
         actions={
           <Button
             size="sm"
@@ -203,7 +203,7 @@ const ActivityPage: React.FC = () => {
                   cell: (failure) => (
                     <div className="min-w-0">
                       <p className="truncate font-medium text-ink">{failure.workflowName ?? 'Workflow'}</p>
-                      <p className="truncate text-[10px] text-ink-muted">
+                      <p className="truncate text-[11px] text-ink-muted">
                         {failure.jobName ?? 'job'}
                         {failure.failedStepName ? ` · ${failure.failedStepName}` : ''}
                       </p>
@@ -230,7 +230,7 @@ const ActivityPage: React.FC = () => {
                     failure.prNumber ? (
                       <span className="font-mono text-ink-secondary">#{failure.prNumber}</span>
                     ) : (
-                      <span className="text-ink-muted">—</span>
+                      <span className="text-ink-muted">None</span>
                     ),
                 },
                 {

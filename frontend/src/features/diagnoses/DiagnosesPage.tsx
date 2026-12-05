@@ -192,16 +192,16 @@ const DiagnosisRow: React.FC<{
             {diagnosis.errorCategory}
           </Badge>
           {diagnosis.commitSha ? (
-            <span className="font-mono text-[10px] text-ink-muted">{shortSha(diagnosis.commitSha)}</span>
+            <span className="font-mono text-[11px] text-ink-muted">{shortSha(diagnosis.commitSha)}</span>
           ) : null}
           {diagnosis.prNumber ? (
-            <span className="font-mono text-[10px] text-ink-muted">#{diagnosis.prNumber}</span>
+            <span className="font-mono text-[11px] text-ink-muted">#{diagnosis.prNumber}</span>
           ) : null}
-          <span className="ml-auto shrink-0 text-[10px] text-ink-muted">
+          <span className="ml-auto shrink-0 text-[11px] text-ink-muted">
             {formatRelativeTime(diagnosis.createdAt)}
           </span>
         </div>
-        <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-ink-secondary">
+        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-secondary">
           {diagnosis.rootCauseClues}
         </p>
       </div>
@@ -229,7 +229,7 @@ const DiagnosisRow: React.FC<{
 
         {diagnosis.suggestedNextCheck ? (
           <div>
-            <p className="text-[10px] uppercase tracking-eyebrow text-ink-faint">Suggested next check</p>
+            <p className="text-xs font-medium text-ink-secondary">Suggested next check</p>
             <p className="mt-0.5 text-xs leading-relaxed text-ink-secondary">{diagnosis.suggestedNextCheck}</p>
           </div>
         ) : null}
@@ -237,17 +237,17 @@ const DiagnosisRow: React.FC<{
         {diagnosis.localReproCommand ? (
           <div>
             <div className="flex items-center justify-between">
-              <p className="text-[10px] uppercase tracking-eyebrow text-ink-faint">Reproduction</p>
+              <p className="text-xs font-medium text-ink-secondary">Reproduction</p>
               <CopyButton value={diagnosis.localReproCommand} />
             </div>
-            <pre className="mt-1 overflow-auto rounded border border-hairline bg-inset p-2 font-mono text-[11px] text-success">
+            <pre className="mt-1 overflow-auto rounded border border-hairline bg-inset p-2 font-mono text-xs text-success">
               {diagnosis.localReproCommand}
             </pre>
           </div>
         ) : null}
 
         {diagnosis.signatureHash ? (
-          <p className="flex items-center gap-2 font-mono text-[10px] text-ink-muted">
+          <p className="flex items-center gap-2 font-mono text-[11px] text-ink-muted">
             <Terminal className="h-3 w-3" aria-hidden />
             {diagnosis.signatureHash}
           </p>

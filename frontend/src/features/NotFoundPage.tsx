@@ -4,7 +4,7 @@ import { ROUTES } from '../lib/routes';
 
 const NotFoundPage: React.FC = () => (
   <div className="flex min-h-[50vh] flex-col items-center justify-center text-center">
-    <p className="font-mono text-xs uppercase tracking-widest text-ink-muted">404</p>
+    <p className="font-mono text-xs text-ink-muted">404</p>
     <h1 className="mt-2 text-lg font-semibold text-ink">This page does not exist</h1>
     <p className="mt-1 max-w-sm text-sm text-ink-secondary">
       The route may have moved, or the link may be incomplete. Everything you can reach is listed in

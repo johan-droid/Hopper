@@ -126,7 +126,7 @@ export const CommandPalette: React.FC = () => {
   return (
     <div
       className={cn(
-        'fixed inset-0 z-layer-modal flex items-start justify-center overscroll-contain bg-black/60 p-4 pt-[12vh] backdrop-blur-[2px]',
+        'fixed inset-0 z-layer-modal flex items-start justify-center overscroll-contain bg-canvas/80 p-4 pt-[12vh]',
         closing ? 'modal-backdrop-exit pointer-events-none' : 'modal-backdrop-enter'
       )}
     >
@@ -153,8 +153,8 @@ export const CommandPalette: React.FC = () => {
             aria-activedescendant={results[activeIndex] ? `command-${results[activeIndex].id}` : undefined}
             className="h-11 w-full bg-transparent text-sm text-ink placeholder:text-ink-muted focus:outline-none"
           />
-          <kbd className="hidden shrink-0 rounded border border-hairline px-1.5 py-0.5 font-mono text-[10px] text-ink-muted sm:block">
-            ESC
+          <kbd className="hidden shrink-0 rounded border border-hairline px-1.5 py-0.5 font-mono text-[11px] text-ink-muted sm:block">
+            Esc
           </kbd>
         </div>
 
@@ -182,7 +182,7 @@ export const CommandPalette: React.FC = () => {
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                     <span className="flex-1 truncate">{command.label}</span>
-                    <span className="text-[10px] uppercase tracking-eyebrow text-ink-faint">
+                    <span className="text-xs text-ink-faint">
                       {command.section}
                     </span>
                     {index === activeIndex ? (

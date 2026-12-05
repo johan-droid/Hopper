@@ -66,16 +66,16 @@ const MembersPage: React.FC = () => {
           <ul className="divide-y divide-hairline">
             {members.map((member) => (
               <li key={member.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-overlay text-[10px] font-semibold text-ink-secondary">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-overlay text-xs font-semibold text-ink-secondary">
                   {(member.full_name ?? member.username ?? member.user_id).slice(0, 1).toUpperCase()}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-medium text-ink">
                     {member.full_name ?? member.username ?? 'Member'}
                   </p>
-                  <p className="truncate font-mono text-[10px] text-ink-muted">{member.user_id}</p>
+                  <p className="truncate font-mono text-[11px] text-ink-muted">{member.user_id}</p>
                 </div>
-                <span className="text-[10px] text-ink-muted">Joined {formatDate(member.created_at)}</span>
+                <span className="text-[11px] text-ink-muted">Joined {formatDate(member.created_at)}</span>
                 <Badge tone={ROLE_TONE[member.role] ?? 'neutral'}>{member.role}</Badge>
               </li>
             ))}
@@ -86,7 +86,7 @@ const MembersPage: React.FC = () => {
       <div className="mt-4">
         <InlineNotice tone="neutral" title="Invitations are not implemented">
           The API exposes membership reads and role updates, but no invitation endpoint. Adding an invite
-          flow requires a backend contract — sending an unvalidated email from the browser would be a
+          flow requires a backend contract: sending an unvalidated email from the browser would be a
           security hole, not a feature.
         </InlineNotice>
       </div>

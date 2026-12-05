@@ -280,13 +280,13 @@ folds plus 1440 and 375 full pages).
 
 ## 10. Verification
 
-Run on the branch, against the built app (`next build` + `next start`):
+Run against the built app (`next build` + `next start`), locked by root `design.md`:
 
 ```bash
-npm --prefix frontend run lint        # tsc --noEmit, clean
-npm --prefix frontend run test        # 6 files / 52 tests passing
-npm --prefix frontend run build       # 20 routes generated
-npx playwright test                   # 59 passed, 1 skipped (visual baselines updated)
+npm run lint                          # backend + frontend tsc --noEmit, clean
+npm run test:frontend                 # 6 files / 52 tests passing
+npm run build                         # backend + 20 Next.js routes generated
+npm --prefix frontend run test:e2e    # 59 passed, 1 skipped (visual baselines updated)
 ```
 
 Screenshots in `docs/design/screenshots/after/` were captured from that build

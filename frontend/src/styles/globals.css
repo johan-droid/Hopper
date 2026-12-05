@@ -1,10 +1,10 @@
-/* Hallmark · v2.0.0 · redesign full · pages: / and /login · scope: page · shape: Bento lead */
+/* Hallmark · v2.0.0 · redesign full · pages: /, /login, /signup, /auth and /app/* · scope: app · shape: Bento lead and engineering workbench */
 /* theme: brand (Hopper emerald on graphite, Inter / JetBrains Mono) · posture: Restrained · genre: modern-minimal */
-/* job: connect a repository, start free · hero: Stage bento, the diagnosis window as its one lit tile */
+/* job: diagnose CI failures and surface workspace reliability · hero: Stage bento, the diagnosis window as its one lit tile */
 /* nav: edge-aligned, wordmark, five anchors, sign in and start free */
 /* footer: a mast, the wordmark over one row of three link groups */
 /* signature: a failed run diagnosed in place, its log tail above one PR comment */
-/* Hallmark · pre-emit critique: P5 H4 E5 S4 R4 V4 · weakest: V, the last build opened on a centred hero over full-width bands, so this one leads on a bento whose demo tile outweighs the type */
+/* Hallmark · pre-emit critique: P5 H5 E5 S4 R5 V4 · weakest: S, app surfaces used tracked-caps eyebrows, glow orbs and a donut gauge; replaced with hairline-cut panels, typographic verdict and separated evidence/inference */
 /* Hallmark · waive 47b · one window, the run's own log inside · the log is Hopper's own output, not a mock browser */
 
 @tailwind base;
@@ -36,11 +36,11 @@
     --surface-glass-alpha: 0.72;
     --surface-sheen-alpha: 0.045;
 
-    /* Text — four ranks keep hierarchy legible at 11px. */
+    /* Text — four ranks keep hierarchy legible at 11px+. */
     --text-primary: 240 244 250;
-    --text-secondary: 158 170 190;
-    --text-muted: 118 132 154;
-    --text-faint: 96 108 128;
+    --text-secondary: 162 174 194;
+    --text-muted: 132 146 168;
+    --text-faint: 114 128 150;
 
     /* Lines */
     --border-subtle: 255 255 255;
@@ -143,9 +143,9 @@
     --surface-sheen-alpha: 0;
 
     --text-primary: 12 19 33;
-    --text-secondary: 66 80 102;
-    --text-muted: 98 112 133;
-    --text-faint: 124 137 156;
+    --text-secondary: 62 76 98;
+    --text-muted: 86 100 121;
+    --text-faint: 105 118 138;
 
     --border-subtle: 15 23 42;
     --border-subtle-alpha: 0.1;
@@ -288,13 +288,11 @@
     border: 1px solid rgb(var(--border-subtle) / var(--border-subtle-alpha));
   }
 
-  /* Layer 4 — floating surfaces (palettes, menus, toasts). */
+  /* Layer 4 — floating surfaces (palettes, menus, toasts). Solid elevated surface avoids translucent blur wash. */
   .surface-floating {
-    background-color: rgb(var(--surface-glass) / var(--surface-glass-alpha));
-    backdrop-filter: blur(16px) saturate(1.25);
-    -webkit-backdrop-filter: blur(16px) saturate(1.25);
+    background-color: rgb(var(--surface-overlay));
     border: 1px solid rgb(var(--border-subtle) / var(--border-strong-alpha));
-    box-shadow: var(--shadow-e4);
+    box-shadow: var(--shadow-e2);
   }
 
   /*

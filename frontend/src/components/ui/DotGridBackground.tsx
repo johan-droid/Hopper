@@ -12,7 +12,6 @@ interface DotGridBackgroundProps {
  */
 export const DotGridBackground: React.FC<DotGridBackgroundProps> = ({
   className = '',
-  glowColor = 'both',
 }) => {
   return (
     <div
@@ -21,7 +20,11 @@ export const DotGridBackground: React.FC<DotGridBackgroundProps> = ({
     >
       {/* Subtle Dot Grid Pattern */}
       <svg
-        className="absolute inset-0 h-full w-full stroke-hairline opacity-40 [mask-image:radial-gradient(ellipse_60%_50%_at_50%_50%,#000_70%,transparent_100%)]"
+        className="absolute inset-0 h-full w-full stroke-hairline opacity-35"
+        style={{
+          maskImage: 'radial-gradient(ellipse 65% 55% at 50% 45%, rgb(var(--surface-canvas)) 55%, transparent 100%)',
+          WebkitMaskImage: 'radial-gradient(ellipse 65% 55% at 50% 45%, rgb(var(--surface-canvas)) 55%, transparent 100%)',
+        }}
         xmlns="http://www.w3.org/2000/svg"
       >
         <defs>
@@ -38,24 +41,8 @@ export const DotGridBackground: React.FC<DotGridBackgroundProps> = ({
         <rect width="100%" height="100%" strokeWidth="0" fill="url(#hopper-dot-grid)" />
       </svg>
 
-      {/* Ambient Crimson Glow (Top Left / Brand Accent) */}
-      {(glowColor === 'crimson' || glowColor === 'both') && (
-        <div
-          className="absolute -top-[20%] -left-[10%] h-[550px] w-[550px] rounded-full bg-danger/10 blur-[130px] motion-safe:animate-pulse [animation-duration:8s]"
-          style={{ willChange: 'opacity' }}
-        />
-      )}
-
-      {/* Ambient Accent Glow (Bottom Right / Cyan Accent) */}
-      {(glowColor === 'cyan' || glowColor === 'both') && (
-        <div
-          className="absolute -bottom-[20%] -right-[10%] h-[500px] w-[500px] rounded-full bg-accent/10 blur-[120px]"
-          style={{ willChange: 'opacity' }}
-        />
-      )}
-
       {/* Center Subtle Vignette */}
-      <div className="absolute inset-0 bg-radial-vignette opacity-60" />
+      <div className="absolute inset-0 bg-radial-vignette opacity-50" />
     </div>
   );
 };

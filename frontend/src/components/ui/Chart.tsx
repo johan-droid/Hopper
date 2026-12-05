@@ -93,18 +93,18 @@ export const AreaChart: React.FC<{
       <figcaption className="sr-only">
         {title}. {valueLabel}.
       </figcaption>
-      <div className="mb-1.5 flex items-center justify-between text-[10px] font-mono text-ink-muted">
-        <span>Peak: {max}</span>
+      <div className="mb-1.5 flex items-center justify-between text-xs text-ink-muted">
+        <span className="tabular-nums">Peak: {max}</span>
         {hovered ? (
-          <span className="text-ink">
-            {hovered.label} · {hovered.value} {valueLabel.toLowerCase()}
+          <span className="tabular-nums text-ink">
+            {hovered.label}: {hovered.value} {valueLabel.toLowerCase()}
           </span>
         ) : (
           <span>Hover chart to inspect</span>
         )}
       </div>
       <div className="flex items-stretch gap-2">
-        <div className="flex flex-col justify-between py-0.5 text-right font-mono text-[9px] text-ink-muted tabular-nums">
+        <div className="flex flex-col justify-between py-0.5 text-right font-mono text-[11px] text-ink-muted tabular-nums">
           <span>{max}</span>
           <span>{mid}</span>
           <span>0</span>
@@ -183,7 +183,7 @@ export const AreaChart: React.FC<{
           </svg>
         </div>
       </div>
-      <div className="mt-2 flex justify-between pl-5 font-mono text-[10px] text-ink-muted">
+      <div className="mt-2 flex justify-between pl-5 font-mono text-[11px] text-ink-muted tabular-nums">
         <span>{data[0]?.label}</span>
         {data.length > 2 ? <span>{data[Math.floor(data.length / 2)]?.label}</span> : null}
         <span>{data[data.length - 1]?.label}</span>
@@ -235,7 +235,7 @@ export const StackedBand: React.FC<{
           <div
             key={segment.label}
             className={cn(
-              'h-full min-w-[3%] transition-[width] duration-panel ease-standard',
+              'h-full min-w-[3%] transition-opacity duration-panel ease-standard',
               'first:rounded-l-full last:rounded-r-full',
               TONE_FILL_SOFT[segment.tone],
               'opacity-85 hover:opacity-100'
@@ -246,10 +246,10 @@ export const StackedBand: React.FC<{
       </div>
       <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5">
         {segments.map((segment) => (
-          <li key={segment.label} className="flex items-center gap-1.5 text-[11px] text-ink-secondary">
+          <li key={segment.label} className="flex items-center gap-1.5 text-xs text-ink-secondary">
             <span className={cn('h-2 w-2 rounded-full', TONE_FILL_SOFT[segment.tone])} aria-hidden />
             <span className="max-w-[10rem] truncate">{segment.label}</span>
-            <span className="font-mono text-ink-muted">{Math.round((segment.value / total) * 100)}%</span>
+            <span className="font-mono tabular-nums text-ink-muted">{Math.round((segment.value / total) * 100)}%</span>
           </li>
         ))}
       </ul>
@@ -346,7 +346,7 @@ export const BarChart: React.FC<{
           );
         })}
       </div>
-      <div className="mt-2 flex justify-between text-[10px] text-ink-muted">
+      <div className="mt-2 flex justify-between text-[11px] text-ink-muted tabular-nums">
         <span>{data[0]?.label}</span>
         <span>{data[data.length - 1]?.label}</span>
       </div>
@@ -387,9 +387,9 @@ export const DistributionBar: React.FC<{
         return (
           <li key={item.label}>
             <div className="mb-1 flex items-center justify-between gap-3 text-xs">
-              <span className="truncate font-mono text-ink-secondary">{item.label}</span>
-              <span className="shrink-0 font-mono text-ink-muted">
-                {item.value} · {percent}%
+              <span className="truncate text-ink-secondary">{item.label}</span>
+              <span className="shrink-0 font-mono tabular-nums text-ink-muted">
+                {item.value} ({percent}%)
               </span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-overlay" aria-hidden>

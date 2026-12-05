@@ -66,7 +66,7 @@ export const HelpHubModal: React.FC = () => {
 
         {/* Product Tours List */}
         <div>
-          <p className="mb-2 text-[11px] font-semibold uppercase tracking-eyebrow text-ink-faint">
+          <p className="mb-2 text-xs font-medium text-ink-secondary">
             Interactive product tours
           </p>
           <ul className="divide-y divide-hairline rounded-md border border-hairline">
@@ -90,7 +90,7 @@ export const HelpHubModal: React.FC = () => {
                         <Badge tone="neutral">Skipped</Badge>
                       ) : null}
                     </div>
-                    <p className="mt-0.5 text-[11px] text-ink-muted">{tour.subtitle}</p>
+                    <p className="mt-0.5 text-xs text-ink-muted">{tour.subtitle}</p>
                   </div>
                   <Button
                     size="sm"

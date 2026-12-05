@@ -94,7 +94,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-medium text-ink">{toast.title}</p>
                 {toast.description ? (
-                  <p className="mt-0.5 break-words text-[11px] leading-snug text-ink-secondary">
+                  <p className="mt-0.5 break-words text-xs leading-snug text-ink-secondary">
                     {toast.description}
                   </p>
                 ) : null}
@@ -134,9 +134,9 @@ export const Tooltip: React.FC<{
     <span
       role="tooltip"
       className={cn(
-        'pointer-events-none absolute left-1/2 z-layer-floating -translate-x-1/2 whitespace-nowrap rounded-md border border-hairline bg-overlay px-2 py-1 text-[10px] text-ink-secondary opacity-0 shadow-e3',
+        'pointer-events-none absolute left-1/2 z-layer-floating -translate-x-1/2 whitespace-nowrap rounded-md border border-hairline bg-overlay px-2 py-1 text-[11px] text-ink-secondary opacity-0 shadow-e3',
         'transition-[opacity,transform] duration-fast ease-standard',
-        'group-hover/tooltip:translate-y-0 group-hover/tooltip:opacity-100 group-hover/tooltip:delay-100',
+        'group-hover/tooltip:translate-y-0 group-hover/tooltip:opacity-100 group-hover/tooltip:delay-[800ms]',
         'group-focus-within/tooltip:translate-y-0 group-focus-within/tooltip:opacity-100 group-focus-within/tooltip:delay-0',
         side === 'top'
           ? 'bottom-full mb-1.5 motion-safe:translate-y-1'
@@ -159,7 +159,7 @@ export interface Crumb {
 
 export const Breadcrumbs: React.FC<{ items: Crumb[]; className?: string }> = ({ items, className }) => (
   <nav aria-label="Breadcrumb" className={cn('mb-2', className)}>
-    <ol className="flex flex-wrap items-center gap-1 text-[11px] text-ink-muted">
+    <ol className="flex flex-wrap items-center gap-1 text-xs text-ink-muted">
       {items.map((crumb, index) => {
         const isLast = index === items.length - 1;
         return (
@@ -197,7 +197,7 @@ export const CodeBlock: React.FC<{
 }> = ({ code, label, className, maxHeight = '20rem' }) => (
   <div className={cn('overflow-hidden rounded-md border border-hairline bg-inset', className)}>
     <div className="flex items-center justify-between gap-2 border-b border-hairline px-3 py-1.5">
-      <span className="font-mono text-[10px] uppercase tracking-eyebrow text-ink-faint">{label ?? 'text'}</span>
+      <span className="text-xs font-medium text-ink-muted">{label ?? 'text'}</span>
       <CopyButton value={code} label="Copy" />
     </div>
     <pre

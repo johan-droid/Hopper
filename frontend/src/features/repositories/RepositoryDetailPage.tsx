@@ -186,7 +186,7 @@ const RepositoryDetailPage: React.FC = () => {
                   cell: (failure) => (
                     <div className="min-w-0">
                       <p className="truncate text-ink-secondary">{failure.workflowName ?? 'Workflow'}</p>
-                      <p className="truncate text-[10px] text-ink-muted">
+                      <p className="truncate text-[11px] text-ink-muted">
                         {failure.jobName ?? 'job'}
                         {failure.failedStepName ? ` · ${failure.failedStepName}` : ''}
                       </p>
@@ -202,7 +202,7 @@ const RepositoryDetailPage: React.FC = () => {
                       <GitCommit className="h-3 w-3 text-ink-muted" aria-hidden />
                       <span className="text-ink">{shortSha(failure.commitSha)}</span>
                       {failure.prNumber ? (
-                        <span className="flex items-center gap-0.5 text-[10px] text-ink-muted">
+                        <span className="flex items-center gap-0.5 text-[11px] text-ink-muted">
                           <GitPullRequest className="h-3 w-3" aria-hidden />#{failure.prNumber}
                         </span>
                       ) : null}
@@ -300,7 +300,7 @@ const RepositoryDetailPage: React.FC = () => {
                 </div>
 
                 <LogViewer content={selected.sanitizedLogSnippet} maxHeight="18rem" />
-                <p className="text-[10px] text-ink-muted">
+                <p className="text-[11px] text-ink-muted">
                   This excerpt is the scrubbed copy stored by Hopper, not the full raw log.
                 </p>
               </div>

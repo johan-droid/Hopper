@@ -11,11 +11,11 @@ const TIERS = [
     highlighted: false,
     badge: null,
     features: [
-      '100 diagnoses a month',
-      '3 repositories',
+      '30 runs a month',
       '300 KB log slicer',
-      'Diff-grounded comments',
-      '7-day history',
+      'Deterministic diagnoses',
+      'Sticky PR comment',
+      '24-hour history',
     ],
   },
   {
@@ -27,12 +27,11 @@ const TIERS = [
     highlighted: true,
     badge: 'Most popular',
     features: [
-      '2,500 diagnoses a month',
-      'Unlimited repositories',
-      'Flakiness scoring',
+      '250 runs a month',
+      'Live AI provider',
+      'Flakiness matrix',
       'Semantic cache',
-      'Slack and Discord alerts',
-      '90-day analytics',
+      '30-day history',
     ],
   },
   {
@@ -44,12 +43,11 @@ const TIERS = [
     highlighted: false,
     badge: null,
     features: [
-      '10,000 diagnoses a month',
+      '1,000 runs a month',
       'Multi-org access',
       'Budget and quota guard',
-      'Priority failover',
-      'Stripe billing',
-      'Audit log and 99.98% SLA',
+      'Slack and Discord alerts',
+      '90-day history',
     ],
   },
 ];
@@ -78,7 +76,7 @@ export function PricingSection() {
               <div
                 className={`flex h-full flex-col rounded-xl p-7 ${
                   tier.highlighted
-                    ? 'border border-accent/50 bg-raised shadow-glow lg:-mt-3 lg:pb-9'
+                    ? 'border border-accent/50 bg-raised shadow-glow'
                     : 'surface'
                 }`}
               >

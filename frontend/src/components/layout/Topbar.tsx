@@ -83,8 +83,8 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
       <div className="hidden min-w-0 items-center gap-2 lg:flex">
         {workspace?.name ? (
           <>
-            <span className="truncate text-[11px] text-ink-faint">{workspace.name}</span>
-            <span aria-hidden className="text-[11px] text-ink-faint/50">
+            <span className="truncate text-xs text-ink-muted">{workspace.name}</span>
+            <span aria-hidden className="text-xs text-ink-faint">
               /
             </span>
           </>
@@ -109,7 +109,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
       </button>
 
       <Tooltip label={statusLabel}>
-        <div className="flex items-center gap-1.5 rounded-md border border-hairline bg-base/50 px-2 py-1 text-[11px] text-ink-secondary">
+        <div className="flex items-center gap-1.5 rounded-md border border-hairline bg-base/50 px-2.5 py-1 text-xs text-ink-secondary">
           <StatusDot tone={statusTone} pulse={healthLoading} />
           <span className="hidden lg:inline">{statusLabel}</span>
         </div>
@@ -151,7 +151,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
                 className="h-5 w-5 rounded-full object-cover"
               />
             ) : (
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent/20 text-[10px] font-semibold text-accent">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent/20 text-[11px] font-semibold text-accent">
                 {((user?.login || user?.email || 'U')[0]).toUpperCase()}
               </span>
             )}
@@ -173,10 +173,10 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
               <p className="truncate text-xs font-medium text-ink">
                 {user?.name || user?.login || user?.email}
               </p>
-              <p className="truncate text-[11px] text-ink-muted">
+              <p className="truncate text-xs text-ink-muted">
                 {user?.email || (user?.login ? `@${user.login}` : '')}
               </p>
-              <div className="mt-1 flex items-center gap-1 text-[10px] text-accent">
+              <div className="mt-1 flex items-center gap-1 text-[11px] text-accent">
                 <GithubIcon className="h-3 w-3" />
                 <span>Authenticated via GitHub</span>
               </div>

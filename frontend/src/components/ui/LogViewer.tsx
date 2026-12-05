@@ -102,15 +102,15 @@ export const LogViewer: React.FC<LogViewerProps> = ({
             className="h-7 w-48 text-xs"
           />
           {normalizedQuery ? (
-            <span className="font-mono text-[11px] text-ink-muted" aria-live="polite">
+            <span className="text-xs tabular-nums text-ink-muted" aria-live="polite">
               {matchCount} match{matchCount === 1 ? '' : 'es'}
             </span>
           ) : null}
         </div>
         <div className="flex items-center gap-2">
           {virtual ? (
-            <span className="font-mono text-[10px] text-ink-muted">
-              {lines.length.toLocaleString()} lines · windowed
+            <span className="text-[11px] tabular-nums text-ink-muted">
+              {lines.length.toLocaleString()} lines (windowed)
             </span>
           ) : null}
           <CopyButton value={content} label="Copy log" />
