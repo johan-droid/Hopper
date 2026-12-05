@@ -239,10 +239,15 @@ export function createApp(options: CreateAppOptions = {}) {
       status: isOverallHealthy ? 'healthy' : 'degraded',
       service: 'Hopper CI Failure Diagnosis Engine',
       version: '1.0.0',
-      environment: process.env.VERCEL_ENV || process.env.NODE_ENV || 'development',
-      region: process.env.VERCEL_REGION || null,
+      environment:
+        process.env.APP_ENV ||
+        process.env.CF_ENVIRONMENT ||
+        process.env.VERCEL_ENV ||
+        process.env.NODE_ENV ||
+        'development',
+      region: process.env.CF_REGION || process.env.VERCEL_REGION || null,
       timestamp: new Date().toISOString(),
-      uptimeSeconds: Math.floor(process.uptime()),
+      uptimeSeconds: typeof process.uptime === 'function' ? Math.floor(process.uptime()) : 0,
       dependencies: {
         database: {
           ...dbHealth,
@@ -308,7 +313,8 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.get('/', (req: Request, res: Response) => {
-    const frontendUrl = process.env.FRONTEND_URL || process.env.VERCEL_URL || 'http://localhost:5173';
+    const frontendUrl =
+      process.env.FRONTEND_URL || process.env.APP_URL || process.env.VERCEL_URL || 'http://localhost:5173';
     // If opened directly in a browser (which includes text/html in the Accept header), redirect to the frontend landing page
     if (req.headers.accept?.includes('text/html')) {
       return res.redirect(frontendUrl);

@@ -6,7 +6,7 @@
 
 Hopper is a cloud-native CI/CD failure diagnosis platform designed for multi-tenant scalability, rapid webhook ingress, durable background processing, and zero-leakage tenant isolation.
 
-The platform is deployed as a consolidated multi-service architecture on **Vercel** backed by **Supabase PostgreSQL 16 + pgvector**:
+The platform is deployed as a consolidated unified architecture on **Cloudflare Workers + Workers Static Assets + Hyperdrive** (replacing the previous Vercel multi-service setup; `vercel.json` is retained for rollback) backed by **Supabase PostgreSQL 16 + pgvector**:
 
 ```mermaid
 graph TD
@@ -19,11 +19,11 @@ graph TD
         LLM[OpenAI / Anthropic]
     end
 
-    subgraph Vercel ["Vercel Single-Origin Deployment"]
-        FE[Next.js 16 App Router · Tailwind]
-        GW[Express API Gateway · /api/*]
-        CRON[Vercel Cron · Daily Drain]
-        VQ[Vercel Queues · hopper-ci-events]
+    subgraph CF ["Cloudflare Single-Origin Deployment (wrangler.jsonc)"]
+        FE["Workers Static Assets · Vite React SPA (_headers)"]
+        GW["Express API Gateway · cloudflare:node (/api/*)"]
+        CRON["Cloudflare Cron Trigger · scheduled()"]
+        VQ["Optional Cloudflare Queues · CI_EVENTS_QUEUE"]
     end
 
     subgraph Storage ["Supabase PostgreSQL 16 + pgvector"]

@@ -40,24 +40,24 @@ graph LR
 
 Terminal failures land in `hopper_job_dead_letters` instead of disappearing.
 
-> **Platform:** Node.js 20+ · Express 4 · Next.js 16.5 (App Router) + React 19 · PostgreSQL 16 + `pgvector` · Vercel multi-service ingress · AI gateway (Groq, NVIDIA NIM, Claude, OpenAI, deterministic mock).
-> **No Redis. No Cloudflare. No BullMQ. No Wrangler.**
+> **Platform:** Cloudflare Workers (`cloudflare:node`) + Workers Static Assets · Express 4 · Vite 5 + React 19 · PostgreSQL 16 + `pgvector` (Hyperdrive) · AI gateway (Groq, NVIDIA NIM, Claude, OpenAI, deterministic mock).
+> **No Redis. No BullMQ.** (`vercel.json` retained strictly as a rollback artifact.)
 
 ---
 
 ## Repository Layout
 
 ```text
-backend/            Express API (`src/server`), diagnosis engine (`src/engine`),
-                    durable queue + coordination (`src/queue`), workers, CLI
+backend/            Express API (`src/server`), Cloudflare Worker (`src/worker.ts`),
+                    diagnosis engine (`src/engine`), durable queue + Cron/Queue bridges (`src/queue`), workers, CLI
   supabase/migrations/   Forward-only SQL, 0001–0016
-  tests/            Vitest suites (48 files / 347 tests)
-frontend/           Next.js App Router shell + React SPA (`src/app`, `src/features`)
+  tests/            Vitest suites
+frontend/           Vite + React 19 SPA (`src/app`, `src/features`, `public/_headers`)
   e2e/              Playwright suites + committed visual baselines
   src/styles/fonts/ Self-hosted Inter / JetBrains Mono (deterministic screenshots)
 scripts/local/      Dev orchestrator, infra, doctor, status/stop
-docs/               Canonical product, architecture, project, security, audit docs
-vercel.json         Multi-service ingress (`/api/*` and `/auth` → backend)
+docs/               Canonical product, architecture, migration, security, audit docs
+wrangler.jsonc      Unified Cloudflare Worker + Static Assets deployment config
 ```
 
 ---
@@ -124,10 +124,12 @@ Stop everything with `npm run stop`; inspect ports with `npm run status`.
 
 | Command | Description |
 |---|---|
-| `npm run dev` | Full-stack orchestrator (API + worker + Next.js frontend) |
+| `npm run dev` | Full-stack orchestrator (API + worker + Vite frontend) |
 | `npm run dev:backend` | Express API only (`tsx watch`) |
-| `npm run dev:frontend` | Next.js frontend only |
+| `npm run dev:frontend` | Vite frontend only |
 | `npm run dev:worker` | Local durable queue worker |
+| `npm run cf:dev` | Unified Cloudflare Worker + Static Assets (`wrangler dev`) |
+| `npm run cf:dry-run` | Full build + Wrangler Worker dry-run bundle validation |
 | `npm run status` / `npm run stop` | Inspect / terminate Hopper processes |
 | `npm run doctor` | Environment and configuration health audit |
 | `npm run infra:up` / `infra:down` / `infra:reset` | Manage the PostgreSQL 16 + pgvector container |
@@ -137,7 +139,7 @@ Stop everything with `npm run stop`; inspect ports with `npm run status`.
 | `npm run test:frontend` | Frontend Vitest suites |
 | `npm --prefix frontend run test:e2e` | Playwright suite (desktop + mobile, production build) |
 | `cd frontend && npx playwright test --update-snapshots=all` | Rewrite visual baselines after an intentional visual change. Bare `--update-snapshots` is missing-only on Playwright 1.65 |
-| `npm run build` | Backend (`tsup`) + frontend (`next build`) |
+| `npm run build` | Backend (`tsup` + `build:worker`) + frontend (`vite build`) |
 | `npm --prefix backend run simulate -- -s timeout` | Offline CI failure simulation (`jest`, `timeout`, `oom`) |
 | `npm --prefix backend run lifecycle` | 8-stage automated SDLC lifecycle |
 

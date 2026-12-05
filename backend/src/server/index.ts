@@ -12,6 +12,7 @@ dotenv.config();
 import { createApp } from './app.js';
 import { closeDatabasePool } from '../db/client.js';
 import { runMigrations } from '../db/migrator.js';
+import { startWorkers, stopWorkers } from '../workers/index.js';
 
 export { createApp } from './app.js';
 
@@ -39,8 +40,16 @@ if (isExecutedDirectly()) {
       console.log(`[Hopper] Health: http://localhost:${port}/api/health`);
     });
 
+    // The deployed container runs this entrypoint as its only process, so the
+    // PostgreSQL outbox needs an in-process drainer. Local dev sets
+    // WORKER_IN_PROCESS=false because it spawns a dedicated worker instead.
+    if (process.env.WORKER_IN_PROCESS !== 'false') {
+      startWorkers();
+    }
+
     const shutdown = async (signal: string) => {
       console.log(`[Hopper] ${signal} received; closing HTTP server...`);
+      await stopWorkers().catch(() => undefined);
       server.close();
       await closeDatabasePool().catch(() => undefined);
       process.exit(0);

@@ -60,13 +60,13 @@ const IntegrationsPage: React.FC = () => {
         : 'Health has not confirmed the database yet.',
     },
     {
-      name: 'Vercel Queues',
-      purpose: 'Push delivery of workflow events',
+      name: 'Cloudflare Queues & Outbox',
+      purpose: 'Durable PostgreSQL outbox + Cloudflare Cron/Queue push delivery',
       icon: Sparkles,
       state: dependency('queue')?.isHealthy ? 'verified' : 'unverified',
       detail: dependency('queue')?.isHealthy
         ? `Transport ${dependency('queue')?.backend ?? 'postgres'} · ${formatNumber(dependency('queue')?.pending ?? 0)} pending`
-        : 'Queue health is reported by the API; delivery requires the queue trigger on the deployed function.',
+        : 'Queue health is reported by the API; delivery uses the PostgreSQL outbox and Cloudflare Cron/Queue triggers.',
     },
     {
       name: 'AI Gateway (Groq + NVIDIA NIM)',

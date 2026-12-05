@@ -37,7 +37,6 @@ function createSignedJwt(payload: Record<string, any>, secret: string = DEFAULT_
 // This suite uses volatile adapters so it stays hermetic (no live PostgreSQL).
 process.env.QUEUE_STORE = 'memory';
 process.env.COORDINATION_BACKEND = 'memory';
-process.env.QUEUE_TRANSPORT = 'off';
 setJobStore(null);
 setCoordinationBackend(null);
 

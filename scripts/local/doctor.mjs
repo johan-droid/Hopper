@@ -2,7 +2,7 @@
 /**
  * Hopper — Local Environment Doctor
  *
- * Non-destructive diagnostics for the Vercel-native local stack.
+ * Non-destructive diagnostics for the Cloudflare Workers + local Postgres stack.
  * Exit code 0 = healthy, 1 = at least one blocking failure.
  */
 
@@ -74,11 +74,17 @@ async function main() {
     backendEnv.AI_PROVIDER || 'mock'
   );
 
-  // Retired platform residue
-  const retired = ['wrangler.toml', 'deploy/cloudflare', '.env.backup'];
-  for (const rel of retired) {
-    record(`No ${rel}`, fs.existsSync(path.join(REPO_ROOT, rel)) ? 'warn' : 'ok', 'Cloudflare artifact');
-  }
+  // Cloudflare config & secret hygiene
+  record(
+    'wrangler.jsonc',
+    fs.existsSync(path.join(REPO_ROOT, 'wrangler.jsonc')) ? 'ok' : 'fail',
+    'Cloudflare Worker + Static Assets config'
+  );
+  record(
+    'No .env.backup',
+    fs.existsSync(path.join(REPO_ROOT, '.env.backup')) ? 'warn' : 'ok',
+    'Secret backup hygiene'
+  );
 
   // Ports and services
   const pg = await checkPostgresHealth(PORTS.postgres);

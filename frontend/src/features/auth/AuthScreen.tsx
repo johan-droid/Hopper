@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import { Link } from 'react-router-dom';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Bug, Github, Loader2 } from 'lucide-react';
 
@@ -130,7 +130,7 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
           Hopper
         </a>
         <Link
-          href={mode === 'signin' ? '/signup' : '/login'}
+          to={mode === 'signin' ? '/signup' : '/login'}
           className="text-sm text-ink-secondary transition-colors duration-fast hover:text-ink"
         >
           {mode === 'signin' ? 'Need an account?' : 'Already have an account?'}

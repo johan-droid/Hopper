@@ -34,8 +34,7 @@ describe('Durable queue (PostgreSQL outbox)', () => {
   beforeEach(() => {
     store = new InMemoryJobStore();
     setJobStore(store);
-    process.env.QUEUE_TRANSPORT = 'off';
-  });
+      });
 
   afterEach(() => {
     setJobStore(null);
@@ -45,8 +44,6 @@ describe('Durable queue (PostgreSQL outbox)', () => {
     const first = await enqueueWorkflowJob(baseEvent);
     expect(first.idempotencyKey).toBe('gh:job:889900:run:2');
     expect(first.duplicate).toBe(false);
-    expect(first.transport.published).toBe(false);
-    expect(first.transport.reason).toBe('transport_disabled');
   });
 
   it('never creates a second durable job for a redelivered webhook', async () => {

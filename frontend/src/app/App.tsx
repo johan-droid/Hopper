@@ -16,6 +16,11 @@ import { ROUTES } from '../lib/routes';
 import { Skeleton } from '../components/ui/primitives';
 
 const LandingPage = lazy(() => import('../features/marketing/LandingPage'));
+const AuthScreenRoute = lazy(() =>
+  import('../features/auth/AuthScreen').then((m) => ({
+    default: ({ mode }: { mode: 'signin' | 'signup' }) => <m.AuthScreen mode={mode} />,
+  }))
+);
 const LoginPage = lazy(() => import('../features/auth/LoginPage'));
 const OverviewPage = lazy(() => import('../features/overview/OverviewPage'));
 const RepositoriesPage = lazy(() => import('../features/repositories/RepositoriesPage'));
@@ -70,10 +75,10 @@ const Shell: React.FC = () => (
 
 const router = createBrowserRouter([
   { path: ROUTES.landing, element: withSuspense(<LandingPage />), errorElement: <RouteErrorBoundary /> },
-  { path: ROUTES.login, element: withSuspense(<LoginPage />), errorElement: <RouteErrorBoundary /> },
-  { path: '/login/callback', element: withSuspense(<LoginPage />), errorElement: <RouteErrorBoundary /> },
+  { path: ROUTES.login, element: withSuspense(<AuthScreenRoute mode="signin" />), errorElement: <RouteErrorBoundary /> },
+  { path: '/login/callback', element: withSuspense(<AuthScreenRoute mode="signin" />), errorElement: <RouteErrorBoundary /> },
   { path: '/auth', element: withSuspense(<LoginPage />), errorElement: <RouteErrorBoundary /> },
-  { path: ROUTES.signup, element: withSuspense(<LoginPage />), errorElement: <RouteErrorBoundary /> },
+  { path: ROUTES.signup, element: withSuspense(<AuthScreenRoute mode="signup" />), errorElement: <RouteErrorBoundary /> },
   {
     path: '/app',
     element: <Shell />,

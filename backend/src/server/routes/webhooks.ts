@@ -231,14 +231,12 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
       });
     }
 
-    const published = enqueued.transport.published;
-
     return res.status(202).json({
       status: enqueued.duplicate ? 'already_queued' : 'queued',
       jobId: enqueued.jobId,
       githubJobId: eventData.githubJobId,
       conclusion: eventData.conclusion,
-      delivery: published ? 'vercel-queue' : 'postgres-outbox',
+      delivery: enqueued.delivery,
       receivedAt: new Date().toISOString(),
     });
   });

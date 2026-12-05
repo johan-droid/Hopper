@@ -9,7 +9,7 @@ This index records all authoritative architectural decisions made in the Hopper 
 ---
 
 ### ADR-001: Single-Origin Deployment on Vercel (Express Gateway + Vite SPA)
-- **Status:** **APPROVED & IMPLEMENTED**
+- **Status:** **SUPERSEDED BY ADR-009** (December 2026 Cloudflare Migration)
 - **Date:** November 2026
 - **Context:** Previous prototypes used separate deploy pipelines (Cloudflare Pages for frontend, long-running VM for Express backend). This introduced CORS latency, duplicate routing configurations, and cross-origin security overhead.
 - **Decision:** Host both the React Vite SPA and the Express API Gateway on a single Vercel deployment using multi-service routing (`vercel.json`).
@@ -33,7 +33,7 @@ This index records all authoritative architectural decisions made in the Hopper 
 ---
 
 ### ADR-003: Retirement of Cloudflare Edge Gateway
-- **Status:** **APPROVED & IMPLEMENTED**
+- **Status:** **SUPERSEDED BY ADR-009** (December 2026 unified Cloudflare Workers + `cloudflare:node` migration)
 - **Date:** November 2026
 - **Context:** Cloudflare Workers and Wrangler introduced dual-cloud maintenance, platform-specific bindings, and duplicate middleware logic (security headers, CORS, rate limiting).
 - **Decision:** Purge all Cloudflare configurations (`wrangler.toml`, Workers AI SDK, Turnstile middleware) and consolidate all ingress handling into the Express API Gateway.
@@ -97,7 +97,7 @@ This index records all authoritative architectural decisions made in the Hopper 
 ---
 
 ### ADR-008: Migration of Frontend to Next.js 14 App Router on Vercel
-- **Status:** **APPROVED & IMPLEMENTED**
+- **Status:** **SUPERSEDED BY ADR-009** (Reverted to Vite SPA + Workers Static Assets while retaining React 19 UI & Playwright parity)
 - **Date:** November 2026
 - **Context:** The original Vite SPA architecture required custom SPA rewrite transforms in `vercel.json` (`path: /index.html`), lacked native Vercel Edge/SSR optimizations, and generated Rollup comment warnings during bundling. Vercel build runners also triggered npm `cache-dir` and `install-scripts` warnings.
 - **Decision:** Migrate `frontend/` from Vite to Next.js 14 (App Router). Maintain isomorphic routing via `router-compat.tsx` with native `next/link` and `next/navigation`. Configure `.npmrc` (`loglevel=error`) and `package.json` (`allowScripts`) to silence build noise. Update `vercel.json` to declare `"framework": "nextjs"`. *(Subsequently upgraded to Next.js 16.5; the decision and routing approach are unchanged.)*
@@ -106,3 +106,18 @@ This index records all authoritative architectural decisions made in the Hopper 
   - Clean separation of server/client components via `'use client'` boundaries.
   - Eliminated Vercel deployment warnings (`cache-dir`, `install-scripts`, Rollup comment annotations).
   - Preserved 100% of existing frontend unit tests (34/34 passing) and UI feature functionality.
+
+---
+
+### ADR-009: Unified Cloudflare Workers + Workers Static Assets + Hyperdrive + Cron/Queues Migration
+- **Status:** **APPROVED & IMPLEMENTED (Code + Local Worker/E2E Verified; Live Cloud Deploy Blocked on Auth)**
+- **Date:** December 5, 2026
+- **Context:** Hopper required consolidating onto Cloudflare Workers (`cloudflare:node` + Vite Static Assets + Hyperdrive + Cron/Queues) without losing Express 4 API parity, `pgvector` PostgreSQL durability, Row-Level Security (`FORCE ROW LEVEL SECURITY`), or Vercel rollback readiness.
+- **Decision:**
+  1. Host `createApp()` Express API inside `backend/src/worker.ts` via `cloudflare:node` (`handleAsNodeRequest`), bundled with `esbuild` (`platform: 'node'`) into `backend/dist/worker.js` so Express dependencies (`iconv-lite`, `raw-body`) avoid browser-condition stubbing.
+  2. Host the frontend as a Vite React SPA (`frontend/dist`) on Workers Static Assets (`not_found_handling: "single-page-application"`, `run_worker_first: ["/api/*", "/auth"]`, security headers via `frontend/public/_headers`), preserving self-hosted `.woff2` font metrics and exact UI parity.
+  3. Adapt PostgreSQL access (`pg >= 8.16.3`) with `AsyncLocalStorage` request-scoped `pg.Client` + serialized transaction support (`runWithDatabaseExecutor`) compatible with Cloudflare Hyperdrive (`env.HYPERDRIVE.connectionString`) while preserving `pg.Pool` for local Node/CLI migrations.
+  4. Drain the PostgreSQL durable outbox (`hopper_job_queue`) via Cloudflare Cron Triggers (`scheduled()`) and optional Cloudflare Queues push consumers (`env.CI_EVENTS_QUEUE`), retaining `vercel.json` untouched as rollback.
+- **Consequences:**
+  - Single-origin Cloudflare deployment eliminates CORS complexity and keeps `HttpOnly` cookie sessions (`hopper_session`).
+  - Zero Redis / BullMQ dependencies remain; PostgreSQL stays the durable source of truth across local Node and Cloudflare Workers.

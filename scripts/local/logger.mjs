@@ -44,7 +44,7 @@ export function printBanner() {
   console.log(`                  H O P P E R                     `);
   console.log(`     CI Failure Diagnosis Engine — Local Dev      `);
   console.log(`==================================================${COLORS.reset}`);
-  console.log(`${COLORS.gray}Vercel-native stack · PostgreSQL + pgvector · no Redis${COLORS.reset}\n`);
+  console.log(`${COLORS.gray}Cloudflare-native stack · PostgreSQL + pgvector · no Redis${COLORS.reset}\n`);
 }
 
 export function printStep(step, total, title) {
@@ -82,7 +82,7 @@ export function printDashboard({ statusList = [], urls = {} }) {
   console.log(`  Health          ${COLORS.cyan}${urls.health}${COLORS.reset}`);
   console.log(`  GitHub webhook  ${COLORS.cyan}${urls.backend}${urls.webhookPath}${COLORS.reset}`);
   console.log(
-    `\n${COLORS.gray}Queue: PostgreSQL durable outbox (Vercel Queues in production).${COLORS.reset}`
+    `\n${COLORS.gray}Queue: PostgreSQL durable outbox (Cloudflare Cron + Queues in production).${COLORS.reset}`
   );
   console.log(`${COLORS.gray}Stop with Ctrl+C, then 'npm run stop' if anything lingers.${COLORS.reset}\n`);
 }

@@ -3,8 +3,8 @@ import { defineConfig, devices } from '@playwright/test';
 const BASE_URL = 'http://127.0.0.1:4173';
 
 /**
- * The web server runs the production Next.js build (`next build` + `next start`),
- * so these tests cover the real bundle, the real router and the SPA fallback —
+ * The web server runs the production Vite SPA build (`vite build` + `vite preview`),
+ * so these tests cover the real bundle, the real router and static SPA fallback —
  * not the dev server.
  *
  * Supabase is pointed at a syntactically valid but non-existent project so the
@@ -45,17 +45,17 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run build && npx next start --hostname 127.0.0.1 --port 4173',
+    command: 'npm run build && npm run preview -- --port 4173 --strictPort',
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
     env: {
-      // Inlined into the client bundle at build time (NEXT_PUBLIC_*) — the
+      // Inlined into the client bundle at build time (VITE_* / NEXT_PUBLIC_*) — the
       // webServer env applies to the `npm run build` step too.
-      NEXT_PUBLIC_SUPABASE_URL: 'https://example.supabase.co',
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: 'e2e-anonymous-key-not-a-real-credential',
       VITE_SUPABASE_URL: 'https://example.supabase.co',
       VITE_SUPABASE_ANON_KEY: 'e2e-anonymous-key-not-a-real-credential',
+      NEXT_PUBLIC_SUPABASE_URL: 'https://example.supabase.co',
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: 'e2e-anonymous-key-not-a-real-credential',
     },
   },
 });

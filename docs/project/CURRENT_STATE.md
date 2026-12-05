@@ -32,7 +32,9 @@ The local development environment is 100% self-contained (requiring only Postgre
 | **Row-Level Security (RLS)** | **WORKING** | `backend/supabase/migrations/0005`, `0011`, `0016` | Cross-tenant rejection in `security-tenant-isolation.test.ts`; RLS coverage + revoked `anon`/`authenticated` grants in `rls-coverage.test.ts` |
 | **Serverless OAuth State** | **WORKING** | `backend/src/server/routes/auth.ts` | HMAC-signed state tested in `github-auth-sync.test.ts` |
 | **Stripe Billing Lifecycle** | **WORKING** | `backend/src/server/routes/billing.ts` | Webhooks and checkout tested in `stripe-billing.test.ts` |
-| **Next.js 16 App Router** | **WORKING** | `frontend/app/` (20 build routes) | `next build` compilation check (0 errors) |
+| **Cloudflare Worker (`cloudflare:node`)** | **WORKING** | `backend/src/worker.ts`, `wrangler.jsonc` | Verified in `wrangler dev` (`workerd`) runtime & `wrangler deploy --dry-run` |
+| **Hyperdrive & Request-Scoped PG** | **WORKING (Local)** | `backend/src/db/client.ts` (`runWithDatabaseExecutor`) | Unit-tested in `cloudflare-worker-adapters.test.ts`; live Hyperdrive provisioning blocked on CF auth |
+| **Vite React 19 SPA & Static Assets** | **WORKING** | `frontend/index.html`, `frontend/vite.config.ts`, `frontend/public/_headers` | `vite build`, `tsc --noEmit`, 52 Vitest unit tests, Playwright E2E |
 | **Marketing Landing Page** | **WORKING** | `frontend/src/features/marketing/` (modular sections in `landing/`, shared dashboard palette) | Minimal editorial redesign (hairline rhythm, no card grids); SSR HTML verified via dev-server render |
 | **Overview Dashboard (health-led)** | **WORKING** | `frontend/src/features/overview/OverviewPage.tsx`, `overview/health.ts`, `frontend/src/components/ui/Chart.tsx` | Graph-first redesign: health verdict + ring, area trend chart with 7/14/30-day window, stacked category band, repeat-signature meters; dependency-free SVG charts with sr-only data tables; verdict logic unit-tested in `health.test.ts`; tsc + vitest (43) + `next build` + Playwright app-shell/visual suites pass |
 | **Login Page (GitHub OAuth)** | **WORKING** | `frontend/app/login/page.tsx` (Next-native) | "Sign in with GitHub" over `/api/auth/github`, code exchange, sanitized redirect; tsc + vitest pass |
@@ -60,10 +62,8 @@ The local development environment is 100% self-contained (requiring only Postgre
   - Output: `dist/index.js`, `dist/cli/hopper.js`, `dist/server/index.js`, `dist/workers/worker-entry.js`
   - Result: **Clean build, 0 errors**
 - **Frontend Build (`npm run build:frontend`):**
-  - Compiler: Next.js 16.5.0 App Router (`next build`, Turbopack)
-  - Output: 20/20 prerendered static & dynamic routes (`.next`)
-  - Build Warnings: **0 warnings** (resolved `cache-dir`, `allowScripts` for `esbuild`, and Rollup Zod annotations)
-  - Result: **Clean build, 0 errors**
+  - Compiler: Vite 5 (`vite build`) emitting `frontend/dist` (`index.html`, `_headers`, hashed assets, self-hosted `.woff2` fonts)
+  - Build Warnings: Rollup pure-annotation notes on Zod v4 internals only; 0 compilation errors
 
 ### 3.3 Automated Test Execution
 - **Backend Test Suite (`npm test`):**
@@ -77,12 +77,12 @@ The local development environment is 100% self-contained (requiring only Postgre
   - Test count: **52 passed (52 tests)**
   - Duration: ~1.0s
 - **End-to-End Suite (`npx playwright test`, `frontend/`):**
-  - Runner: Playwright (desktop 1440×900 + mobile 390×844 projects, production build via `next start`)
+  - Runner: Playwright (desktop 1440×900 + mobile 390×844 projects, Vite production preview `npm run preview`)
   - Result: **59 passed, 1 skipped** (desktop-only skip) — public routes, auth (including the URL-token rejection guard), marketing motion, app shell, onboarding tours, motion suite, visual baselines
-  - Baseline stability: Inter and JetBrains Mono are self-hosted through `next/font/local`, so screenshot metrics no longer depend on host fontconfig. Earlier CI runs failed only because the uninstalled `Inter` fell back to a wider host font.
+  - Baseline stability: Inter and JetBrains Mono are self-hosted via `@font-face` (`frontend/src/styles/globals.css`), preserving identical font metrics without host font dependencies.
 
 ### 3.3 Environment Preflight (`npm run doctor`)
-- **15 passed, 4 expected warnings** (webhook secret, AI key, and API/frontend not running). Covers Node.js (v24), npm, Docker, Docker Compose, workspaces, `.env` configs, database connectivity, and retired Cloudflare artifact guards.
+- **Cloudflare Workers Runtime (`wrangler dev` + `wrangler deploy --dry-run`):** Verified local Express API (`/api/health`, `/api/webhooks/github` HMAC ingress, `404` JSON), Workers Static Assets (`/`, `/app/overview` SPA fallback, `_headers` security headers), and `/cdn-cgi/local/scheduled` Cron Trigger execution inside `workerd`. Live remote Cloudflare deploy & Hyperdrive provisioning remain **blocked on Cloudflare authentication**.
 
 ---
 

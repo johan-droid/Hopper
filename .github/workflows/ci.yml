@@ -1,10 +1,9 @@
 name: CI
 
-# Verification only. Deployment is performed by Vercel Git integration so a
-# single commit is never shipped by two competing pipelines.
+# Verification only. Production deploys target Cloudflare Workers + Static Assets via Wrangler.
 on:
   push:
-    branches: [main, 'migration/**']
+    branches: [main, 'feat/**', 'migration/**']
   pull_request:
     branches: [main]
 
@@ -51,7 +50,6 @@ jobs:
       AI_PROVIDER: mock
       QUEUE_STORE: memory
       COORDINATION_BACKEND: memory
-      QUEUE_TRANSPORT: off
 
     steps:
       - uses: actions/checkout@v4
@@ -85,16 +83,19 @@ jobs:
       - name: Build frontend
         run: npm run build:frontend
 
-      - name: Verify build artifacts
+      - name: Verify build artifacts & Worker dry-run bundle
         run: |
           set -euo pipefail
           test -f backend/dist/server/index.js
           test -f backend/dist/workers/worker-entry.js
-          test -f frontend/.next/BUILD_ID
-          echo "Build artifacts present."
+          test -f backend/dist/worker.js
+          test -f frontend/dist/index.html
+          test -f frontend/dist/_headers
+          npx wrangler deploy --dry-run --outdir .wrangler/dry-run
+          echo "Build artifacts and Cloudflare Worker dry-run bundle verified."
 
   # ---------------------------------------------------------------------------
-  # End-to-end browser tests (Playwright against the production Next build)
+  # End-to-end browser tests (Playwright against the production Vite SPA build)
   # ---------------------------------------------------------------------------
   e2e:
     name: End-to-End (Playwright)
@@ -195,10 +196,10 @@ jobs:
           echo "No Redis/BullMQ references in backend source."
 
   # ---------------------------------------------------------------------------
-  # Vercel configuration validation
+  # Cloudflare configuration validation
   # ---------------------------------------------------------------------------
-  vercel-config:
-    name: Vercel Config Validation
+  cloudflare-config:
+    name: Cloudflare Config Validation
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -207,36 +208,37 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
-      - name: Validate vercel.json multi-service deployment
+      - name: Validate wrangler.jsonc unified Worker + Static Assets config
         run: |
           node -e '
             const fs = require("fs");
-            const cfg = JSON.parse(fs.readFileSync("vercel.json", "utf8"));
-            if (!cfg.services?.backend || cfg.services.backend.runtime !== "container") {
-              throw new Error("Backend container service missing in vercel.json");
+            const raw = fs.readFileSync("wrangler.jsonc", "utf8");
+            const stripped = raw
+              .replace(/\\"(?:[^\\"\\\\]|\\\\.)*\\"|(\\/\\/.*$|\\/\\*[\\s\\S]*?\\*\\/)/gm, (m, comment) => comment ? "" : m);
+            const cfg = JSON.parse(stripped);
+            if (!cfg.name || cfg.main !== "backend/src/worker.ts") {
+              throw new Error("wrangler.jsonc name or main entry invalid");
             }
-            if (!cfg.services?.frontend || cfg.services.frontend.framework !== "nextjs") {
-              throw new Error("Frontend nextjs service missing in vercel.json");
+            if (cfg.assets?.directory !== "frontend/dist" || cfg.assets?.not_found_handling !== "single-page-application") {
+              throw new Error("wrangler.jsonc assets SPA config invalid");
             }
-            if (!cfg.rewrites?.some((r) => r.source === "/api/(.*)" && r.destination?.service === "backend")) {
-              throw new Error("API backend service rewrite missing in vercel.json");
+            if (!Array.isArray(cfg.triggers?.crons) || cfg.triggers.crons.length === 0) {
+              throw new Error("wrangler.jsonc cron triggers missing");
             }
-            if (!cfg.rewrites?.some((r) => r.source === "/(.*)" && r.destination?.service === "frontend")) {
-              throw new Error("Frontend service rewrite missing in vercel.json");
+            if (!fs.existsSync("frontend/public/_headers")) {
+              throw new Error("frontend/public/_headers security header rules missing");
             }
-            console.log("vercel.json valid: multi-service container backend + nextjs frontend verified.");
+            console.log("wrangler.jsonc & _headers valid: unified Worker + Static Assets verified.");
           '
 
-      - name: Verify no Cloudflare deployment artifacts
+      - name: Verify no retired Redis/BullMQ artifacts exist
         run: |
           set -euo pipefail
-          for path in wrangler.toml deploy/cloudflare frontend/public/_redirects frontend/public/_headers; do
-            if [ -e "$path" ]; then
-              echo "::error::Retired Cloudflare artifact still present: $path"
-              exit 1
-            fi
-          done
-          echo "No Cloudflare deployment artifacts."
+          if [ -e ".env.backup" ]; then
+            echo "::error::Sensitive backup artifact present: .env.backup"
+            exit 1
+          fi
+          echo "No forbidden artifacts."
 
   security:
     name: Security Gate

@@ -9,7 +9,8 @@
   },
   "scripts": {
     "dev": "tsx watch src/server/index.ts",
-    "build": "tsup --config tsup.config.json",
+    "build": "tsup --config tsup.config.json && node scripts/build-worker.mjs",
+    "build:worker": "node scripts/build-worker.mjs",
     "lint": "tsc --noEmit",
     "test": "vitest run --no-cache",
     "test:watch": "vitest",
@@ -33,26 +34,22 @@
   "author": "Hopper Engineering",
   "license": "Apache-2.0",
   "dependencies": {
-    "@vercel/queue": "^0.11.0",
     "chalk": "^5.3.0",
     "commander": "^12.1.0",
     "dotenv": "^16.4.5",
     "express": "^4.21.1",
-    "pg": "^8.13.1",
+    "pg": "^8.16.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
     "@types/express": "^5.0.0",
     "@types/node": "^22.8.7",
     "@types/pg": "^8.11.10",
-    "@vercel/node": "^5.1.0",
     "@vitest/coverage-v8": "^2.1.9",
     "tsup": "^8.3.5",
     "tsx": "^4.19.2",
     "typescript": "^5.6.3",
     "vitest": "^2.1.4"
-  },
-  "overrides": {
-    "@vercel/cli-config": "^0.3.8"
   }
 }
