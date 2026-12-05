@@ -187,6 +187,19 @@
     html {
       scroll-behavior: auto;
     }
+
+    /*
+     * Spatial transitions (sidebar width, chart bars, grids, spotlight cutout)
+     * carry the movement. Collapse them to an instant state change; color,
+     * opacity and layout feedback still update, and the tuned opacity-only
+     * keyframe variants above remain in charge of enter/exit fades.
+     */
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0.01ms !important;
+      transition-delay: 0ms !important;
+    }
   }
 }
 

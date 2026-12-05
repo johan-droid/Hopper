@@ -78,7 +78,7 @@ The local development environment is 100% self-contained (requiring only Postgre
   - Duration: ~1.0s
 - **End-to-End Suite (`npx playwright test`, `frontend/`):**
   - Runner: Playwright (desktop 1440×900 + mobile 390×844 projects)
-  - Result: **34 passed** — app shell, onboarding tours, public routes, visual baselines
+  - Result: **38 passed** — app shell, onboarding tours, public routes, visual baselines, and the motion suite (route/sidebar/dropdown/modal/palette/toast/spotlight behaviour, scroll lock, reduced-motion contract)
 
 ### 3.3 Environment Preflight (`npm run doctor`)
 - 17 passed checks: Node.js (v24), npm, Docker, Docker Compose, root/backend/frontend dependencies, `.env` configs, database connectivity, port availability, and retired Cloudflare artifact guards.

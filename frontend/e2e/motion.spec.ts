@@ -220,17 +220,27 @@ test.describe('motion system & runtime interactions', () => {
       const initialBox = await aside.boundingBox();
       expect(initialBox?.width).toBeGreaterThan(200);
 
+      // Sidebar size changes are animated in the default motion mode.
+      const sidebarTransition = await aside.evaluate((el) =>
+        parseFloat(getComputedStyle(el).transitionDuration)
+      );
+      expect(sidebarTransition).toBeGreaterThan(0.1);
+
       // Workspace selector animated dropdown
       const wsTrigger = page.getByRole('button', { name: /active workspace/i });
       await wsTrigger.click();
       const wsListbox = page.getByRole('listbox', { name: /workspaces/i });
       await expect(wsListbox).toBeVisible();
+      await page.waitForTimeout(320);
+      await page.screenshot({ path: 'test-results/motion-workspace-menu.png' });
       await wsListbox.getByRole('option', { name: /platform infra/i }).click();
       await expect(wsListbox).toBeHidden();
       await expect(wsTrigger).toBeFocused();
 
       await page.getByRole('button', { name: /collapse sidebar/i }).click();
       await expect.poll(async () => (await aside.boundingBox())?.width ?? 0).toBeLessThan(90);
+      await page.waitForTimeout(320);
+      await page.screenshot({ path: 'test-results/motion-sidebar-collapsed.png' });
 
       await page.getByRole('button', { name: /expand sidebar/i }).click();
       await expect.poll(async () => (await aside.boundingBox())?.width ?? 0).toBeGreaterThan(200);
@@ -257,6 +267,8 @@ test.describe('motion system & runtime interactions', () => {
 
     await page.getByRole('button', { name: /sync with github/i }).click();
     await expect(page.getByText('GitHub Sync Complete')).toBeVisible();
+    await page.waitForTimeout(320);
+    await page.screenshot({ path: 'test-results/motion-toast.png' });
     await page.getByRole('button', { name: /dismiss notification: github sync complete/i }).click();
     await expect(page.getByText('GitHub Sync Complete')).toBeHidden();
 
@@ -293,9 +305,19 @@ test.describe('motion system & runtime interactions', () => {
     await helpBtn.click();
     const helpDialog = page.getByRole('dialog', { name: /help & guided onboarding/i });
     await expect(helpDialog).toBeVisible();
+    await page.waitForTimeout(320);
+    await page.screenshot({ path: 'test-results/motion-modal-open.png' });
+    // Page scroll is locked while the modal is mounted.
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.style.overflow))
+      .toBe('hidden');
     await page.keyboard.press('Escape');
     await expect(helpDialog).toBeHidden();
     await expect(helpBtn).toBeFocused();
+    // Scroll is restored once the exit animation unmounts the modal.
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.style.overflow))
+      .not.toBe('hidden');
 
     // 7. Account menu open & Escape dismissal with focus restoration
     const userMenuButton = page.locator('[data-tour="user-menu"] button').first();
@@ -313,6 +335,8 @@ test.describe('motion system & runtime interactions', () => {
     await expect(palette).toBeVisible();
     await page.keyboard.type('overview');
     await expect(palette.getByRole('option', { name: /overview/i })).toBeVisible();
+    await page.waitForTimeout(320);
+    await page.screenshot({ path: 'test-results/motion-command-palette.png' });
     await page.keyboard.press('Escape');
     await expect(palette).toBeHidden();
     await expect(paletteTrigger).toBeFocused();
@@ -326,6 +350,13 @@ test.describe('motion system & runtime interactions', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/app/overview');
     await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
+
+    // Spatial transitions collapse to an instant state change.
+    const reducedSidebarTransition = await page
+      .locator('aside')
+      .first()
+      .evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration));
+    expect(reducedSidebarTransition).toBeLessThanOrEqual(0.001);
 
     await page.getByRole('button', { name: /help and onboarding/i }).click();
     const helpDialog = page.getByRole('dialog', { name: /help & guided onboarding/i });

@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { cn } from '../../lib/cn';
 import { IconButton } from './primitives';
-import { MOTION_DURATION, useAnimatedPresence } from './motion';
+import { MOTION_DURATION, useAnimatedPresence, useScrollLock } from './motion';
 import { X } from 'lucide-react';
 
 export interface DialogProps {
@@ -38,6 +38,7 @@ export const Dialog: React.FC<DialogProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
   const { mounted, exiting: closing } = useAnimatedPresence(open, MOTION_DURATION.fast);
+  useScrollLock(mounted);
 
   useEffect(() => {
     if (!open) return;

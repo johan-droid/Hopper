@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { NAV_GROUPS, ROUTES } from '../../lib/routes';
 import { useUiStore } from '../../store/useAppStore';
 import { cn } from '../../lib/cn';
-import { MOTION_DURATION, useAnimatedPresence } from './motion';
+import { MOTION_DURATION, useAnimatedPresence, useScrollLock } from './motion';
 import { signOut } from '../../features/auth/useSession';
 import { CornerDownLeft, LogOut, Moon, Search, Sun } from 'lucide-react';
 
@@ -25,6 +25,7 @@ export const CommandPalette: React.FC = () => {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const { mounted, exiting: closing } = useAnimatedPresence(open, MOTION_DURATION.fast);
+  useScrollLock(mounted);
   const inputRef = useRef<HTMLInputElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
 

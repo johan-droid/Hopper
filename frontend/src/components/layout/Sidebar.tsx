@@ -55,16 +55,24 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
         className={cn(
           'fixed inset-y-0 left-0 z-layer-modal flex flex-col border-r border-hairline bg-raised md:z-layer-shell',
           'transition-[width,transform] duration-sidebar ease-standard md:static md:translate-x-0',
-          collapsed ? 'md:w-[68px]' : 'md:w-60',
+          collapsed ? 'md:w-[72px]' : 'md:w-60',
           'w-64',
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         )}
       >
-        <div className="flex h-14 items-center justify-between gap-2 border-b border-hairline px-3">
+        <div
+          className={cn(
+            'flex h-14 items-center justify-between gap-2 border-b border-hairline px-3',
+            collapsed && 'md:justify-center md:gap-1 md:px-1.5'
+          )}
+        >
           <NavLink
             to={ROUTES.overview}
             data-tour="hopper-logo"
-            className="flex min-w-0 items-center gap-2 rounded-md px-1 py-1 transition-colors duration-fast hover:bg-overlay/60"
+            className={cn(
+              'flex min-w-0 items-center gap-2 rounded-md px-1 py-1 transition-colors duration-fast hover:bg-overlay/60',
+              collapsed && 'md:gap-1 md:px-0'
+            )}
             onClick={onCloseMobile}
           >
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-accent text-accent-contrast transition-transform duration-instant motion-safe:group-hover:scale-105">

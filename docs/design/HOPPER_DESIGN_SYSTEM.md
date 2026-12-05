@@ -91,14 +91,41 @@ JetBrains Mono. Never render all content at one size and one muted color.
 
 ## 6. Motion
 
+Z-index layers (all from `--layer-*`, mapped in `tailwind.config.js`):
+`foundation` 0 · `surface` 10 · `shell` 20 · `floating` 30 · `scrim` 35 ·
+`modal` 40 · `toast` 50.
+
 | Token | Value | Use |
 | --- | --- | --- |
-| `--motion-fast` | 120ms | Hovers, color changes |
-| `--motion-base` | 180ms | Dropdowns, toasts, panel entry |
-| `--motion-ease` | `cubic-bezier(0.2,0,0,1)` | Standard ease-out |
+| `--motion-instant` | 120ms | Press feedback, menu item hover |
+| `--motion-fast` | 150ms | Hovers, colour, tooltips, overlay exit |
+| `--motion-base` | 180ms | Shared base step (CSS only) |
+| `--motion-dropdown` | 170ms | Dropdown / menu entry |
+| `--motion-page` | 200ms | Route content entry |
+| `--motion-modal` | 220ms | Modal / toast entry |
+| `--motion-sidebar` | 250ms | Sidebar width, drawer, scrim |
+| `--motion-panel` | 260ms | Collapsibles, chart, spotlight |
+
+Easings: `--ease-standard` `cubic-bezier(0.2,0,0,1)` for state changes,
+`--ease-enter` `cubic-bezier(0.16,1,0.3,1)` for arrivals, `--ease-exit`
+`cubic-bezier(0.4,0,1,1)` for dismissals.
+
+Primitives live in `frontend/src/components/ui/motion.tsx`:
+`MotionPage` (route content), `MotionDropdown` (origin-aware floating surfaces
+with Escape/outside-click dismissal and focus restoration), `MotionCollapsible`
+(0fr→1fr grid with `inert` when collapsed), `useAnimatedPresence` (keeps an
+overlay mounted for its exit), `useScrollLock` (re-entrant scroll lock with
+scrollbar-gutter compensation), `useReducedMotion`, and `MOTION_DURATION`
+mirroring the CSS tokens.
 
 Allowed motion: page/panel entry fade+rise (≤8px), dropdown/toast fade+scale
-(0.98→1), skeleton pulse, health-ring dash transition, toast auto-dismiss.
+(0.98→1), sidebar width and label fade, checklist/collapsible grid expansion,
+chart bar/line transitions on real data, spotlight cutout that travels with the
+target, skeleton pulse, indeterminate sync bar, toast auto-dismiss.
+Forbidden: loops, layout thrash, delayed navigation or actions, fabricated data
+animation, springs. `prefers-reduced-motion: reduce` keeps the tuned opacity-only
+variants and collapses every spatial transition to an instant state change.
+
 Forbidden: layout-shifting animation, delayed navigation, decorative chart
 animation, springs. `prefers-reduced-motion: reduce` disables all of it via
 the global CSS rule — new animation must use CSS transitions/animations so

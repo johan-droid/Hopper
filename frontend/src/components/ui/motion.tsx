@@ -39,6 +39,36 @@ export function useReducedMotion(): boolean {
   return reduced;
 }
 
+let scrollLocks = 0;
+let restoreRoot: { overflow: string; paddingRight: string } | null = null;
+
+/**
+ * Locks page scroll while an overlay is mounted, compensating the scrollbar
+ * gutter so locking never shifts layout. Re-entrant: stacked overlays each
+ * acquire a lock and the page is restored only when the last one releases.
+ */
+export function useScrollLock(active: boolean): void {
+  useEffect(() => {
+    if (!active) return;
+    const root = document.documentElement;
+    if (scrollLocks === 0) {
+      restoreRoot = { overflow: root.style.overflow, paddingRight: root.style.paddingRight };
+      const gutter = window.innerWidth - root.clientWidth;
+      root.style.overflow = 'hidden';
+      if (gutter > 0) root.style.paddingRight = `${gutter}px`;
+    }
+    scrollLocks += 1;
+    return () => {
+      scrollLocks = Math.max(0, scrollLocks - 1);
+      if (scrollLocks === 0 && restoreRoot) {
+        root.style.overflow = restoreRoot.overflow;
+        root.style.paddingRight = restoreRoot.paddingRight;
+        restoreRoot = null;
+      }
+    };
+  }, [active]);
+}
+
 /**
  * Manages mount/unmount lifecycle for animated overlays so exit animations
  * complete before DOM removal without blocking when reduced motion is active.
