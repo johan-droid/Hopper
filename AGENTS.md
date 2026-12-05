@@ -121,10 +121,10 @@ Every agent change must pass the following verification ladder before being cons
 # 1. Typecheck & static validation (backend + frontend)
 npm run lint
 
-# 2. Backend test suite (33 test files / 226 tests)
+# 2. Backend test suite (46 test files / 344 tests)
 npm test
 
-# 3. Frontend test suite (5 test files / 43 tests)
+# 3. Frontend test suite (6 test files / 52 tests)
 npm run test:frontend
 
 # 4. Production build check
@@ -133,6 +133,20 @@ npm run build
 # 5. Full 8-stage SDLC lifecycle run
 npm run lifecycle
 ```
+
+### 5.3 Git Delivery Policy
+- `main` is the single delivery branch. Do not create long-lived feature
+  branches for agent work; commit directly on `main`.
+- After the verification ladder in §5.2 passes, commit the change and push it
+  to `origin main` in the same turn. Pushing to `main` is pre-authorized for
+  this repository — do not stop to ask for push approval when the ladder is
+  green.
+- A red gate blocks the push. Fix the failure first; never push to "see if it
+  works", never bypass a failing test or build to complete a push.
+- Never force-push, never rewrite published history, and never commit secrets,
+  private keys, or real credentials (see §2).
+- Report the pushed commit SHA and the verification results in the final
+  response.
 
 ---
 
