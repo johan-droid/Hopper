@@ -48,9 +48,21 @@ Uncomment `"queues"` in `wrangler.jsonc` (`env.production.queues`). When bound, 
 
 ---
 
-## 3. Configure Secrets (`wrangler secret put`)
+## 3. Configure Secrets (`wrangler secret` or Vercel Env Sync)
 
-Never commit secrets to `.dev.vars` or `wrangler.jsonc` `vars`. Upload secrets per target environment:
+Never commit secrets to `.dev.vars` or `wrangler.jsonc` `vars`. You can sync backend secrets directly from the authenticated `hopper` Vercel project without printing secret values:
+
+```bash
+# Authenticate Cloudflare first (one-time)
+npx wrangler login
+
+# Sync Vercel production env vars -> Cloudflare Worker secrets
+npm run cf:sync-env -- --origin https://<your-worker>.<subdomain>.workers.dev
+# Or target staging:
+# npm run cf:sync-env -- --env staging --origin https://hopper-staging.<subdomain>.workers.dev
+```
+
+Alternatively, upload secrets manually per target environment:
 
 ```bash
 for key in \

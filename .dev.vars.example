@@ -4,6 +4,12 @@
 # NEVER commit real secrets to git or place them inside `wrangler.jsonc` `vars`.
 # ==============================================================================
 
+# --- Local Development Overrides (wrangler dev) ------------------------------
+NODE_ENV=development
+APP_ENV=local
+AI_PROVIDER=mock
+QUEUE_TRANSPORT=postgres
+
 # --- Database (Local Postgres or Supabase Pooled / Hyperdrive fallback) -------
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/hopper_db
 DIRECT_URL=postgresql://postgres:postgres@localhost:5432/hopper_db
