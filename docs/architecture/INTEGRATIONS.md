@@ -204,7 +204,6 @@ Hopper's deployment architecture is defined in `vercel.json`:
   "rewrites": [
     { "source": "/api/(.*)", "destination": { "service": "backend" } },
     { "source": "/auth", "destination": { "service": "backend" } },
-    { "source": "/login/callback", "destination": { "service": "backend" } },
     { "source": "/(.*)", "destination": { "service": "frontend", "path": "/index.html" } }
   ]
 }

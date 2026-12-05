@@ -56,7 +56,7 @@ Phases 1–4 are complete. Phase 5 (production accounts and live SaaS launch) is
 | ⏳ | Phase 5 — Production Accounts & Live SaaS Launch | **Next — blocked on accounts** |
 | ✨ | Phase 6 — Auto-Fix PRs & Ecosystem Expansion | **Future** |
 
-**Release posture:** the local system and CI gates are green. Production deployment, backup/restore and live GitHub/Stripe/provider runs are **not verified**. The audit verdict is "not production-ready" until the P1 gates in [`docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`](docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md) are closed. This README does not claim otherwise.
+**Release posture:** the local verification ladder is green. GitHub Actions runs the same ladder on every push (quality gate, Playwright end-to-end, migration idempotency, Vercel config, secret/dependency audit); the end-to-end job had been red on stale visual baselines and is fixed at the source (self-hosted fonts) — treat it as verified only on a green run for the pushed commit. Production deployment, backup/restore and live GitHub/Stripe/provider runs are **not verified**. The audit verdict is "not production-ready" until the P1 gates in [`docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`](docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md) are closed. This README does not claim otherwise.
 
 ---
 
@@ -132,7 +132,7 @@ Results from the December 5, 2026 audit run on `main`:
 | Type-check | `npm run lint` | ✅ clean (backend + frontend) |
 | Backend tests | `npm test` | ✅ 48 files / 347 tests |
 | Frontend tests | `npm run test:frontend` | ✅ 6 files / 52 tests |
-| Browser e2e | `npx playwright test` (`frontend/`) | ✅ 55 passed, 1 skipped, 0 failed |
+| Browser e2e | `npx playwright test` (`frontend/`) | ✅ 59 passed, 1 skipped, 0 failed |
 | Production build | `npm run build` | ✅ backend `tsup` + Next.js 16.5 build |
 | Migration idempotency | `npm run migrate` ×2 | ✅ both pass |
 | Environment preflight | `npm run doctor` | ✅ 15 passed, 4 expected warnings |

@@ -18,7 +18,7 @@
 | **ISSUE-010** | MEDIUM | Database | Performance Overhead on Deep Leaf Table RLS Joins | **RESOLVED** | Denormalized `workspace_id` in Migration `0011` |
 | **ISSUE-011** | HIGH | Architecture | Legacy Cloudflare, Redis & BullMQ Dependencies Lingering | **RESOLVED** | Fully removed; guarded by CI and Doctor |
 | **ISSUE-012** | HIGH | Config | In-Memory Fallback Adapters Permitted in Production | **RESOLVED** | `validateRuntimeConfig()` fails closed |
-| **ISSUE-013** | HIGH | Security | Session Token in URL Query & Over-Privileged OAuth Scopes | **RESOLVED** | HttpOnly cookie session + scoped `read:user,user:email` |
+| **ISSUE-013** | HIGH | Security | Session Token in URL Query & Over-Privileged OAuth Scopes | **RESOLVED** | HttpOnly cookie session + scoped `read:user,user:email`; every `?token=` handoff (client screens, global bootstrap, backend `/login/callback` HTML shim, `vercel.json` rewrite) removed and guarded by `auth.spec.ts` |
 | **ISSUE-014** | MEDIUM | Frontend | Login Button Statically Prerendered Disabled During SSR | **RESOLVED** | Removed `status === 'loading'` check on login button |
 | **ISSUE-015** | MEDIUM | Frontend | Landing Telemetry Fabricated/Wrong-Shaped When Backend Absent | **RESOLVED** | Real `/api/health` metric paths, no invented values |
 | **ISSUE-016** | LOW | Security | Client-Supplied OAuth `redirect_uri` Passthrough | **RESOLVED** | `GET /api/auth/github` no longer accepts `redirect_uri` |

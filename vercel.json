@@ -24,12 +24,6 @@
       }
     },
     {
-      "source": "/login/callback",
-      "destination": {
-        "service": "backend"
-      }
-    },
-    {
       "source": "/(.*)",
       "destination": {
         "service": "frontend"

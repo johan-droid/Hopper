@@ -72,11 +72,13 @@ test.describe('authenticated shell', () => {
 
     // Below md the sidebar is an off-canvas drawer and is inert until opened.
     // A click can land before hydration under parallel load, so retry until the
-    // drawer actually mounts.
+    // drawer actually mounts. Only click when the toggle is actually visible:
+    // on desktop it exists but is hidden, and clicking it would just wait for
+    // actionability until the retry budget ran out.
     const openNav = page.getByRole('button', { name: /open navigation/i });
     const nav = page.getByRole('navigation', { name: /primary/i });
     await expect(async () => {
-      if (!(await nav.isVisible())) await openNav.click();
+      if (await openNav.isVisible()) await openNav.click();
       await expect(nav).toBeVisible({ timeout: 1_000 });
     }).toPass({ timeout: 10_000 });
     await expect(nav.getByRole('link', { name: 'Overview' })).toBeVisible();

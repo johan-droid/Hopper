@@ -77,8 +77,9 @@ The local development environment is 100% self-contained (requiring only Postgre
   - Test count: **52 passed (52 tests)**
   - Duration: ~1.0s
 - **End-to-End Suite (`npx playwright test`, `frontend/`):**
-  - Runner: Playwright (desktop 1440×900 + mobile 390×844 projects)
-  - Result: **55 passed, 1 skipped** (desktop-only skip) — public routes, auth, marketing motion, app shell, onboarding tours, motion suite, visual baselines
+  - Runner: Playwright (desktop 1440×900 + mobile 390×844 projects, production build via `next start`)
+  - Result: **59 passed, 1 skipped** (desktop-only skip) — public routes, auth (including the URL-token rejection guard), marketing motion, app shell, onboarding tours, motion suite, visual baselines
+  - Baseline stability: Inter and JetBrains Mono are self-hosted through `next/font/local`, so screenshot metrics no longer depend on host fontconfig. Earlier CI runs failed only because the uninstalled `Inter` fell back to a wider host font.
 
 ### 3.3 Environment Preflight (`npm run doctor`)
 - **15 passed, 4 expected warnings** (webhook secret, AI key, and API/frontend not running). Covers Node.js (v24), npm, Docker, Docker Compose, workspaces, `.env` configs, database connectivity, and retired Cloudflare artifact guards.
@@ -87,7 +88,7 @@ The local development environment is 100% self-contained (requiring only Postgre
 
 ## 4. Production Release Blockers
 
-The application code is complete and CI gates are green, but the system is **not production-ready**: deployment, live integrations, backup/restore and observability are unverified. See `docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`.
+The application code is complete and the local gates are green, but the system is **not production-ready**: deployment, live integrations, backup/restore and observability are unverified. The GitHub Actions end-to-end job previously failed on three stale visual baselines; the font-metric root cause is fixed and the job must be green on the pushed commit before that is called verified. See `docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`.
 
 | Blocker ID | External Service | Required Configuration Keys | Impact if Unconfigured | Resolution |
 |---|---|---|---|---|

@@ -173,7 +173,7 @@ All are wrapped by `app/app/layout.tsx` → `RequireAuth` → `WorkspaceProvider
 |---|---|---|
 | Backend unit/integration | 48 files / 347 tests | includes adversarial, billing security, tenant isolation, queue lifecycle, AI reliability |
 | Frontend unit | 6 files / 52 tests | health verdicts, filters, schema, auth, onboarding lifecycle |
-| Playwright | 56 scenarios (55 passed, 1 desktop-only skip) | app shell, motion, onboarding, public routes, auth, marketing, visual baselines |
+| Playwright | 60 scenarios (59 passed, 1 desktop-only skip) | app shell, motion, onboarding, public routes, auth, marketing, visual baselines |
 | Database | migration apply + `rls-coverage` + queue Postgres tests | real PostgreSQL service in CI |
 | Load/stress | none | `performance-benchmark.test.ts` is in-process only |
 | Accessibility | none automated (no axe) | manual semantic review only |
@@ -182,7 +182,7 @@ All are wrapped by `app/app/layout.tsx` → `RequireAuth` → `WorkspaceProvider
 
 | Item | State |
 |---|---|
-| `vercel.json` | Two services, `/api/*` → backend container, `/auth` and `/login/callback` → backend, rest → frontend. Matches the code. |
+| `vercel.json` | Two services, `/api/*` → backend container, `/auth` → backend, rest → frontend. The legacy `/login/callback` HTML token shim was removed (session fixation). |
 | Env validation | `validateRuntimeConfig` throws in production on missing DB/webhook/private-key/JWT/CORS |
 | Health | `/api/health` checks DB, coordination, queue; cached 10 s |
 | Observability | structured console logs with request id; no APM/metrics/tracing integration |

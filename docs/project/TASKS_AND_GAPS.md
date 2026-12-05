@@ -19,7 +19,7 @@ This document tracks all actionable remaining engineering tasks and operational 
 | **TASK-102** | **P1** | Workers | Wire Worker Slack/Discord Dispatcher to Webhooks | **READY** | None |
 | **TASK-103** | **P1** | Operations | Validate Automated Daily Queue-Drain Cron on Vercel | **BLOCKED** | TASK-005 |
 | **TASK-201** | **P2** | GitHub App | Automated Branching & Code Fix PR Creation | **PLANNED** | TASK-101 |
-| **TASK-202** | **P2** | QA / CI | Incorporate Playwright E2E Suite into GitHub Actions CI | **READY** | None |
+| **TASK-202** | **P2** | QA / CI | Incorporate Playwright E2E Suite into GitHub Actions CI | **DONE** | None |
 | **TASK-203** | **P2** | Database | Automated Signature Archival & Partitioning Policy | **PLANNED** | High Volume |
 | **TASK-301** | **P1** | Operations | Backup Policy + One Recorded Restore Drill (RPO ≤ 24 h, RTO ≤ 1 h) | **READY** | TASK-005 |
 | **TASK-302** | **P1** | Operations | Metrics, Tracing and Alerts for API, queue depth and diagnosis outcomes | **READY** | TASK-005 |

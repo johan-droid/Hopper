@@ -21,6 +21,7 @@
 - Editorial marketing layout (hairline rhythm, no card grids) is consistent across problem/how-it-works/capabilities/integrations/pricing/FAQ.
 - Data-dense app pages use a shared chart component with `sr-only` data tables.
 - Typography scale is consistent (`text-4xl/5xl` marketing headings, `text-3xl/4xl` section headings, body `text-sm/base`).
+- Typography is self-hosted (`next/font/local`: Inter, JetBrains Mono), so webfont metrics are identical in local, CI and production renders.
 
 **Gap:** the marketing hero previously had no motion and a static illustration; now it has a coordinated sequence and a labelled illustrative demonstration. The visibility of the "illustrative" label is asserted.
 

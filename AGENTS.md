@@ -121,7 +121,7 @@ Every agent change must pass the following verification ladder before being cons
 # 1. Typecheck & static validation (backend + frontend)
 npm run lint
 
-# 2. Backend test suite (46 test files / 344 tests)
+# 2. Backend test suite (48 test files / 347 tests)
 npm test
 
 # 3. Frontend test suite (6 test files / 52 tests)
@@ -130,8 +130,8 @@ npm run test:frontend
 # 4. Production build check
 npm run build
 
-# 5. Full 8-stage SDLC lifecycle run
-npm run lifecycle
+# 5. Full 8-stage SDLC lifecycle run (no root script; workspace command)
+npm --prefix backend run lifecycle
 ```
 
 ### 5.3 Git Delivery Policy

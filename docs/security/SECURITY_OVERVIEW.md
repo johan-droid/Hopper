@@ -165,6 +165,6 @@ The full evidence-based review lives in [`docs/audit/SECURITY_AUDIT.md`](../audi
 | SEC-002 | Unauthenticated AI-spending `/api/diagnose/adhoc` | High | **Fixed** (auth + DB rate limit) |
 | SEC-003 | Default `hopper_app` password committed in migration `0008` | Medium | **Open** — rotate out-of-band |
 | SEC-004 | Session JWT duplicated in `localStorage` | Medium | **Open** — cookie-only pending |
-| SEC-005 | `?token=` login injection branch | Medium | **Fixed** (branch removed) |
+| SEC-005 | `?token=` login injection branch | Medium | **Fixed** (all URL-token handoffs removed; cookie-only callback) |
 | SEC-006 | No Content-Security-Policy | Low | **Open** — report-only CSP first |
 | SEC-007 | Error envelope missing top-level `requestId` | Low | **Fixed** |

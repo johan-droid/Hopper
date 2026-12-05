@@ -175,10 +175,12 @@ export function useSessionBootstrap(): void {
     let active = true;
 
     async function initializeSession() {
-      // 1. Check for OAuth callback in URL
+      // 1. Check for an OAuth authorization code in the URL.
+      // A raw `?token=` is deliberately not accepted: a URL-supplied session
+      // token is a session-fixation vector. The callback already sets an
+      // HttpOnly cookie and exchanges codes server-side.
       if (typeof window !== 'undefined') {
         const urlParams = new URLSearchParams(window.location.search);
-        const callbackToken = urlParams.get('token');
         const callbackCode = urlParams.get('code');
         const callbackState = urlParams.get('state');
         const pathname = window.location.pathname;
@@ -188,14 +190,7 @@ export function useSessionBootstrap(): void {
           pathname === '/auth' ||
           pathname === '/login/callback';
 
-        if (callbackToken) {
-          localStorage.setItem('hopper_auth_token', callbackToken);
-          // Clean the query parameter without reload
-          urlParams.delete('token');
-          urlParams.delete('login');
-          const cleanSearch = urlParams.toString() ? `?${urlParams.toString()}` : '';
-          window.history.replaceState({}, '', `${window.location.pathname}${cleanSearch}`);
-        } else if (callbackCode && !isAuthRoute) {
+        if (callbackCode && !isAuthRoute) {
           try {
             const callbackUrl = `/api/auth/github/callback?code=${encodeURIComponent(callbackCode)}${callbackState ? `&state=${encodeURIComponent(callbackState)}` : ''}`;
             const res = await fetch(callbackUrl, { headers: { Accept: 'application/json' } });

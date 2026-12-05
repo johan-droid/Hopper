@@ -37,10 +37,11 @@ export const LoginPage: React.FC = () => {
   const rawFrom = (location.state as { from?: string } | null)?.from;
   const from = sanitizeRedirectPath(rawFrom);
 
-  // Catch OAuth callback tokens, codes, errors, or cancellations in query params
+  // Catch OAuth codes, errors, or cancellations in query params. A raw
+  // `?token=` is not accepted: the callback sets an HttpOnly cookie, so a
+  // URL-supplied token would only be a session-fixation vector.
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    const token = params.get('token');
     const code = params.get('code');
     const state = params.get('state');
     const oauthError = params.get('error');
@@ -55,14 +56,6 @@ export const LoginPage: React.FC = () => {
       } else {
         setError(oauthErrorDescription || `GitHub authorization failed (${oauthError}).`);
       }
-      return;
-    }
-
-    // Direct token handoff (e.g. from server callback redirect)
-    if (token) {
-      setAuthStep('success');
-      completeTokenSession(token);
-      navigate(from, { replace: true });
       return;
     }
 

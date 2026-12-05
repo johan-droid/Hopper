@@ -79,6 +79,18 @@ test.describe('authentication experience', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Hopper.' })).toBeVisible();
   });
 
+  test('a URL-supplied token is ignored and never persisted', async ({ page }) => {
+    await page.goto('/login?token=forged-session-token');
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Hopper.' })).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('hopper_auth_token'))).toBeNull();
+    await expect(page.locator('[data-auth-state]')).toHaveAttribute('data-auth-state', 'idle');
+
+    // The legacy /auth gateway must not accept the same handoff either.
+    await page.goto('/auth?token=forged-session-token');
+    await expect(page.getByRole('heading', { name: /welcome to hopper/i })).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('hopper_auth_token'))).toBeNull();
+  });
+
   test('reduced motion keeps the authentication content visible', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/login');

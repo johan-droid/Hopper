@@ -92,6 +92,7 @@ hopper_app queue rows:  ALLOWED
 **Affected:** `frontend/src/features/auth/AuthScreen.tsx`.
 
 **Evidence:** the screen wrote any `?token=` query value into `localStorage` and redirected. The backend no longer returns tokens in URLs, so the branch was dead but exploitable as login CSRF / session fixation.
+**Fix (this pass):** every URL-token handoff was removed — `AuthScreen`, the `/auth` `LoginPage`, the global `useSessionBootstrap`, and the backend `/login/callback` HTML route (plus its `vercel.json` rewrite). The session now arrives only via the HttpOnly cookie set by `/api/auth/github/callback`; the JSON code-exchange response remains for the client exchange only. Regression guard: `auth.spec.ts › a URL-supplied token is ignored and never persisted`.
 
 **Remediation:** removed the branch. `SESSION_TOKEN_KEY` remains only for the genuine code-exchange response.
 

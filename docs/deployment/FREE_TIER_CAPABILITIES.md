@@ -32,7 +32,7 @@ Before deploying Hopper live to Vercel and Supabase:
 
 - [ ] Create a GitHub OAuth App with:
   - Homepage URL: `https://<your-vercel-domain>.vercel.app`
-  - Authorization callback URL: `https://<your-vercel-domain>.vercel.app/login/callback`
+  - Authorization callback URL: `https://<your-vercel-domain>.vercel.app/api/auth/github/callback`
 - [ ] In Vercel Project Settings, configure:
   - `GITHUB_CLIENT_ID`
   - `GITHUB_CLIENT_SECRET`
