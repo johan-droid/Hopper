@@ -209,27 +209,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Validate wrangler.jsonc unified Worker + Static Assets config
-        run: |
-          node -e '
-            const fs = require("fs");
-            const raw = fs.readFileSync("wrangler.jsonc", "utf8");
-            const stripped = raw
-              .replace(/\\"(?:[^\\"\\\\]|\\\\.)*\\"|(\\/\\/.*$|\\/\\*[\\s\\S]*?\\*\\/)/gm, (m, comment) => comment ? "" : m);
-            const cfg = JSON.parse(stripped);
-            if (!cfg.name || (cfg.main !== "backend/dist/worker.js" && cfg.main !== "backend/src/worker.ts")) {
-              throw new Error("wrangler.jsonc name or main entry invalid");
-            }
-            if (cfg.assets?.directory !== "frontend/dist" || cfg.assets?.not_found_handling !== "single-page-application") {
-              throw new Error("wrangler.jsonc assets SPA config invalid");
-            }
-            if (!Array.isArray(cfg.triggers?.crons) || cfg.triggers.crons.length === 0) {
-              throw new Error("wrangler.jsonc cron triggers missing");
-            }
-            if (!fs.existsSync("frontend/public/_headers")) {
-              throw new Error("frontend/public/_headers security header rules missing");
-            }
-            console.log("wrangler.jsonc & _headers valid: unified Worker + Static Assets verified.");
-          '
+        run: node scripts/ci/validate-wrangler.mjs
 
       - name: Verify no retired Redis/BullMQ artifacts exist
         run: |
