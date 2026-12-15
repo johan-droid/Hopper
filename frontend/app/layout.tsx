@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
+import { SpeedInsights } from '@vercel/speed-insights/next';
 import '../src/styles/globals.css';
 import '../src/features/marketing/tokens.css';
 import '../src/features/marketing/landing.css';
@@ -69,6 +70,7 @@ export default function RootLayout({
       <head />
       <body className="bg-neutral-950 text-neutral-100 antialiased font-sans">
         <Providers>{children}</Providers>
+        <SpeedInsights />
       </body>
     </html>
   );
