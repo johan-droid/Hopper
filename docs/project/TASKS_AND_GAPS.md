@@ -30,7 +30,7 @@ This document tracks all actionable remaining engineering tasks and operational 
 | **TASK-307** | **P1** | Security / DB | Prove and document the API-vs-RLS tenant boundary | **DONE** — runtime-role cross-tenant tests + honest limitation in `SECURITY_OVERVIEW.md` §3 | None |
 | **TASK-308** | **P1** | Operations | Production Supabase PITR + credential recovery drill | **BLOCKED** | TASK-002 |
 | **TASK-309** | **P1** | Operations | Route `/api/metrics` alerts to a production channel | **BLOCKED** | TASK-005 |
-| **TASK-310** | **P2** | Frontend | Adopt URL state for list filters/search/pagination | **READY** | None |
+| **TASK-310** | **P2** | Frontend | Adopt URL state for list filters/search/pagination | **DONE** — `useSearchParams` + `url-state.ts` wired into `RepositoriesPage`, `ActivityPage`, `DiagnosesPage` (`url-state.test.ts`, `url-state-and-motion.spec.ts`) | None |
 | **TASK-311** | **P2** | AI | Build a sanitized evaluation dataset and measure root-cause/evidence accuracy | **READY** | Live provider key |
 
 ---

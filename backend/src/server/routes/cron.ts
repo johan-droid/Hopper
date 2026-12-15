@@ -4,6 +4,7 @@ import { drainQueue } from '../../queue/consumer.js';
 import { getJobStore } from '../../queue/job-store.js';
 import { pruneCoordination } from '../../queue/coordination.js';
 import { pruneExtendedRecords, pruneOperationalTelemetry } from '../../lib/telemetry/event-recorder.js';
+import { dispatchOperationalAlerts } from '../../lib/observability/alert-dispatch.js';
 
 function isValidBearerToken(headerValue: string, expectedSecret: string): boolean {
   const expectedHeader = `Bearer ${expectedSecret}`;
@@ -41,6 +42,15 @@ export function createCronRouter(): Router {
       const metrics = await store.metrics();
       const deadLetters = await store.deadLetterCount();
 
+      // Backstop: also evaluate + deliver operational alerts on the daily drain.
+      // Never fails the drain itself (delivery errors are recorded in state).
+      let alertDispatch: unknown = null;
+      try {
+        alertDispatch = await dispatchOperationalAlerts();
+      } catch (err: any) {
+        alertDispatch = { error: err?.message || 'dispatch failed' };
+      }
+
       return res.status(200).json({
         ok: true,
         reaped,
@@ -50,10 +60,33 @@ export function createCronRouter(): Router {
         extendedRetentionPruned,
         metrics,
         deadLetters,
+        alertDispatch,
       });
     } catch (err: any) {
       console.error(`[CronDrain] failed: ${err.message}`);
       return res.status(500).json({ error: 'Queue drain failed' });
+    }
+  });
+
+  // Standalone alert dispatch (M4-08): evaluate operational alerts and deliver
+  // them to ALERT_WEBHOOK_URL with dedupe/cooldown + retry. CRON_SECRET-gated.
+  router.all('/alert-dispatch', async (req: Request, res: Response) => {
+    const secret = process.env.CRON_SECRET;
+    if (!secret) {
+      return res.status(503).json({ error: 'CRON_SECRET is not configured' });
+    }
+
+    const authorization = req.headers.authorization || '';
+    if (!isValidBearerToken(authorization, secret)) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+
+    try {
+      const summary = await dispatchOperationalAlerts();
+      return res.status(200).json({ ok: true, ...summary });
+    } catch (err: any) {
+      console.error(`[CronAlertDispatch] failed: ${err.message}`);
+      return res.status(500).json({ error: 'Alert dispatch failed' });
     }
   });
 

@@ -35,11 +35,14 @@
     "test:frontend": "npm --prefix frontend run test",
     "vercel:build": "npx vercel build",
     "vercel:dev": "npx vercel dev",
-    "overrides": {
-      "@vercel/cli-config": "^0.3.8"
-    },
     "author": "Hopper Engineering",
     "license": "Apache-2.0"
+  },
+  "overrides": {
+    "@vercel/cli-config": "^0.3.8",
+    "@vercel/queue": {
+      "minimatch": "^11.0.8"
+    }
   },
   "allowScripts": {
     "esbuild": true,

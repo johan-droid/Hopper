@@ -396,8 +396,37 @@ describe('Phase H Security Hardening: Tenant Isolation & Authentication', () => 
         const dbName = dbUrl.pathname.replace(/^\//, '') || 'hopper_db';
         const host = dbUrl.hostname || 'localhost';
         const port = dbUrl.port || '5432';
+
+        // M4-01 (SEC-003): never use a committed default credential. Provision an
+        // ephemeral runtime-role password via the 0022 SECURITY DEFINER helper
+        // (bind parameter — the secret never enters SQL text or logs).
+        const admin = new pg.Client({ connectionString: rawUrl, ssl: sslConfig });
+        await admin.connect();
+        let runtimePassword: string | null = null;
+        try {
+          const hasHelper = await admin.query(
+            "SELECT 1 FROM pg_proc WHERE proname = 'hopper_set_runtime_role_password'"
+          );
+          if ((hasHelper.rowCount ?? 0) > 0) {
+            runtimePassword = process.env.HOPPER_APP_PASSWORD || crypto.randomBytes(24).toString('base64url');
+            await admin.query('SELECT public.hopper_set_runtime_role_password($1)', [runtimePassword]);
+          } else if (process.env.HOPPER_APP_PASSWORD) {
+            // Pre-0022 database: fall back to a literal ALTER with the env value only.
+            await admin.query(
+              `ALTER ROLE hopper_app WITH PASSWORD '${process.env.HOPPER_APP_PASSWORD.replace(/'/g, "''")}'`
+            );
+            runtimePassword = process.env.HOPPER_APP_PASSWORD;
+          }
+        } finally {
+          await admin.end().catch(() => {});
+        }
+
+        if (!runtimePassword) {
+          throw new Error('runtime role password provisioning unavailable (migration 0022 not applied)');
+        }
+
         unprivClient = new pg.Client({
-          connectionString: `postgresql://hopper_app:hopper_app_secure_runtime_password@${host}:${port}/${dbName}`,
+          connectionString: `postgresql://hopper_app:${encodeURIComponent(runtimePassword)}@${host}:${port}/${dbName}`,
           ssl: sslConfig,
         });
         await unprivClient.connect();

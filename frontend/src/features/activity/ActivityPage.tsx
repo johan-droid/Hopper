@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { parseEnumParam, parsePositivePage, patchSearchParams } from '../../lib/url-state';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useOnboarding } from '../onboarding/OnboardingProvider';
 import { GUIDANCE_IDS } from '../onboarding/tourDefinitions';
@@ -27,24 +28,48 @@ import { Activity, ExternalLink, GitCommit } from 'lucide-react';
 
 const PAGE_SIZE = 15;
 
+const TIME_RANGES = ['24h', '7d', '30d', 'all'] as const;
+const STATUS_FILTERS = ['all', 'failed', 'success'] as const;
+const ACTIVITY_URL_DEFAULTS = { repo: '', q: '', range: '30d', status: 'all', page: 1 } as const;
+
 const ActivityPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { workspaceId } = useWorkspace();
   const repositoriesQuery = useRepositoriesQuery(workspaceId);
   const repositories = repositoriesQuery.data?.repositories ?? [];
 
-  const [repoId, setRepoId] = useState<string | null>(null);
-  const activeRepoId = repoId ?? repositories[0]?.id ?? null;
+  const rawRepoId = searchParams.get('repo');
+  const activeRepoId =
+    (rawRepoId && repositories.some((r) => r.id === rawRepoId) ? rawRepoId : null) ??
+    repositories[0]?.id ??
+    null;
   const activeRepo = repositories.find((repository) => repository.id === activeRepoId) ?? null;
 
   const failuresQuery = useRepoFailuresQuery(activeRepoId);
   const failures = failuresQuery.data?.failures ?? [];
 
-  const [query, setQuery] = useState('');
-  const [range, setRange] = useState<TimeRange>('30d');
-  const [status, setStatus] = useState<'all' | 'failed' | 'success'>('all');
-  const [page, setPage] = useState(1);
+  const query = searchParams.get('q') ?? '';
+  const range = parseEnumParam(searchParams.get('range'), TIME_RANGES, '30d') as TimeRange;
+  const status = parseEnumParam(searchParams.get('status'), STATUS_FILTERS, 'all');
+  const page = parsePositivePage(searchParams.get('page'));
   const [selected, setSelected] = useState<WorkflowFailure | null>(null);
   const { recordMilestone } = useOnboarding();
+
+  const prevWorkspaceRef = useRef(workspaceId);
+  useEffect(() => {
+    if (prevWorkspaceRef.current && workspaceId && prevWorkspaceRef.current !== workspaceId) {
+      setSearchParams(
+        patchSearchParams(
+          searchParams,
+          { repo: '', q: '', range: '30d', status: 'all', page: 1 },
+          ACTIVITY_URL_DEFAULTS
+        ),
+        { replace: true }
+      );
+      setSelected(null);
+    }
+    prevWorkspaceRef.current = workspaceId;
+  }, [workspaceId, searchParams, setSearchParams]);
 
   useEffect(() => {
     if (selected) {
@@ -108,8 +133,9 @@ const ActivityPage: React.FC = () => {
                 id="activity-repo"
                 value={activeRepoId ?? ''}
                 onChange={(event) => {
-                  setRepoId(event.target.value);
-                  setPage(1);
+                  setSearchParams(
+                    patchSearchParams(searchParams, { repo: event.target.value, page: 1 }, ACTIVITY_URL_DEFAULTS)
+                  );
                   setSelected(null);
                 }}
                 className="h-8 w-48 text-[11px]"
@@ -128,8 +154,9 @@ const ActivityPage: React.FC = () => {
                 id="activity-range"
                 value={range}
                 onChange={(event) => {
-                  setRange(event.target.value as TimeRange);
-                  setPage(1);
+                  setSearchParams(
+                    patchSearchParams(searchParams, { range: event.target.value, page: 1 }, ACTIVITY_URL_DEFAULTS)
+                  );
                 }}
                 className="h-8 w-28 text-[11px]"
               >
@@ -145,8 +172,9 @@ const ActivityPage: React.FC = () => {
                 id="activity-status"
                 value={status}
                 onChange={(event) => {
-                  setStatus(event.target.value as typeof status);
-                  setPage(1);
+                  setSearchParams(
+                    patchSearchParams(searchParams, { status: event.target.value, page: 1 }, ACTIVITY_URL_DEFAULTS)
+                  );
                 }}
                 className="h-8 w-28 text-[11px]"
               >
@@ -163,8 +191,10 @@ const ActivityPage: React.FC = () => {
             id="activity-search"
             value={query}
             onChange={(event) => {
-              setQuery(event.target.value);
-              setPage(1);
+              setSearchParams(
+                patchSearchParams(searchParams, { q: event.target.value, page: 1 }, ACTIVITY_URL_DEFAULTS),
+                { replace: true }
+              );
             }}
             placeholder="Search by commit, branch, workflow, job, actor or PR number"
             aria-label="Search activity"
@@ -274,7 +304,9 @@ const ActivityPage: React.FC = () => {
               totalPages={totalPages}
               totalItems={filtered.length}
               pageSize={PAGE_SIZE}
-              onPageChange={setPage}
+              onPageChange={(nextPage) =>
+                setSearchParams(patchSearchParams(searchParams, { page: nextPage }, ACTIVITY_URL_DEFAULTS))
+              }
             />
           </>
         )}

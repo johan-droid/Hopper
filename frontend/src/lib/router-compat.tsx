@@ -134,16 +134,20 @@ export function useParams<
 
 export function useSearchParams(): [
   URLSearchParams,
-  (params: URLSearchParams | Record<string, string>) => void,
+  (params: URLSearchParams | Record<string, string>, options?: { replace?: boolean }) => void,
 ] {
   const router = useNextRouter();
-  const pathname = useNextPathname();
-  const [searchStr, setSearchStr] = useState('');
+  const pathname = useNextPathname() || '';
+  const [searchStr, setSearchStr] = useState(() =>
+    typeof window !== 'undefined' ? window.location.search : ''
+  );
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      setSearchStr(window.location.search);
-    }
+    if (typeof window === 'undefined') return;
+    const sync = () => setSearchStr(window.location.search);
+    sync();
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
   }, [pathname]);
 
   const searchParams = useMemo(() => {
@@ -151,11 +155,19 @@ export function useSearchParams(): [
   }, [searchStr]);
 
   const setSearchParams = useCallback(
-    (newParams: URLSearchParams | Record<string, string>) => {
+    (newParams: URLSearchParams | Record<string, string>, options?: { replace?: boolean }) => {
       const sp = new URLSearchParams(
         newParams instanceof URLSearchParams ? newParams.toString() : newParams
       );
-      router.push(`${pathname}?${sp.toString()}`);
+      const qs = sp.toString();
+      const nextSearch = qs ? `?${qs}` : '';
+      setSearchStr(nextSearch);
+      const target = qs ? `${pathname}?${qs}` : pathname;
+      if (options?.replace) {
+        router.replace(target);
+      } else {
+        router.push(target);
+      }
     },
     [router, pathname]
   );

@@ -58,9 +58,17 @@ describe('Production runtime configuration', () => {
     expect(() => validateRuntimeConfig()).toThrow(/AI_PROVIDER=mock is not permitted in production/i);
   });
 
-  it('refuses an unset AI provider in production instead of defaulting to mock', () => {
+  it('auto-selects configured live provider when AI_PROVIDER is unset in production', () => {
     setProductionEnv({ GROQ_API_KEY: 'gsk_live_provider_key' });
-    expect(() => validateRuntimeConfig()).toThrow(/AI_PROVIDER=mock is not permitted in production/i);
+    const config = validateRuntimeConfig();
+    expect(config.isProduction).toBe(true);
+    expect(config.aiProvider).toBe('groq');
+    expect(config.warnings.some((w) => w.includes('defaulted to configured provider "groq"'))).toBe(true);
+  });
+
+  it('refuses an unset AI provider in production when no live provider key is configured', () => {
+    setProductionEnv();
+    expect(() => validateRuntimeConfig()).toThrow(/no valid provider key found/i);
   });
 
   it('accepts a live provider with a valid key in production', () => {
@@ -73,5 +81,15 @@ describe('Production runtime configuration', () => {
   it('refuses a live provider in production when no provider key is configured', () => {
     setProductionEnv({ AI_PROVIDER: 'anthropic' });
     expect(() => validateRuntimeConfig()).toThrow(/no valid provider key found/i);
+  });
+
+  it('refuses the retired default hopper_app credential in production DATABASE_URL (SEC-003)', () => {
+    const retired = Buffer.from('aG9wcGVyX2FwcF9zZWN1cmVfcnVudGltZV9wYXNzd29yZA==', 'base64').toString('utf8');
+    setProductionEnv({
+      AI_PROVIDER: 'groq',
+      GROQ_API_KEY: 'gsk_live_provider_key',
+      DATABASE_URL: `postgresql://hopper_app:${retired}@db.example.com:5432/hopper`,
+    });
+    expect(() => validateRuntimeConfig()).toThrow(/SEC-003/);
   });
 });

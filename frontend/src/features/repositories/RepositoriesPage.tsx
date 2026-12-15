@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { parseEnumParam, parsePositivePage, patchSearchParams } from '../../lib/url-state';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useOnboarding } from '../onboarding/OnboardingProvider';
@@ -30,21 +31,42 @@ import { GitBranch, GitFork, Link2, RefreshCw } from 'lucide-react';
 
 const PAGE_SIZE = 12;
 
-type SortKey = 'name' | 'branch' | 'state' | 'added';
+const SORT_KEYS = ['name', 'branch', 'state', 'added'] as const;
+type SortKey = (typeof SORT_KEYS)[number];
+const SORT_DIRS = ['asc', 'desc'] as const;
 type SortState = { key: SortKey; dir: 'asc' | 'desc' };
+
+const REPO_URL_DEFAULTS = { q: '', sort: 'name', dir: 'asc', page: 1 } as const;
 
 const RepositoriesPage: React.FC = () => {
   const queryClient = useQueryClient();
   const toast = useToast();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { workspaceId, workspace, workspaces, setWorkspaceId, errorMessage, refetch } = useWorkspace();
   const repositoriesQuery = useRepositoriesQuery(workspaceId);
   const repositories = repositoriesQuery.data?.repositories ?? [];
-  const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<SortState>({ key: 'name', dir: 'asc' });
-  const [page, setPage] = useState(1);
+
+  const query = searchParams.get('q') ?? '';
+  const sort: SortState = {
+    key: parseEnumParam(searchParams.get('sort'), SORT_KEYS, 'name'),
+    dir: parseEnumParam(searchParams.get('dir'), SORT_DIRS, 'asc'),
+  };
+  const page = parsePositivePage(searchParams.get('page'));
   const [linkTarget, setLinkTarget] = useState<Record<string, string>>({});
   const { recordMilestone } = useOnboarding();
+
+  const prevWorkspaceRef = useRef(workspaceId);
+  useEffect(() => {
+    if (prevWorkspaceRef.current && workspaceId && prevWorkspaceRef.current !== workspaceId) {
+      setSearchParams(
+        patchSearchParams(searchParams, { q: '', sort: 'name', dir: 'asc', page: 1 }, REPO_URL_DEFAULTS),
+        { replace: true }
+      );
+      setLinkTarget({});
+    }
+    prevWorkspaceRef.current = workspaceId;
+  }, [workspaceId, searchParams, setSearchParams]);
 
   useEffect(() => {
     if (repositories.length > 0) {
@@ -124,11 +146,12 @@ const RepositoriesPage: React.FC = () => {
   const visible = paginate(sorted, Math.min(page, totalPages), PAGE_SIZE);
 
   const toggleSort = (key: SortKey) => {
-    setPage(1);
-    setSort((current) =>
-      current.key === key
-        ? { key, dir: current.dir === 'asc' ? 'desc' : 'asc' }
-        : { key, dir: key === 'added' ? 'desc' : 'asc' }
+    const nextSort: SortState =
+      sort.key === key
+        ? { key, dir: sort.dir === 'asc' ? 'desc' : 'asc' }
+        : { key, dir: key === 'added' ? 'desc' : 'asc' };
+    setSearchParams(
+      patchSearchParams(searchParams, { sort: nextSort.key, dir: nextSort.dir, page: 1 }, REPO_URL_DEFAULTS)
     );
   };
 
@@ -208,8 +231,10 @@ const RepositoriesPage: React.FC = () => {
             <SearchInput
               value={query}
               onChange={(event) => {
-                setQuery(event.target.value);
-                setPage(1);
+                setSearchParams(
+                  patchSearchParams(searchParams, { q: event.target.value, page: 1 }, REPO_URL_DEFAULTS),
+                  { replace: true }
+                );
               }}
               placeholder="Search owner or repository"
               aria-label="Filter repositories"
@@ -374,7 +399,12 @@ const RepositoriesPage: React.FC = () => {
               }
               action={
                 query ? (
-                  <Button size="sm" onClick={() => setQuery('')}>
+                  <Button
+                    size="sm"
+                    onClick={() =>
+                      setSearchParams(patchSearchParams(searchParams, { q: '', page: 1 }, REPO_URL_DEFAULTS))
+                    }
+                  >
                     Clear search
                   </Button>
                 ) : (
@@ -398,7 +428,9 @@ const RepositoriesPage: React.FC = () => {
           totalPages={totalPages}
           totalItems={sorted.length}
           pageSize={PAGE_SIZE}
-          onPageChange={setPage}
+          onPageChange={(nextPage) =>
+            setSearchParams(patchSearchParams(searchParams, { page: nextPage }, REPO_URL_DEFAULTS))
+          }
         />
         {linkMutation.isError ? (
           <div className="px-5 pb-4">

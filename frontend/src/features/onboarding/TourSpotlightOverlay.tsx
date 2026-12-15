@@ -219,10 +219,20 @@ export const TourSpotlightOverlay: React.FC = () => {
   const [popoverHeight, setPopoverHeight] = useState(220);
   const popoverRef = useRef<HTMLDivElement>(null);
 
-  const reducedMotion =
+  const [reducedMotion, setReducedMotion] = useState<boolean>(() =>
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (event: MediaQueryListEvent) => setReducedMotion(event.matches);
+    setReducedMotion(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   // Reset the optional checkpoint answer whenever the active step changes.
   useEffect(() => {

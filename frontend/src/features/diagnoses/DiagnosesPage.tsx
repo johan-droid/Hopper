@@ -1,4 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { parseEnumParam, parsePositivePage, patchSearchParams } from '../../lib/url-state';
 import { useDiagnosisHistoryQuery } from '../../api/hooks';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import {
@@ -24,16 +26,32 @@ import { GUIDANCE_IDS } from '../onboarding/tourDefinitions';
 
 const PAGE_SIZE = 12;
 
+const TIME_RANGES = ['24h', '7d', '30d', 'all'] as const;
+const DIAGNOSES_URL_DEFAULTS = { q: '', category: 'all', range: 'all', page: 1 } as const;
+
 const DiagnosesPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { workspaceId } = useWorkspace();
   const diagnosesQuery = useDiagnosisHistoryQuery(workspaceId);
   const diagnoses = diagnosesQuery.data?.diagnoses ?? [];
 
-  const [query, setQuery] = useState('');
-  const [category, setCategory] = useState('all');
-  const [range, setRange] = useState<TimeRange>('all');
-  const [page, setPage] = useState(1);
+  const query = searchParams.get('q') ?? '';
+  const category = searchParams.get('category') || 'all';
+  const range = parseEnumParam(searchParams.get('range'), TIME_RANGES, 'all') as TimeRange;
+  const page = parsePositivePage(searchParams.get('page'));
   const [expanded, setExpanded] = useState<string | null>(null);
+
+  const prevWorkspaceRef = useRef(workspaceId);
+  useEffect(() => {
+    if (prevWorkspaceRef.current && workspaceId && prevWorkspaceRef.current !== workspaceId) {
+      setSearchParams(
+        patchSearchParams(searchParams, { q: '', category: 'all', range: 'all', page: 1 }, DIAGNOSES_URL_DEFAULTS),
+        { replace: true }
+      );
+      setExpanded(null);
+    }
+    prevWorkspaceRef.current = workspaceId;
+  }, [workspaceId, searchParams, setSearchParams]);
 
   const categories = useMemo(
     () => [...new Set(diagnoses.map((diagnosis) => diagnosis.errorCategory).filter(Boolean))].sort(),
@@ -84,8 +102,10 @@ const DiagnosesPage: React.FC = () => {
               id="diagnosis-search"
               value={query}
               onChange={(event) => {
-                setQuery(event.target.value);
-                setPage(1);
+                setSearchParams(
+                  patchSearchParams(searchParams, { q: event.target.value, page: 1 }, DIAGNOSES_URL_DEFAULTS),
+                  { replace: true }
+                );
               }}
               placeholder="Search repository, job, commit or root cause"
               aria-label="Search diagnoses"
@@ -98,8 +118,9 @@ const DiagnosesPage: React.FC = () => {
               id="diagnosis-category"
               value={category}
               onChange={(event) => {
-                setCategory(event.target.value);
-                setPage(1);
+                setSearchParams(
+                  patchSearchParams(searchParams, { category: event.target.value, page: 1 }, DIAGNOSES_URL_DEFAULTS)
+                );
               }}
               className="h-8 w-40 text-[11px]"
             >
@@ -117,8 +138,9 @@ const DiagnosesPage: React.FC = () => {
               id="diagnosis-range"
               value={range}
               onChange={(event) => {
-                setRange(event.target.value as TimeRange);
-                setPage(1);
+                setSearchParams(
+                  patchSearchParams(searchParams, { range: event.target.value, page: 1 }, DIAGNOSES_URL_DEFAULTS)
+                );
               }}
               className="h-8 w-28 text-[11px]"
             >
@@ -166,7 +188,9 @@ const DiagnosesPage: React.FC = () => {
             totalPages={totalPages}
             totalItems={filtered.length}
             pageSize={PAGE_SIZE}
-            onPageChange={setPage}
+            onPageChange={(nextPage) =>
+              setSearchParams(patchSearchParams(searchParams, { page: nextPage }, DIAGNOSES_URL_DEFAULTS))
+            }
           />
         </Card>
       )}

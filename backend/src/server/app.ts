@@ -95,6 +95,15 @@ export function validateRuntimeConfig(): RuntimeConfig {
         '[Hopper] CORS_ALLOWED_ORIGINS must be configured in production (wildcard CORS is refused)'
       );
     }
+    const compromisedRuntimePassword = Buffer.from(
+      'aG9wcGVyX2FwcF9zZWN1cmVfcnVudGltZV9wYXNzd29yZA==',
+      'base64'
+    ).toString('utf8');
+    if (process.env.DATABASE_URL?.includes(compromisedRuntimePassword)) {
+      throw new Error(
+        '[Hopper] DATABASE_URL uses the retired default hopper_app credential (SEC-003); rotate hopper_app out-of-band before running in production.'
+      );
+    }
   }
 
   const hasStripe = Boolean(
@@ -106,19 +115,10 @@ export function validateRuntimeConfig(): RuntimeConfig {
     warnings.push('Stripe billing is unset or deferred; operating in free validation mode.');
   }
 
-  const aiProvider = (process.env.AI_PROVIDER || 'mock').toLowerCase();
+  const explicitAiProvider = process.env.AI_PROVIDER?.trim().toLowerCase();
   const supportedAiProviders = ['mock', 'groq', 'nvidia-nim', 'anthropic', 'openai'] as const;
-  if (!supportedAiProviders.includes(aiProvider as (typeof supportedAiProviders)[number])) {
-    throw new Error(`[Hopper] Unsupported AI provider: ${aiProvider}`);
-  }
-
-  // Production must never present deterministic/mock output as a live AI
-  // diagnosis. Deterministic fallback may still occur at runtime after a
-  // configured provider fails, but it cannot be selected as the provider.
-  if (isProduction && aiProvider === 'mock') {
-    throw new Error(
-      '[Hopper] AI_PROVIDER=mock is not permitted in production; configure a live provider (groq, nvidia-nim, anthropic, openai).'
-    );
+  if (explicitAiProvider && !supportedAiProviders.includes(explicitAiProvider as (typeof supportedAiProviders)[number])) {
+    throw new Error(`[Hopper] Unsupported AI provider: ${explicitAiProvider}`);
   }
 
   // Provider keys are server-side only. At least one valid provider key must be
@@ -134,6 +134,26 @@ export function validateRuntimeConfig(): RuntimeConfig {
     if (provider === 'anthropic') return providerKeyIsValid(process.env.ANTHROPIC_API_KEY || process.env.AI_API_KEY);
     return providerKeyIsValid(process.env.OPENAI_API_KEY || process.env.AI_API_KEY);
   });
+
+  const aiProvider = explicitAiProvider || (isProduction ? configuredProviders[0] || 'mock' : 'mock');
+
+  // Production must never present deterministic/mock output as a live AI
+  // diagnosis. Deterministic fallback may still occur at runtime after a
+  // configured provider fails, but it cannot be selected as the provider.
+  if (isProduction && aiProvider === 'mock') {
+    if (!explicitAiProvider && configuredProviders.length === 0) {
+      throw new Error(
+        '[Hopper] AI is enabled but no valid provider key found (GROQ_API_KEY, NVIDIA_NIM_API_KEY, ANTHROPIC_API_KEY, or OPENAI_API_KEY)'
+      );
+    }
+    throw new Error(
+      '[Hopper] AI_PROVIDER=mock is not permitted in production; configure a live provider (groq, nvidia-nim, anthropic, openai).'
+    );
+  }
+
+  if (!explicitAiProvider && isProduction && configuredProviders.length > 0) {
+    warnings.push(`AI_PROVIDER unset in production; defaulted to configured provider "${aiProvider}".`);
+  }
 
   if (aiProvider !== 'mock' && isProduction && configuredProviders.length === 0) {
     throw new Error(

@@ -15,7 +15,8 @@ describe('Database Migrations', () => {
     const result = await runMigrations(executor, process.cwd());
 
     expect(result.applied).toBe(true);
-    expect(executed).toHaveLength(21);
+    // 23 migration files + 1 post-pass runtime-role credential probe (M4-01).
+    expect(executed).toHaveLength(24);
     expect(executed[9]).toContain('hopper_job_queue');
     expect(executed[9]).toContain('hopper_claim_jobs');
     expect(executed[10]).toContain('0011_denormalize_workspace_id_and_leaf_rls.sql');
@@ -47,6 +48,12 @@ describe('Database Migrations', () => {
     expect(executed[20]).toContain('hopper_prune_extended_records');
     expect(executed[20]).toContain('github_integration_audit_events');
     expect(executed[20]).toContain('hopper_job_dead_letters');
+    expect(executed[21]).toContain('0022_runtime_role_credential_hardening.sql');
+    expect(executed[21]).toContain('hopper_set_runtime_role_password');
+    expect(executed[21]).toContain('PASSWORD NULL');
+    expect(executed[22]).toContain('0023_operational_alert_state.sql');
+    expect(executed[22]).toContain('hopper_alert_state');
+    expect(executed[23]).toContain("rolname = 'hopper_app'");
     expect(executed[13]).toContain('ai_circuit_breakers');
     expect(executed[0]).toContain('CREATE TABLE IF NOT EXISTS organizations');
     expect(executed[1]).toContain('CREATE INDEX CONCURRENTLY IF NOT EXISTS');
