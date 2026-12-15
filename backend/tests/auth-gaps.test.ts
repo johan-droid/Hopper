@@ -175,9 +175,11 @@ describe('Auth HTTP branches (/api/auth)', () => {
   let devUserId: string;
   let originalWorkspaceId: string | null;
   let originalNodeEnv: string | undefined;
+  let originalCoordinationBackend: string | undefined;
 
   beforeAll(async () => {
     originalNodeEnv = process.env.NODE_ENV;
+    originalCoordinationBackend = process.env.COORDINATION_BACKEND;
     const app = createServer();
     server = app.listen(0);
     await new Promise<void>((resolve) => server.once('listening', () => resolve()));
@@ -201,6 +203,8 @@ describe('Auth HTTP branches (/api/auth)', () => {
   afterAll(async () => {
     if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = originalNodeEnv;
+    if (originalCoordinationBackend === undefined) delete process.env.COORDINATION_BACKEND;
+    else process.env.COORDINATION_BACKEND = originalCoordinationBackend;
     if (server) {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
@@ -216,6 +220,8 @@ describe('Auth HTTP branches (/api/auth)', () => {
     }
     if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = originalNodeEnv;
+    if (originalCoordinationBackend === undefined) delete process.env.COORDINATION_BACKEND;
+    else process.env.COORDINATION_BACKEND = originalCoordinationBackend;
   });
 
   it('GET /github?format=json returns the OAuth URL as JSON', async () => {
@@ -285,6 +291,7 @@ describe('Auth HTTP branches (/api/auth)', () => {
 
   it('GET /github/callback rejects a tampered state parameter in production', async () => {
     process.env.NODE_ENV = 'production';
+    process.env.COORDINATION_BACKEND = 'postgres';
     const res = await fetch(api('/github/callback?code=mock_tampered&state=deadbeef'), {
       headers: { Accept: 'application/json' },
       redirect: 'manual',
