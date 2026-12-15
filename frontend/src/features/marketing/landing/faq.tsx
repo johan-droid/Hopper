@@ -20,11 +20,7 @@ const FAQS = [
   },
   {
     q: 'Will it spam our pull requests?',
-    a: 'No. Hopper maintains a single sticky comment per pull request that updates in place as runs retry or new evidence arrives. You get one canonical diagnosis, not a comment thread.',
-  },
-  {
-    q: 'How do you handle flaky tests?',
-    a: 'Failures are fingerprinted into canonical SHA-256 signatures and scored across commit SHAs, retries and branches. When the same signature recurs across unrelated commits, Hopper flags it as flaky instead of blaming your diff.',
+    a: 'No. Each failure updates one sticky comment instead of adding another. Retries and repeat failures fold into the same thread, and the comment records when the failure was last seen.',
   },
   {
     q: 'Can I self-host?',
@@ -41,30 +37,30 @@ export function FaqSection() {
   const baseId = useId();
 
   return (
-    <section id="faq" className="border-t border-hairline py-32">
+    <section id="faq" className="border-t border-lh-ink/15 bg-lh-paper-2 py-20 sm:py-28">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="grid gap-10 lg:grid-cols-12">
+        <div className="grid gap-10 lg:grid-cols-12 lg:gap-16">
           <div className="lg:col-span-4">
             <Reveal>
-              <h2 className="max-w-[14ch] text-[2.5rem] leading-[1.06] font-semibold tracking-tight text-balance break-words sm:text-[3rem]">
+              <h2 className="max-w-[12ch] text-[clamp(2rem,4.4vw,2.9rem)] leading-[1.04] font-semibold tracking-[-0.035em] text-balance break-words text-lh-ink">
                 Questions, answered.
               </h2>
             </Reveal>
             <Reveal delay={80}>
-              <p className="mt-5 max-w-[30ch] text-[1rem] leading-relaxed text-ink-secondary">
+              <p className="mt-5 max-w-[30ch] text-[1rem] leading-relaxed text-lh-ink-2">
                 Before you connect a repository.
               </p>
             </Reveal>
           </div>
 
           <Reveal delay={120} className="lg:col-span-8">
-            <div className="border-t border-hairline">
+            <div className="border-t border-lh-ink/15">
               {FAQS.map((faq, index) => {
                 const open = openIndex === index;
                 const buttonId = `${baseId}-faq-${index}`;
                 const panelId = `${baseId}-faq-panel-${index}`;
                 return (
-                  <div key={faq.q} className="border-b border-hairline">
+                  <div key={faq.q} className="border-b border-lh-ink/15">
                     <h3>
                       <button
                         type="button"
@@ -72,12 +68,12 @@ export function FaqSection() {
                         aria-expanded={open}
                         aria-controls={panelId}
                         onClick={() => setOpenIndex(open ? null : index)}
-                        className="flex w-full cursor-pointer items-center justify-between gap-3 py-3.5 text-left text-[13px] leading-snug font-medium transition-colors duration-fast ease-standard hover:text-accent disabled:cursor-not-allowed disabled:opacity-60 sm:gap-6 sm:text-[1rem]"
+                        className="flex w-full cursor-pointer items-center justify-between gap-3 py-4 text-left text-[0.9375rem] leading-snug font-semibold tracking-[-0.01em] text-lh-ink transition-colors duration-fast ease-standard hover:text-lh-moss disabled:cursor-not-allowed disabled:opacity-60 sm:gap-6 sm:text-[1.0625rem]"
                       >
                         {faq.q}
                         <Plus
                           aria-hidden="true"
-                          className={`h-4 w-4 shrink-0 text-ink-muted transition-transform duration-panel ease-standard sm:h-5 sm:w-5 ${
+                          className={`h-4 w-4 shrink-0 text-lh-moss transition-transform duration-panel ease-standard motion-reduce:transition-none sm:h-5 sm:w-5 ${
                             open ? 'rotate-45' : 'rotate-0'
                           }`}
                         />
@@ -86,7 +82,7 @@ export function FaqSection() {
                     <MotionCollapsible open={open} id={panelId}>
                       {open ? (
                         <div role="region" aria-labelledby={buttonId}>
-                          <p className="max-w-[62ch] pb-5 text-sm leading-relaxed text-ink-secondary">
+                          <p className="max-w-[62ch] pb-5 text-sm leading-relaxed text-lh-ink-2">
                             {faq.a}
                           </p>
                         </div>

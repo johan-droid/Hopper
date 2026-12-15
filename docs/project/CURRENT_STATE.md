@@ -31,6 +31,16 @@ The local development environment is 100% self-contained (requiring only Postgre
 > `surface-base`) was fixed, and the demo's hydration mismatch (#418) was removed.
 > See `docs/design/HOPPER_DESIGN_SYSTEM.md` §6.1 and `frontend/.hallmark/`.
 
+> **Landing identity pass (December 15, 2026):** `/` was rebuilt again as its own
+> brand surface: warm paper, forest bands, and an original pixel-art grasshopper
+> mark (`frontend/public/brand/`, `brand.tsx`). The palette and utility layer live
+> in `frontend/src/features/marketing/tokens.css` and `landing.css`, scoped to
+> `.hop-landing`, so `:root --accent` and every authenticated surface keep the
+> emerald/graphite ladder (`marketing.spec.ts` still asserts `16 185 129`). New
+> `#security` section; nav, hero specimen plate, capabilities bento, pricing,
+> FAQ, CTA and footer restyled; favicon/Apple icon/OG image replaced. Copy facts,
+> anchors, demo `data-*` hooks and pricing numbers are unchanged.
+
 > **Layered UI transformation (December 5, 2026):** the frontend was rebuilt on
 > an explicit depth ladder (ambient → structure → surfaces → focus → floating →
 > feedback) with a new token layer, `Card` variants and redesigned overview and
@@ -64,7 +74,7 @@ The local development environment is 100% self-contained (requiring only Postgre
 | **Serverless OAuth State** | **WORKING** | `backend/src/server/routes/auth.ts` | HMAC-signed state tested in `github-auth-sync.test.ts` |
 | **Stripe Billing Lifecycle** | **WORKING** | `backend/src/server/routes/billing.ts` | Webhooks and checkout tested in `stripe-billing.test.ts` |
 | **Next.js 16 App Router** | **WORKING** | `frontend/app/` (20 build routes) | `next build` compilation check (0 errors) |
-| **Marketing Landing Page** | **WORKING** | `frontend/src/features/marketing/` (modular sections in `landing/`, shared dashboard palette) | Hallmark bento redesign (`theme: brand`): full-height hero whose second tile is the live `DiagnosisDemo`, six numbered sections, all copy preserved; `sloplint` 0 FAIL / 0 REFLEX, tsc + vitest + `next build` + Playwright pass |
+| **Marketing Landing Page** | **WORKING** | `frontend/src/features/marketing/` (sections in `landing/`, `tokens.css`, `landing.css`, `brand.tsx`) | Own brand surface: paper/forest/lime tokens scoped to `.hop-landing`, pixel grasshopper mark + wordmark + favicon/OG assets in `frontend/public/brand/`, hero specimen plate with the live `DiagnosisDemo`, `#security` section, pricing/FAQ/CTA/footer restyled; `sloplint --kept` 0 FAIL (1 pre-existing WARN), lint + vitest (58) + backend (375) + `next build` + Playwright (79) pass |
 | **Overview Dashboard (health-led)** | **WORKING** | `frontend/src/features/overview/OverviewPage.tsx`, `overview/health.ts`, `frontend/src/components/ui/Chart.tsx` | Graph-first redesign: health verdict + ring, area trend chart with 7/14/30-day window, stacked category band, repeat-signature meters; dependency-free SVG charts with sr-only data tables; verdict logic unit-tested in `health.test.ts`; tsc + vitest (43) + `next build` + Playwright app-shell/visual suites pass |
 | **Login Page (GitHub OAuth)** | **WORKING** | `frontend/app/login/page.tsx` (Next-native) | "Sign in with GitHub" over `/api/auth/github`, code exchange, sanitized redirect; Hallmark gateway layout (one action tile + a handshake panel of grant/private notes); tsc + vitest + Playwright pass |
 | **HttpOnly Cookie Sessions** | **WORKING** | `backend/src/server/routes/auth.ts`, `frontend/src/features/auth/useSession.ts` | Eliminates tokens in URL; verified cookie extraction |

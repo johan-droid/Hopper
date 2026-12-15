@@ -1,0 +1,174 @@
+{
+ "v": 1,
+ "at": "2026-12-15T08:48:54.061Z",
+ "scope": "page",
+ "summary": {
+  "fails": 0,
+  "reflex": 0,
+  "warns": 0
+ },
+ "files": {
+  "frontend/src/features/marketing/LandingPage.tsx": {
+   "handlers": [],
+   "links": [],
+   "fields": [],
+   "hooks": [],
+   "ids": [],
+   "scripts": []
+  },
+  "frontend/src/features/marketing/landing/capabilities.tsx": {
+   "handlers": [],
+   "links": [],
+   "fields": [],
+   "hooks": [],
+   "ids": [
+    "capabilities"
+   ],
+   "scripts": []
+  },
+  "frontend/src/features/marketing/landing/cta-footer.tsx": {
+   "handlers": [],
+   "links": [
+    "#pricing",
+    "/signup",
+    "{link.href}"
+   ],
+   "fields": [],
+   "hooks": [],
+   "ids": [],
+   "scripts": []
+  },
+  "frontend/src/features/marketing/landing/diagnosis-demo.tsx": {
+   "handlers": [],
+   "links": [],
+   "fields": [],
+   "hooks": [],
+   "ids": [],
+   "scripts": []
+  },
+  "frontend/src/features/marketing/landing/faq.tsx": {
+   "handlers": [
+    "onClick={() => setOpenIndex(open ? null : index)}"
+   ],
+   "links": [],
+   "fields": [],
+   "hooks": [],
+   "ids": [
+    "faq"
+   ],
+   "scripts": []
+  },
+  "frontend/src/features/marketing/landing/hero.tsx": {
+   "handlers": [],
+   "links": [
+    "#how-it-works",
+    "/signup"
+   ],
+   "fields": [],
+   "hooks": [],
+   "ids": [
+    "top"
+   ],
+   "scripts": []
+  },
+  "frontend/src/features/marketing/landing/how-it-works.tsx": {
+   "handlers": [],
+   "links": [],
+   "fields": [],
+   "hooks": [],
+   "ids": [
+    "how-it-works"
+   ],
+   "scripts": []
+  },
+  "frontend/src/features/marketing/landing/integrations.tsx": {
+   "handlers": [],
+   "links": [],
+   "fields": [],
+   "hooks": [],
+   "ids": [
+    "integrations"
+   ],
+   "scripts": []
+  },
+  "frontend/src/features/marketing/landing/nav.tsx": {
+   "handlers": [
+    "onClick={() => setMenuOpen((open) => !open)}",
+    "onClick={() => setMenuOpen(false)}"
+   ],
+   "links": [
+    "#top",
+    "/login",
+    "/signup",
+    "https://github.com",
+    "{link.href}"
+   ],
+   "fields": [],
+   "hooks": [],
+   "ids": [
+    "mobile-menu"
+   ],
+   "scripts": []
+  },
+  "frontend/src/features/marketing/landing/pricing.tsx": {
+   "handlers": [],
+   "links": [
+    "/signup"
+   ],
+   "fields": [],
+   "hooks": [],
+   "ids": [
+    "pricing"
+   ],
+   "scripts": []
+  },
+  "frontend/src/features/marketing/landing/problem.tsx": {
+   "handlers": [],
+   "links": [],
+   "fields": [],
+   "hooks": [],
+   "ids": [
+    "problem"
+   ],
+   "scripts": []
+  },
+  "frontend/src/features/marketing/landing/reveal.tsx": {
+   "handlers": [],
+   "links": [],
+   "fields": [],
+   "hooks": [],
+   "ids": [],
+   "scripts": []
+  }
+ },
+ "wiring": {
+  "handlers": [
+   "onClick={() => setMenuOpen((open) => !open)}",
+   "onClick={() => setMenuOpen(false)}",
+   "onClick={() => setOpenIndex(open ? null : index)}"
+  ],
+  "links": [
+   "#how-it-works",
+   "#pricing",
+   "#top",
+   "/login",
+   "/signup",
+   "https://github.com",
+   "{link.href}"
+  ],
+  "fields": [],
+  "hooks": [],
+  "ids": [
+   "capabilities",
+   "faq",
+   "how-it-works",
+   "integrations",
+   "mobile-menu",
+   "pricing",
+   "problem",
+   "top"
+  ]
+ },
+ "scripts": {},
+ "pages": {}
+}

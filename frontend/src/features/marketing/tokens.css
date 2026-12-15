@@ -1,0 +1,39 @@
+/* Hallmark · dropped https://github.com · the generic GitHub link now points at the Hopper repository itself */
+/*
+ * Landing identity tokens. Scoped to `.hop-landing` so the authenticated app
+ * keeps its graphite/emerald ladder and every shared token stays untouched.
+ * A field guide on warm paper, with forest and lime for the grasshopper.
+ */
+  .hop-landing {
+    color-scheme: light;
+
+    /* Paper ladder */
+    --lh-paper: 246 243 232;
+    --lh-paper-2: 237 231 214;
+    --lh-paper-3: 226 219 199;
+    --lh-paper-dim: 206 216 200;
+
+    /* Ink ladder */
+    --lh-ink: 21 33 25;
+    --lh-ink-2: 61 78 66;
+    --lh-ink-3: 95 108 91;
+
+    /* Forest ladder for dark bands */
+    --lh-fern: 16 32 24;
+    --lh-fern-2: 27 56 38;
+    --lh-fern-3: 39 78 53;
+
+    /* Botanical accents */
+    --lh-moss: 60 122 76;
+    --lh-lime: 198 222 92;
+    --lh-lime-2: 221 236 166;
+    --lh-rust: 161 68 46;
+    --lh-rust-2: 232 146 122;
+    --lh-focus: 47 107 67;
+
+    /* Motion + elevation */
+    --lh-dur: 200ms;
+    --lh-shadow: 4px 4px 0 rgb(21 33 25 / 0.14);
+    --lh-shadow-lift: 6px 6px 0 rgb(21 33 25 / 0.18);
+    --lh-shadow-dark: 4px 4px 0 rgb(0 0 0 / 0.38);
+  }

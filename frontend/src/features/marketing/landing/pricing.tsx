@@ -54,65 +54,72 @@ const TIERS = [
 
 /**
  * Three equal tiles, because a price is a comparison. The emphasised tier
- * takes a border, a glow and one word, never a different fill, and its
- * action sits on the same baseline as its neighbours.
+ * takes a lime crown and a lifted shadow, never a different body colour, and
+ * its action sits on the same baseline as its neighbours.
  */
 export function PricingSection() {
   return (
-    <section id="pricing" className="border-t border-hairline py-40">
+    <section id="pricing" className="border-t border-lh-ink/15 py-24 sm:py-32">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <Reveal className="max-w-[40ch]">
-          <h2 className="max-w-[22ch] text-[2.5rem] leading-[1.06] font-semibold tracking-tight text-balance break-words sm:text-[3rem]">
+          <h2 className="max-w-[18ch] text-[clamp(2rem,4.4vw,2.9rem)] leading-[1.04] font-semibold tracking-[-0.035em] text-balance break-words text-lh-ink">
             Pays for itself the first week.
           </h2>
-          <p className="mt-6 text-lg leading-relaxed text-ink-secondary">
+          <p className="mt-6 text-lg leading-relaxed text-lh-ink-2">
             One diagnosed failure saves an hour.
           </p>
         </Reveal>
 
-        <div className="mt-14 grid items-stretch gap-4 lg:grid-cols-3">
+        <div className="mt-14 grid items-stretch gap-5 lg:grid-cols-3">
           {TIERS.map((tier, i) => (
             <Reveal key={tier.name} delay={i * 60}>
               <div
-                className={`flex h-full flex-col rounded-xl p-7 ${
-                  tier.highlighted
-                    ? 'border border-accent/50 bg-raised shadow-glow'
-                    : 'surface'
+                className={`lh-card flex h-full flex-col overflow-hidden ${
+                  tier.highlighted ? 'lh-card-lift' : ''
                 }`}
               >
-                <div className="flex items-baseline justify-between gap-4">
-                  <h3 className="text-lg font-medium">{tier.name}</h3>
-                  {tier.badge ? (
-                    <span className="text-xs text-accent">{tier.badge}</span>
+                <div className="relative px-6 pt-6">
+                  {tier.highlighted ? (
+                    <div aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-lh-lime" />
                   ) : null}
+                  <div className="flex items-baseline justify-between gap-4">
+                    <h3 className="text-lg font-semibold tracking-[-0.02em] text-lh-ink">
+                      {tier.name}
+                    </h3>
+                    {tier.badge ? (
+                      <span className="bg-lh-lime px-2 py-1 font-mono text-[11px] leading-none text-lh-ink">
+                        {tier.badge}
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
-                <p className="mt-2 min-h-10 text-sm leading-relaxed text-ink-secondary">
-                  {tier.description}
-                </p>
-                <p className="mt-7 flex items-baseline gap-2">
-                  <span className="text-5xl font-semibold tracking-display text-ink tabular-nums">
-                    {tier.price}
-                  </span>
-                  <span className="text-sm text-ink-secondary">{tier.cadence}</span>
-                </p>
-                <ul className="mt-7 flex-1 space-y-3 border-t border-hairline pt-7">
-                  {tier.features.map((feature) => (
-                    <li key={feature} className="flex gap-2.5 text-sm text-ink-secondary">
-                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-                      {feature}
-                    </li>
-                  ))}
-                </ul>
-                <a
-                  href="/signup"
-                  className={`mt-8 inline-flex h-11 items-center justify-center rounded-md px-4 text-sm font-medium transition-colors duration-fast ease-standard ${
-                    tier.highlighted
-                      ? 'bg-accent text-accent-contrast hover:bg-accent-bright'
-                      : 'border border-hairline text-ink hover:bg-overlay'
-                  }`}
-                >
-                  {tier.cta}
-                </a>
+                <div className="flex flex-1 flex-col px-6 pt-5 pb-6">
+                  <p className="min-h-10 text-sm leading-relaxed text-lh-ink-2">
+                    {tier.description}
+                  </p>
+                  <p className="mt-6 flex items-baseline gap-2">
+                    <span className="text-5xl font-semibold tracking-[-0.04em] text-lh-ink tabular-nums">
+                      {tier.price}
+                    </span>
+                    <span className="text-sm text-lh-ink-3">{tier.cadence}</span>
+                  </p>
+                  <ul className="mt-6 flex-1 space-y-3 border-t border-lh-ink/15 pt-6">
+                    {tier.features.map((feature) => (
+                      <li key={feature} className="flex gap-2.5 text-sm text-lh-ink-2">
+                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-lh-moss" aria-hidden="true" />
+                        {feature}
+                      </li>
+                    ))}
+                  </ul>
+                  <a
+                    href="/signup"
+                    className={`lh-btn mt-7 w-full ${
+                      tier.highlighted ? 'lh-btn-primary' : 'lh-btn-ghost'
+                    }`}
+                  >
+                    {tier.cta}
+                  </a>
+                </div>
               </div>
             </Reveal>
           ))}

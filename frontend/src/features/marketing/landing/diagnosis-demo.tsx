@@ -26,7 +26,7 @@ const STATUS = [
 
 /**
  * Illustrative diagnostic story used by the marketing hero. This is sample
- * content, not a live workflow — the caption says so and no telemetry is
+ * content, not a live workflow: the caption says so and no telemetry is
  * implied. The sequence runs once when it scrolls into view and stays complete.
  */
 export function DiagnosisDemo() {
@@ -52,7 +52,7 @@ export function DiagnosisDemo() {
   const shown = (index: number) => stage >= index;
   const reveal = (index: number) =>
     `transition-[opacity,transform] duration-panel ease-enter ${
-      shown(index) ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-1'
+      shown(index) ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0'
     }`;
 
   return (
@@ -61,44 +61,41 @@ export function DiagnosisDemo() {
       data-demo-stage={stage}
       data-demo-state={stage >= TOTAL_STAGES ? 'complete' : 'running'}
       data-slot="diagnosis-window"
-      className="surface flex h-full flex-col overflow-hidden rounded-xl shadow-e2"
+      className="lh-card flex h-full flex-col overflow-hidden"
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline px-4 py-3">
-        <span className="font-mono text-xs text-ink-secondary">e2e.yml</span>
-        <span className="font-mono text-xs text-ink-secondary">run #4821</span>
-        <span className="ml-auto rounded bg-danger/12 px-2 py-0.5 text-xs font-medium text-danger">
+      <div className="lh-hairline flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-3">
+        <span className="font-mono text-xs text-lh-ink-2">e2e.yml</span>
+        <span className="font-mono text-xs text-lh-ink-2">run #4821</span>
+        <span className="ml-auto bg-lh-rust/10 px-2 py-0.5 text-xs font-semibold text-lh-rust">
           failure
         </span>
-        <span className="text-xs text-ink-secondary">illustrative</span>
+        <span className="text-xs text-lh-ink-3">illustrative</span>
       </div>
 
       {/* The log tail, as it arrives: 300 KB sliced down to four lines. */}
-      <div className="border-b border-hairline bg-inset px-4 py-4 font-mono text-xs leading-relaxed">
-        <p className={`log-line break-words text-danger ${reveal(0)}`}>{LOG_LINES[0].text}</p>
+      <div className="border-b border-lh-ink/15 bg-lh-fern px-4 py-4 font-mono text-xs leading-relaxed">
+        <p className={`log-line break-words text-lh-rust-2 ${reveal(0)}`}>{LOG_LINES[0].text}</p>
         {LOG_LINES.slice(1).map((line) => (
-          <p key={line.text} className={`log-line break-words text-ink-muted ${reveal(1)}`}>
+          <p key={line.text} className={`log-line break-words text-lh-paper-3 ${reveal(1)}`}>
             {line.text}
           </p>
         ))}
       </div>
 
-      <p className={`border-b border-hairline px-4 py-2 text-xs text-ink-secondary ${reveal(2)}`}>
+      <p className={`lh-hairline border-b px-4 py-2 text-xs text-lh-ink-2 ${reveal(2)}`}>
         48,213 lines dropped first.
       </p>
 
       <div className="flex flex-1 flex-col p-4 sm:p-5">
-        <p className="flex items-center gap-2 text-sm font-medium">
-          <GitPullRequest className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+        <p className="flex items-center gap-2 text-sm font-semibold text-lh-ink">
+          <GitPullRequest className="h-4 w-4 shrink-0 text-lh-moss" aria-hidden="true" />
           One sticky comment on the pull request
         </p>
 
-        <p
-          aria-live="off"
-          className="mt-2.5 flex items-center gap-2 text-xs text-ink-secondary"
-        >
+        <p aria-live="off" className="mt-2.5 flex items-center gap-2 text-xs text-lh-ink-2">
           <span
             className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-              stage >= TOTAL_STAGES ? 'bg-success' : 'bg-warning'
+              stage >= TOTAL_STAGES ? 'bg-lh-moss' : 'bg-lh-ink-3'
             }`}
             aria-hidden="true"
           />
@@ -107,31 +104,29 @@ export function DiagnosisDemo() {
 
         <dl className="mt-4 space-y-3 text-sm leading-relaxed">
           <div className={reveal(4)}>
-            <dt className="font-medium">Root cause</dt>
-            <dd className="text-ink-secondary">
+            <dt className="font-semibold text-lh-ink">Root cause</dt>
+            <dd className="text-lh-ink-2">
               The total renders after hydration, so the assertion races it.
             </dd>
           </div>
           <div className={reveal(5)}>
-            <dt className="font-medium">Evidence</dt>
-            <dd className="text-ink-secondary">
+            <dt className="font-semibold text-lh-ink">Evidence</dt>
+            <dd className="text-lh-ink-2">
               <code className="font-mono text-xs">checkout.spec.ts:142</code>, grounded against
               the diff.
             </dd>
           </div>
           <div className={reveal(6)}>
-            <dt className="font-medium">Suggested fix</dt>
-            <dd className="text-ink-secondary">
-              Await the total before asserting the amount.
-            </dd>
+            <dt className="font-semibold text-lh-ink">Suggested fix</dt>
+            <dd className="text-lh-ink-2">Await the total before asserting the amount.</dd>
           </div>
         </dl>
 
         <div
-          className={`mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-secondary ${reveal(6)}`}
+          className={`mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-lh-ink-2 ${reveal(6)}`}
         >
           <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-lh-moss" aria-hidden="true" />
             secret-scrubbed
           </span>
           <span>flaky, 3rd occurrence</span>
@@ -139,7 +134,7 @@ export function DiagnosisDemo() {
         </div>
       </div>
 
-      <p className="border-t border-hairline px-4 py-2.5 text-xs text-ink-secondary">
+      <p className="lh-hairline border-t px-4 py-2.5 text-xs text-lh-ink-2">
         Illustrative diagnosis from a sample run.
       </p>
     </div>

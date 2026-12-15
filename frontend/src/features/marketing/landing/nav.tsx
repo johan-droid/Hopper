@@ -1,16 +1,19 @@
 'use client';
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Bug, Github, Menu, X } from 'lucide-react';
+import { Github, Menu, X } from 'lucide-react';
 import { useAnimatedPresence } from '../../../components/ui/motion';
+import { HopperBadge } from '../brand';
 
 const NAV_LINKS = [
-  { label: 'Product', href: '#how-it-works' },
+  { label: 'How it works', href: '#how-it-works' },
   { label: 'Capabilities', href: '#capabilities' },
-  { label: 'Integrations', href: '#integrations' },
+  { label: 'Security', href: '#security' },
   { label: 'Pricing', href: '#pricing' },
   { label: 'FAQ', href: '#faq' },
 ];
+
+const REPO_URL = 'https://github.com/johan-droid/Hopper';
 
 export function LandingNav() {
   const [scrolled, setScrolled] = useState(false);
@@ -84,7 +87,7 @@ export function LandingNav() {
       ref={headerRef}
       className={`seq-enter fixed inset-x-0 top-0 z-50 border-b transition-[background-color,border-color] duration-page ease-standard ${
         scrolled || menuOpen
-          ? 'border-hairline bg-canvas/85 backdrop-blur-xl'
+          ? 'border-lh-ink/15 bg-lh-paper/90 backdrop-blur-xl'
           : 'border-transparent'
       }`}
       style={{ '--seq-index': 0 } as CSSProperties}
@@ -93,14 +96,15 @@ export function LandingNav() {
         aria-label="Main"
         className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6"
       >
-        <a href="#top" className="flex items-center gap-2.5 font-semibold tracking-tight">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent">
-            <Bug size={18} />
-          </span>
+        <a
+          href="#top"
+          className="flex items-center gap-2.5 text-[1.0625rem] font-semibold tracking-[-0.03em] whitespace-nowrap text-lh-ink"
+        >
+          <HopperBadge className="h-9 w-9 shrink-0" />
           Hopper
         </a>
 
-        <div className="hidden items-center gap-5 md:flex lg:gap-7">
+        <div className="hidden items-center gap-5 lg:flex lg:gap-7">
           {NAV_LINKS.map((link) => {
             const isActive = active === link.href.slice(1);
             return (
@@ -109,12 +113,12 @@ export function LandingNav() {
                 href={link.href}
                 aria-current={isActive ? 'true' : undefined}
                 className={`group relative flex items-center gap-1.5 text-sm whitespace-nowrap transition-colors duration-fast ${
-                  isActive ? 'text-ink' : 'text-ink-secondary hover:text-ink'
+                  isActive ? 'text-lh-ink' : 'text-lh-ink-2 hover:text-lh-ink'
                 }`}
               >
                 <span
                   aria-hidden="true"
-                  className={`h-1 w-1 rounded-full bg-accent transition-opacity duration-fast ${
+                  className={`lh-pixel h-1.5 w-1.5 transition-opacity duration-fast ${
                     isActive ? 'opacity-100' : 'opacity-0'
                   }`}
                 />
@@ -124,27 +128,23 @@ export function LandingNav() {
           })}
         </div>
 
-        <div className="hidden items-center gap-2 md:flex lg:gap-3">
+        <div className="hidden items-center gap-2 lg:flex lg:gap-4">
           <a
-            href="https://github.com"
+            href={REPO_URL}
             target="_blank"
             rel="noreferrer"
-            className="hidden items-center gap-1.5 text-sm whitespace-nowrap text-ink-secondary transition-colors duration-fast hover:text-ink lg:flex"
-            aria-label="Hopper on GitHub"
+            className="hidden items-center gap-1.5 text-sm whitespace-nowrap text-lh-ink-2 transition-colors duration-fast hover:text-lh-ink lg:flex"
           >
-            <Github className="h-4 w-4" />
-            <span className="rounded-md border border-hairline px-1.5 py-0.5 text-xs">Star</span>
+            <Github className="h-4 w-4" aria-hidden="true" />
+            GitHub
           </a>
           <a
             href="/login"
-            className="rounded-md px-2 py-2 text-sm whitespace-nowrap text-ink-secondary transition-colors duration-fast hover:text-ink lg:px-3"
+            className="rounded-[3px] px-2 py-2 text-sm whitespace-nowrap text-lh-ink-2 transition-colors duration-fast hover:text-lh-ink lg:px-3"
           >
             Sign in
           </a>
-          <a
-            href="/signup"
-            className="rounded-md bg-accent px-3 py-2 text-sm font-medium whitespace-nowrap text-accent-contrast transition-[opacity,transform] duration-fast hover:opacity-90 motion-safe:active:scale-[0.98] lg:px-4"
-          >
+          <a href="/signup" className="lh-btn lh-btn-primary lh-btn-sm">
             Start free
           </a>
         </div>
@@ -152,7 +152,7 @@ export function LandingNav() {
         <button
           ref={triggerRef}
           type="button"
-          className="relative flex h-9 w-9 items-center justify-center rounded-md text-ink-secondary transition-colors duration-fast hover:text-ink disabled:cursor-not-allowed disabled:opacity-60 md:hidden"
+          className="relative flex h-9 w-9 items-center justify-center rounded-[3px] text-lh-ink-2 transition-colors duration-fast hover:text-lh-ink disabled:cursor-not-allowed disabled:opacity-60 lg:hidden"
           aria-expanded={menuOpen}
           aria-controls="mobile-menu"
           aria-label={menuOpen ? 'Close menu' : 'Open menu'}
@@ -177,7 +177,7 @@ export function LandingNav() {
         <div
           ref={panelRef}
           id="mobile-menu"
-          className={`border-t border-hairline bg-canvas/95 px-4 pb-4 pt-2 md:hidden ${
+          className={`border-t border-lh-ink/15 bg-lh-paper px-4 pt-2 pb-4 lg:hidden ${
             exiting ? 'drawer-exit pointer-events-none' : 'drawer-enter'
           }`}
         >
@@ -189,15 +189,15 @@ export function LandingNav() {
                 href={link.href}
                 onClick={() => setMenuOpen(false)}
                 aria-current={isActive ? 'true' : undefined}
-                className={`flex items-center gap-2 rounded-md px-2 py-3 text-sm whitespace-nowrap transition-colors duration-instant ${
+                className={`flex items-center gap-2 rounded-[3px] px-2 py-3 text-sm whitespace-nowrap transition-colors duration-instant ${
                   isActive
-                    ? 'bg-raised text-ink'
-                    : 'text-ink-secondary hover:bg-raised hover:text-ink'
+                    ? 'bg-lh-paper-2 text-lh-ink'
+                    : 'text-lh-ink-2 hover:bg-lh-paper-2 hover:text-lh-ink'
                 }`}
               >
                 <span
                   aria-hidden="true"
-                  className={`h-1 w-1 rounded-full bg-accent transition-opacity duration-instant ${
+                  className={`lh-pixel h-1.5 w-1.5 transition-opacity duration-instant ${
                     isActive ? 'opacity-100' : 'opacity-0'
                   }`}
                 />
@@ -207,14 +207,11 @@ export function LandingNav() {
           })}
           <a
             href="/login"
-            className="mt-1 block rounded-md px-2 py-3 text-sm text-ink-secondary hover:bg-raised hover:text-ink"
+            className="mt-1 block rounded-[3px] px-2 py-3 text-sm text-lh-ink-2 hover:bg-lh-paper-2 hover:text-lh-ink"
           >
             Sign in
           </a>
-          <a
-            href="/signup"
-            className="mt-2 block rounded-md bg-accent px-4 py-2.5 text-center text-sm font-medium text-accent-contrast transition-opacity duration-fast hover:opacity-90"
-          >
+          <a href="/signup" className="lh-btn lh-btn-primary lh-btn-sm mt-2 w-full">
             Start free
           </a>
         </div>

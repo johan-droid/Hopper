@@ -1,5 +1,9 @@
-import { Bug } from 'lucide-react';
 import { Reveal } from './reveal';
+import { HopperMark } from '../brand';
+
+const REPO_URL = 'https://github.com/johan-droid/Hopper';
+
+/* Hallmark · dropped https://github.com · the generic GitHub link now points at the Hopper repository itself */
 
 const FOOTER_LINKS = [
   {
@@ -7,86 +11,84 @@ const FOOTER_LINKS = [
     links: [
       { label: 'How it works', href: '#how-it-works' },
       { label: 'Capabilities', href: '#capabilities' },
-      { label: 'Integrations', href: '#integrations' },
+      { label: 'Security', href: '#security' },
       { label: 'Pricing', href: '#pricing' },
+      { label: 'FAQ', href: '#faq' },
     ],
   },
   {
-    heading: 'Start',
+    heading: 'Get started',
     links: [
-      { label: 'Sign in', href: '/login' },
       { label: 'Create account', href: '/signup' },
-      { label: 'GitHub', href: 'https://github.com' },
+      { label: 'Sign in', href: '/login' },
+      { label: 'Integrations', href: '#integrations' },
     ],
   },
   {
-    heading: 'Legal',
+    heading: 'Project',
     links: [
-      { label: 'Privacy', href: '#' },
-      { label: 'Terms', href: '#' },
-      { label: 'Security', href: '#' },
+      { label: 'GitHub', href: REPO_URL },
+      { label: 'Threat model', href: `${REPO_URL}/blob/main/docs/security/SECURITY_OVERVIEW.md` },
+      { label: 'Apache-2.0 license', href: `${REPO_URL}/blob/main/LICENSE` },
     ],
   },
 ];
 
 /**
- * The close is a band: a change of paper edge to edge, the last action on
- * its calm side, then a mast footer where the wordmark is the largest type
- * on the page's last screen.
+ * The close is a band: the forest ground returns edge to edge, then a mast
+ * footer where the wordmark is the largest type on the page's last screen.
  */
 export function CtaFooter() {
   return (
     <>
-      <section className="border-t border-hairline bg-base py-28">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <Reveal className="max-w-[46rem]">
-            <h2 className="max-w-[22ch] text-[2.5rem] leading-[1.04] font-semibold tracking-tight text-balance break-words sm:text-[3.5rem]">
-              Your next red build already knows why it failed.
-            </h2>
-            <p className="mt-6 max-w-[44ch] text-lg leading-relaxed text-ink-secondary">
-              Install Hopper, push a commit, and read the diagnosis instead of the log.
-            </p>
-            <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-              <a
-                href="/signup"
-                className="inline-flex h-12 w-full items-center justify-center rounded-md bg-accent px-6 text-sm font-medium text-accent-contrast transition-colors duration-fast ease-standard hover:bg-accent-bright motion-safe:active:scale-[0.99] sm:w-auto"
-              >
-                Start free with GitHub
-              </a>
-              <a
-                href="#pricing"
-                className="inline-flex h-12 w-full items-center justify-center rounded-md border border-hairline px-6 text-sm font-medium text-ink transition-colors duration-fast ease-standard hover:bg-raised sm:w-auto"
-              >
-                Compare plans
-              </a>
+      <section className="relative overflow-hidden border-t border-lh-ink/15 bg-lh-fern py-24 sm:py-28">
+        <div aria-hidden="true" className="lh-grid-dark pointer-events-none absolute inset-0" />
+        <div className="relative mx-auto max-w-6xl px-4 sm:px-6">
+          <div className="grid items-center gap-10 lg:grid-cols-12">
+            <Reveal className="lg:col-span-8">
+              <h2 className="max-w-[20ch] text-[clamp(2rem,4.6vw,3.2rem)] leading-[1.02] font-semibold tracking-[-0.04em] text-balance break-words text-lh-paper">
+                Your next red build already knows why it failed.
+              </h2>
+              <p className="mt-6 max-w-[44ch] text-lg leading-relaxed text-lh-paper-3">
+                Install Hopper, push a commit, and read the diagnosis instead of the log.
+              </p>
+              <div className="mt-9 flex flex-col gap-3 sm:flex-row">
+                <a href="/signup" className="lh-btn lh-btn-dark w-full sm:w-auto">
+                  Start free with GitHub
+                </a>
+                <a href="#pricing" className="lh-btn lh-btn-outline-dark w-full sm:w-auto">
+                  Compare plans
+                </a>
+              </div>
+            </Reveal>
+            <div className="hidden justify-end lg:col-span-4 lg:flex" aria-hidden="true">
+              <HopperMark variant="dark" className="h-auto w-56 opacity-90" />
             </div>
-          </Reveal>
+          </div>
         </div>
       </section>
 
-      <footer className="border-t border-hairline">
+      <footer className="border-t border-lh-ink/15">
         <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-          <p className="flex items-center gap-3 text-[clamp(2.5rem,7vw,4.5rem)] leading-none font-semibold tracking-display text-ink">
-            <span className="flex h-[0.55em] w-[0.55em] shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent">
-              <Bug size={22} aria-hidden="true" />
-            </span>
+          <p className="flex items-center gap-3 text-[clamp(2.5rem,6vw,4rem)] leading-none font-semibold tracking-[-0.045em] text-lh-ink">
+            <HopperMark className="h-[0.62em] w-auto shrink-0" />
             Hopper
           </p>
-          <p className="mt-6 max-w-[46ch] text-[1rem] leading-relaxed text-ink-secondary">
-            Automated CI/CD failure diagnosis. Named for Grace Hopper, who found the first
+          <p className="mt-6 max-w-[46ch] text-[1rem] leading-relaxed text-lh-ink-2">
+            Automated CI failure diagnosis. Named for Grace Hopper, who found the first
             literal bug.
           </p>
 
-          <div className="mt-14 grid gap-10 border-t border-hairline pt-10 sm:grid-cols-3">
+          <div className="mt-14 grid gap-10 border-t border-lh-ink/15 pt-10 sm:grid-cols-3">
             {FOOTER_LINKS.map((group) => (
               <nav key={group.heading} aria-label={group.heading}>
-                <h3 className="text-sm font-medium text-ink">{group.heading}</h3>
+                <h3 className="text-sm font-semibold text-lh-ink">{group.heading}</h3>
                 <ul className="mt-3 space-y-2.5">
                   {group.links.map((link) => (
                     <li key={link.label}>
                       <a
                         href={link.href}
-                        className="text-sm whitespace-nowrap text-ink-secondary transition-colors duration-fast hover:text-ink"
+                        className="text-sm whitespace-nowrap text-lh-ink-2 transition-colors duration-fast hover:text-lh-ink"
                       >
                         {link.label}
                       </a>
@@ -97,7 +99,7 @@ export function CtaFooter() {
             ))}
           </div>
 
-          <p className="mt-12 text-sm text-ink-muted">
+          <p className="mt-12 text-sm text-lh-ink-3">
             © {new Date().getFullYear()} Hopper. Open source under Apache-2.0.
           </p>
         </div>
