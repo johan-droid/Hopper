@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { flushSync } from 'react-dom';
 import { Github, Loader2, Moon, Sun } from 'lucide-react';
 import { HopperBadge, HopperMark } from '../marketing/brand';
+import { initiateGitHubOAuth } from './useSession';
 
 const SESSION_TOKEN_KEY = 'hopper_auth_token';
 const THEME_KEY = 'hopper_auth_theme';
@@ -24,21 +25,21 @@ const COPY = {
     headlineLead: 'Sign in to ',
     headlineMark: 'Hopper.',
     sentence: 'One GitHub account, every failed run diagnosed the moment it goes red.',
-    cta: 'Sign in with GitHub',
+    cta: 'Continue with GitHub',
     busyCta: 'Redirecting to GitHub',
     exchangingCta: 'Finishing sign-in…',
     successCta: 'Signed in',
-    footnote: 'Free tier, no credit card. By continuing you agree to the terms of service and privacy policy.',
+    footnote: 'Identity authentication only (read:user, user:email). Repository access is granted separately via GitHub App installation.',
   },
   signup: {
     headlineLead: 'Create your ',
     headlineMark: 'Hopper account.',
     sentence: 'Connect GitHub once and every failed run comes back as a diagnosis, not a log.',
-    cta: 'Sign up with GitHub',
+    cta: 'Continue with GitHub',
     busyCta: 'Redirecting to GitHub',
     exchangingCta: 'Finishing sign-up…',
     successCta: 'Signed in',
-    footnote: 'Free tier, no credit card. By signing up you agree to the terms of service and privacy policy.',
+    footnote: 'Identity authentication only (read:user, user:email). Repository access is granted separately via GitHub App installation.',
   },
 } as const;
 
@@ -156,11 +157,16 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
     });
   };
 
-  const handleSignIn = () => {
+  const handleSignIn = async () => {
     if (busy) return;
     setError(null);
     setPhase('redirecting');
-    window.location.href = '/api/auth/github';
+    try {
+      await initiateGitHubOAuth(redirectRef.current);
+    } catch (err) {
+      setPhase('error');
+      setError(err instanceof Error ? err.message : 'Unable to start GitHub OAuth.');
+    }
   };
 
   const isDark = theme === 'dark';

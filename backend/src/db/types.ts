@@ -195,6 +195,10 @@ export interface UserProfile {
   id: string;
   user_id: string;
   username: string | null;
+  email?: string | null;
+  email_verified?: boolean;
+  github_user_id?: number | null;
+  auth_provider?: string;
   full_name: string | null;
   avatar_url: string | null;
   bio: string | null;
@@ -261,6 +265,10 @@ export interface AddWorkspaceMemberInput {
 export interface UpsertUserProfileInput {
   userId: string;
   username?: string | null;
+  email?: string | null;
+  emailVerified?: boolean;
+  githubUserId?: number | null;
+  authProvider?: string;
   fullName?: string | null;
   avatarUrl?: string | null;
   bio?: string | null;

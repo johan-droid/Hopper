@@ -93,7 +93,7 @@ The local development environment is 100% self-contained (requiring only Postgre
 | **Single-Agent Governance** | **ENFORCED** | `AGENTS.md` | Single primary agent policy documented and enforced |
 | **Live GitHub App Ingress** | **GATED** | `backend/src/lib/github/` | Requires production `GITHUB_APP_PRIVATE_KEY` |
 | **Live Stripe Webhooks** | **GATED** | `backend/src/lib/billing/` | Requires production `STRIPE_WEBHOOK_SECRET` |
-| **Live Supabase Auth** | **GATED** | `backend/src/server/middleware/auth.ts` | Requires production `SUPABASE_JWT_PUBLIC_KEY` |
+| **Live Supabase Auth** | **GATED** | `backend/src/server/middleware/auth.ts`, `frontend/app/auth/callback/route.ts`, `backend/supabase/migrations/0020_auth_identity_linking.sql` | SSR PKCE GitHub OAuth + safe account linking (`supabase-github-oauth.test.ts`, `redirect-allowlist.test.ts`) ready locally; live sign-in **GATED** on configuring `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_JWT_PUBLIC_KEY`/`SECRET`, and GitHub OAuth provider credentials in Supabase |
 
 ---
 

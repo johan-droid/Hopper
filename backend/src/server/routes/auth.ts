@@ -508,6 +508,81 @@ export function createAuthRouter(
   });
 
   /**
+   * POST /api/auth/supabase/sync
+   * Associates or safely links an authenticated Supabase Auth user (GitHub OAuth or email/password)
+   * with a Hopper profile and personal workspace. Never merges accounts on unverified email.
+   */
+  router.post('/supabase/sync', auth, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await enforceAuthRateLimit(req, 'supabase_sync', 30);
+      if (!req.user?.id) {
+        throw ApiError.unauthorized('Authenticated Supabase identity required');
+      }
+
+      const appProvider = req.user.app_metadata?.provider;
+      const provider = appProvider === 'github' ? 'supabase_github' : 'email';
+      const providerUserId =
+        provider === 'supabase_github' && req.user.github_user_id
+          ? String(req.user.github_user_id)
+          : req.user.id;
+
+      const resolved = await userProfileRepo.resolveAndLinkIdentity({
+        userId: req.user.id,
+        provider,
+        providerUserId,
+        username: req.user.login || null,
+        email: req.user.email || null,
+        emailVerified: req.user.email_verified === true,
+        githubUserId: req.user.github_user_id ?? null,
+        fullName: (req.user.user_metadata?.full_name as string) || req.user.login || null,
+        avatarUrl: req.user.avatar_url || null,
+      });
+
+      if (resolved.status === 'link_blocked_unverified_email') {
+        await recordTelemetryEvent({
+          eventName: 'security.account_link_blocked_unverified_email',
+          category: 'security',
+          status: 'blocked',
+          attributes: { sub: req.user.id, provider },
+        });
+        throw new ApiError(
+          409,
+          'ACCOUNT_LINK_UNVERIFIED_EMAIL',
+          'An account with this email already exists and cannot be linked automatically until email ownership is verified.'
+        );
+      }
+
+      const profile = resolved.profile;
+      const userWorkspaces = await workspaceRepo.listByUserId(profile.id);
+      let activeWorkspaceId = profile.current_workspace_id;
+      if (!activeWorkspaceId || !userWorkspaces.some((w) => w.id === activeWorkspaceId)) {
+        if (userWorkspaces.length > 0) {
+          activeWorkspaceId = userWorkspaces[0].id;
+        } else {
+          const ws = await workspaceRepo.create({
+            name: `${profile.username || 'Personal'}'s Workspace`,
+            type: 'personal',
+            ownerId: profile.id,
+            description: 'Default personal workspace',
+            isPublic: false,
+          });
+          activeWorkspaceId = ws.id;
+        }
+        await userProfileRepo.updateCurrentWorkspace(profile.id, activeWorkspaceId);
+      }
+
+      res.json({
+        success: true,
+        profile,
+        workspaceId: activeWorkspaceId,
+        linkedExisting: resolved.linkedExisting,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  /**
    * POST /api/auth/sync
    * Triggers explicit GitHub synchronization of organizations and repositories.
    */

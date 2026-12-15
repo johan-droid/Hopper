@@ -8,6 +8,7 @@ import { recordTelemetryEvent } from '../../lib/telemetry/event-recorder.js';
 export interface AuthenticatedUser {
   id: string;
   email?: string;
+  email_verified?: boolean;
   role?: string;
   login?: string;
   github_user_id?: number;
@@ -217,31 +218,35 @@ async function authenticateRequest(req: Request, profileRepo: UserProfileReposit
     throw ApiError.unauthorized('Session has been revoked');
   }
 
+  const rawGithubId = payload.github_user_id ?? payload.user_metadata?.provider_id;
+  const parsedGithubId = rawGithubId !== undefined && rawGithubId !== null ? Number(rawGithubId) : undefined;
   req.user = {
     id: payload.sub,
     email: payload.email,
+    email_verified: payload.email_verified === true,
     role: payload.role || 'authenticated',
     login: payload.login || payload.user_metadata?.user_name || (payload.email ? payload.email.split('@')[0] : 'user'),
-    github_user_id: payload.github_user_id,
+    github_user_id: Number.isFinite(parsedGithubId) ? parsedGithubId : undefined,
     avatar_url: payload.avatar_url || payload.user_metadata?.avatar_url,
     app_metadata: payload.app_metadata,
     user_metadata: payload.user_metadata,
   };
 
-  // Resolve linked UserProfile ID if available, or auto-upsert
+  // Resolve linked UserProfile ID strictly via authoritative IDs (never by username alone!)
   try {
     let profile = payload.profile_id ? await profileRepo.findById(payload.profile_id) : null;
     if (!profile) {
       profile = await profileRepo.findByUserId(payload.sub);
     }
-    if (!profile && req.user.login) {
-      profile = await profileRepo.findByUsername(req.user.login);
-    }
     if (!profile) {
       profile = await profileRepo.upsert({
         userId: payload.sub,
         username: req.user.login,
-        fullName: payload.name || req.user.login,
+        email: req.user.email || null,
+        emailVerified: req.user.email_verified === true,
+        githubUserId: req.user.github_user_id ?? null,
+        authProvider: payload.app_metadata?.provider === 'github' ? 'supabase_github' : 'github',
+        fullName: payload.name || payload.user_metadata?.full_name || req.user.login,
         avatarUrl: req.user.avatar_url,
       });
     }

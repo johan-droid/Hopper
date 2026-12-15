@@ -18,7 +18,7 @@ test.describe('authentication experience', () => {
   test('login renders its entrance and the GitHub action is available', async ({ page }) => {
     await page.goto('/login');
     await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Hopper.' })).toBeVisible();
-    const cta = page.getByRole('button', { name: /sign in with github/i });
+    const cta = page.getByRole('button', { name: /continue with github/i });
     await expect(cta).toBeVisible();
     await expect(cta).toBeEnabled();
     await expect(page.locator('[data-auth-state]')).toHaveAttribute('data-auth-state', 'idle');
@@ -34,7 +34,7 @@ test.describe('authentication experience', () => {
     // Scope to our notice; Next renders its own route-announcer role="alert".
     const alert = page.locator('main p[role="alert"]');
     await expect(alert).toContainText(/authorization was cancelled/i);
-    await expect(page.getByRole('button', { name: /sign in with github/i })).toBeEnabled();
+    await expect(page.getByRole('button', { name: /continue with github/i })).toBeEnabled();
     await expect(page.locator('[data-auth-state]')).toHaveAttribute('data-auth-state', 'error');
   });
 
@@ -63,7 +63,7 @@ test.describe('authentication experience', () => {
     // Failure lands in the alert and the action becomes retryable again.
     await expect(page.locator('main p[role="alert"]')).toContainText(/exchange failed/i);
     await expect(page.locator('[data-auth-state]')).toHaveAttribute('data-auth-state', 'error');
-    const retry = page.getByRole('button', { name: /sign in with github/i });
+    const retry = page.getByRole('button', { name: /continue with github/i });
     await expect(retry).toBeEnabled();
     await expect(retry).toHaveAttribute('aria-busy', 'false');
   });
@@ -95,6 +95,6 @@ test.describe('authentication experience', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/login');
     await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Hopper.' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /sign in with github/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /continue with github/i })).toBeVisible();
   });
 });

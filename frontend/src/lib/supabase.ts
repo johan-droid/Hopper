@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { createBrowserClient } from '@supabase/ssr';
 
 const getEnvVar = (key: string): string => {
   if (typeof process !== 'undefined' && process.env && process.env[key]) {
@@ -15,9 +16,7 @@ const getEnvVar = (key: string): string => {
 };
 
 // Static member access on purpose: Next/Turbopack only inlines NEXT_PUBLIC_*
-// when it sees `process.env.NEXT_PUBLIC_X` literally. The dynamic
-// getEnvVar(key) form below is never inlined, so it can only see the VITE_*
-// fallbacks (vite/vitest), never the Next build-time values.
+// when it sees `process.env.NEXT_PUBLIC_X` literally.
 const supabaseUrl =
   process.env.NEXT_PUBLIC_SUPABASE_URL || getEnvVar('VITE_SUPABASE_URL');
 
@@ -28,9 +27,7 @@ const supabaseAnonKey =
   getEnvVar('VITE_SUPABASE_PUBLISHABLE_KEY');
 
 /**
- * Supabase is configured only when both public values are present. When absent
- * (local UI work without a backend) the app renders a setup notice instead of
- * pretending to be authenticated.
+ * Supabase is configured only when both public values are present.
  */
 export const isSupabaseConfigured = Boolean(
   supabaseUrl &&
@@ -61,19 +58,32 @@ if (typeof globalThis !== 'undefined' && typeof (globalThis as any).WebSocket ==
   (globalThis as any).WebSocket = NodeTestWebSocket;
 }
 
-export const supabase = createClient(
-  supabaseUrl || 'https://unconfigured.supabase.co',
-  supabaseAnonKey || 'unconfigured-anon-key',
-  {
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-      detectSessionInUrl: true,
-      flowType: 'pkce',
-      storageKey: 'hopper.auth',
-    },
-    realtime: {
-      transport: typeof (globalThis as any).WebSocket !== 'undefined' ? (globalThis as any).WebSocket : undefined,
-    },
-  }
-);
+export const supabase =
+  typeof window !== 'undefined' && isSupabaseConfigured
+    ? createBrowserClient(supabaseUrl, supabaseAnonKey, {
+        auth: {
+          flowType: 'pkce',
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: true,
+        },
+      })
+    : createClient(
+        supabaseUrl || 'https://unconfigured.supabase.co',
+        supabaseAnonKey || 'unconfigured-anon-key',
+        {
+          auth: {
+            persistSession: true,
+            autoRefreshToken: true,
+            detectSessionInUrl: true,
+            flowType: 'pkce',
+            storageKey: 'hopper.auth',
+          },
+          realtime: {
+            transport:
+              typeof (globalThis as any).WebSocket !== 'undefined'
+                ? (globalThis as any).WebSocket
+                : undefined,
+          },
+        }
+      );

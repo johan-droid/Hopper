@@ -109,7 +109,7 @@ export const LoginPage: React.FC = () => {
     setBusy(true);
     setAuthStep('redirecting');
     try {
-      await initiateGitHubOAuth();
+      await initiateGitHubOAuth(from);
     } catch (caught) {
       setBusy(false);
       setAuthStep('idle');
