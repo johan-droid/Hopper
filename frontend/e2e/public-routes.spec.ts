@@ -46,7 +46,7 @@ test.describe('public routes', () => {
   test('sign-in page renders the authoritative GitHub authentication experience', async ({ page }) => {
     await page.goto('/login');
     await expect(page.getByRole('heading', { name: /sign in to hopper/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /sign in with github/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /continue with github/i })).toBeVisible();
     // Pure GitHub authentication: no password, email input or personal access token form
     await expect(page.locator('input[type="password"]')).toHaveCount(0);
     await expect(page.locator('input[type="email"]')).toHaveCount(0);
@@ -82,7 +82,7 @@ test.describe('public routes', () => {
   test('/signup routes directly to the unified GitHub sign-in experience', async ({ page }) => {
     await page.goto('/signup');
     await expect(page.getByRole('heading', { name: /create your hopper account/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /sign up with github/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /continue with github/i })).toBeVisible();
   });
 
   test('unknown route renders the not-found page', async ({ page }) => {
