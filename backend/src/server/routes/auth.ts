@@ -88,6 +88,20 @@ export function createAuthRouter(
     try {
       await enforceAuthRateLimit(req, 'oauth_callback', 30);
 
+      const oauthError = req.query.error as string | undefined;
+      const oauthErrorDesc = req.query.error_description as string | undefined;
+      if (oauthError) {
+        const frontendUrl = (process.env.FRONTEND_URL || '').replace(/\/$/, '');
+        if (req.headers.accept?.includes('application/json') || req.query.format === 'json') {
+          throw ApiError.unauthorized(oauthErrorDesc || `GitHub authorization failed (${oauthError})`);
+        }
+        return res.redirect(
+          `${frontendUrl}/login?error=${encodeURIComponent(oauthError)}${
+            oauthErrorDesc ? `&error_description=${encodeURIComponent(oauthErrorDesc.slice(0, 200))}` : ''
+          }`
+        );
+      }
+
       const code = req.query.code as string;
       const state = req.query.state as string;
 
@@ -141,6 +155,10 @@ export function createAuthRouter(
       const profile = await userProfileRepo.upsert({
         userId: userUuid,
         username: ghUser.login,
+        email: ghUser.email || null,
+        emailVerified: Boolean(ghUser.email),
+        githubUserId: ghUser.id,
+        authProvider: 'github',
         fullName: ghUser.name,
         avatarUrl: ghUser.avatarUrl,
         bio: ghUser.company || undefined,
@@ -192,7 +210,7 @@ export function createAuthRouter(
       });
 
       // 8. Complete login without leaking session tokens into URL query strings
-      const frontendUrl = process.env.FRONTEND_URL || '';
+      const frontendUrl = (process.env.FRONTEND_URL || '').replace(/\/$/, '');
       const redirectTarget = `${frontendUrl}/app/overview`;
       const wantsJson = Boolean(
         req.headers.accept?.includes('application/json') || req.query.format === 'json'
@@ -217,7 +235,7 @@ export function createAuthRouter(
         next(err);
         return;
       }
-      const frontendUrl = process.env.FRONTEND_URL || '';
+      const frontendUrl = (process.env.FRONTEND_URL || '').replace(/\/$/, '');
       const rawMessage = err instanceof Error ? err.message : 'GitHub authorization failed';
       const safeDescription = rawMessage.slice(0, 200);
       const errorCode = err instanceof ApiError ? err.code : 'oauth_callback_failed';
@@ -258,6 +276,10 @@ export function createAuthRouter(
       const profile = await userProfileRepo.upsert({
         userId: userUuid,
         username: ghUser.login,
+        email: ghUser.email || null,
+        emailVerified: Boolean(ghUser.email),
+        githubUserId: ghUser.id,
+        authProvider: 'github',
         fullName: ghUser.name,
         avatarUrl: ghUser.avatarUrl,
         bio: ghUser.company || undefined,
@@ -366,6 +388,10 @@ export function createAuthRouter(
       const profile = await userProfileRepo.upsert({
         userId: userUuid,
         username: ghUser.login,
+        email: ghUser.email || null,
+        emailVerified: Boolean(ghUser.email),
+        githubUserId: ghUser.id,
+        authProvider: 'github',
         fullName: ghUser.name,
         avatarUrl: ghUser.avatarUrl,
         bio: ghUser.company || undefined,

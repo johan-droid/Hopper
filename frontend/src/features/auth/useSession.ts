@@ -4,7 +4,6 @@ import { create } from 'zustand';
 import { api } from '../../api/client';
 import { queryKeys } from '../../api/hooks';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
-import { buildSupabaseOAuthCallbackUrl } from '../../lib/supabase/redirect-allowlist';
 import { ROUTES } from '../../lib/routes';
 
 export type SessionStatus = 'loading' | 'authenticated' | 'anonymous' | 'unconfigured';
@@ -261,25 +260,11 @@ export function useSessionBootstrap(): void {
         }
       }
 
-      // 3. Fallback to Supabase PKCE session if configured
+      // 3. Fallback to Supabase if configured
       if (isSupabaseConfigured) {
         try {
           const { data } = await supabase.auth.getSession();
           if (active && data.session) {
-            const syncRes = await fetch('/api/auth/supabase/sync', {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${data.session.access_token}`,
-                'Content-Type': 'application/json',
-              },
-            }).catch(() => null);
-
-            if (syncRes && syncRes.status === 409) {
-              await supabase.auth.signOut().catch(() => undefined);
-              if (active) useSessionStore.getState().setStatus('anonymous');
-              return;
-            }
-
             const sbUser = data.session.user;
             const hopperSession: HopperSession = {
               access_token: data.session.access_token,
@@ -358,31 +343,14 @@ export function useSession() {
 }
 
 /**
- * Initiates authoritative GitHub OAuth flow.
- * Uses native Supabase Auth GitHub OAuth (PKCE + identity-only `read:user user:email`)
- * when Supabase is configured, and falls back to Hopper's backend `/api/auth/github`
- * gateway in local unconfigured environments. Repository permissions stay separate.
+ * Initiates authoritative GitHub OAuth flow via Hopper's native backend `/api/auth/github` gateway.
+ * Requests minimal identity scopes (`read:user,user:email`); repository permissions remain separate.
  */
 export async function initiateGitHubOAuth(redirectNext?: string): Promise<void> {
   if (typeof window === 'undefined') return;
-  if (isSupabaseConfigured) {
-    const redirectTo = buildSupabaseOAuthCallbackUrl(window.location.origin, redirectNext);
-    const { data, error } = await supabase.auth.signInWithOAuth({
-      provider: 'github',
-      options: {
-        redirectTo,
-        scopes: 'read:user user:email',
-      },
-    });
-    if (error) {
-      throw new Error(error.message || 'Unable to initiate GitHub OAuth with Supabase.');
-    }
-    if (data?.url && data.url !== window.location.href) {
-      window.location.href = data.url;
-    }
-    return;
-  }
-  window.location.href = '/api/auth/github';
+  const safeNext = sanitizeRedirectPath(redirectNext);
+  const query = safeNext !== ROUTES.overview ? `?redirect=${encodeURIComponent(safeNext)}` : '';
+  window.location.href = `/api/auth/github${query}`;
 }
 
 /**
