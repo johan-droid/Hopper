@@ -23,21 +23,26 @@ const SESSION = {
   },
 };
 
-async function setupMockApi(page: Page, options: { userId?: string; trackAdhoc?: { count: number } } = {}) {
+async function setupMockApi(
+  page: Page,
+  options: { userId?: string; trackAdhoc?: { count: number }; emptyRepositories?: boolean } = {}
+) {
   const activeUserId = options.userId ?? SESSION.user.id;
   let onboardingRecords: any[] = [];
   let diagnoses: any[] = [];
-  let repositories = [
-    {
-      id: 'repo-1',
-      org_id: 'org-1',
-      workspace_id: 'ws-1',
-      github_repo_id: 101,
-      full_name: 'octocat/hopper-demo',
-      default_branch: 'main',
-      is_active: true,
-    },
-  ];
+  let repositories = options.emptyRepositories
+    ? []
+    : [
+        {
+          id: 'repo-1',
+          org_id: 'org-1',
+          workspace_id: 'ws-1',
+          github_repo_id: 101,
+          full_name: 'octocat/hopper-demo',
+          default_branch: 'main',
+          is_active: true,
+        },
+      ];
 
   await page.addInitScript(
     ({ session, userId }) => {
@@ -82,6 +87,8 @@ async function setupMockApi(page: Page, options: { userId?: string; trackAdhoc?:
         contentType: 'application/json',
         body: JSON.stringify({
           success: true,
+          repoId: 'repo-1',
+          failureCount: 1,
           failures: [
             {
               id: 'fail-1',
@@ -243,6 +250,19 @@ test.describe('interactive onboarding & product tours', () => {
     await page.keyboard.press('ArrowLeft');
     await expect(popover).toContainText('Step 1 of 13');
 
+    // Optional interactive checkpoint on Stage 4 (connect repositories)
+    for (let i = 0; i < 3; i += 1) {
+      await page.getByRole('button', { name: /^next$/i }).click();
+    }
+    await expect(popover).toContainText('Step 4 of 13');
+    const checkpoint = page.getByTestId('tour-checkpoint');
+    await expect(checkpoint).toBeVisible();
+    await checkpoint
+      .getByRole('button', { name: /imports repositories your github installation/i })
+      .click();
+    await expect(checkpoint).toContainText(/correct\./i);
+    await expect(page.getByTestId('tour-checkpoint-skip')).toBeVisible();
+
     // Skip tour and verify clean overlay removal + persistence across reload
     await page.getByRole('button', { name: /skip tour/i }).click();
     await expect(popover).toBeHidden();
@@ -252,6 +272,7 @@ test.describe('interactive onboarding & product tours', () => {
     await expect(page.getByTestId('welcome-modal')).toBeHidden();
 
     // Checklist should be visible on Overview
+    await page.goto('/app/overview');
     const checklist = page.getByTestId('getting-started-checklist');
     await expect(checklist).toBeVisible();
     await page.screenshot({ path: 'test-results/onboarding-checklist.png' });
@@ -310,8 +331,11 @@ test.describe('interactive onboarding & product tours', () => {
     await expect(completion).toBeVisible();
     await expect(completion).toContainText('Step 13 of 13');
     await expect(completion).toContainText(/ready to use hopper/i);
+    // Context-aware next action: mock workspace has a repository with a recorded failure
+    await expect(completion.getByTestId('tour-next-action')).toHaveText(/open failure investigation/i);
     await expect(completion.getByRole('button', { name: /explore dashboard/i })).toBeVisible();
     await expect(completion.getByRole('button', { name: /go to repositories/i })).toBeVisible();
+    await expect(completion.getByRole('button', { name: /restart tour/i })).toBeVisible();
     await page.screenshot({ path: 'test-results/onboarding-completion.png' });
 
     // Never fired AI diagnosis requests during the tour
@@ -324,6 +348,25 @@ test.describe('interactive onboarding & product tours', () => {
     await page.reload();
     await expect(page.getByTestId('welcome-modal')).toBeHidden();
     await expect(page.getByTestId('tour-completion-card')).toBeHidden();
+  });
+
+  test('completion next action adapts to a workspace with no connected repositories', async ({ page }) => {
+    await setupMockApi(page, { emptyRepositories: true });
+    await page.goto('/app/overview');
+    await expect(page.getByTestId('welcome-modal')).toBeVisible();
+    await page.getByRole('button', { name: /start guided tour/i }).click();
+
+    for (let i = 0; i < 12; i += 1) {
+      await page.getByRole('button', { name: /^next$/i }).click();
+    }
+
+    const completion = page.getByTestId('tour-completion-card');
+    await expect(completion).toBeVisible();
+    const nextAction = completion.getByTestId('tour-next-action');
+    await expect(nextAction).toHaveText(/connect a repository/i);
+    await nextAction.click();
+    await expect(page).toHaveURL(/\/app\/repositories$/);
+    await expect(completion).toBeHidden();
   });
 
   test('contextual first-visit banner dismisses cleanly and persists across reloads, isolated per user', async ({ page, browser }) => {

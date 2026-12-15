@@ -34,7 +34,7 @@ Hopper includes a 13-stage, user-scoped, database-backed interactive system tour
 | 10 | `stage-9-integrations` | `/app/integrations` | `connected-services` | GitHub, Postgres, queue, & AI runtime status |
 | 11 | `stage-10-notifications-feedback` | `/app/overview` | `notifications-menu` | Feedback notifications, Help, & Command Palette |
 | 12 | `stage-11-settings` | `/app/settings/general` | `settings-tabs` | Profile, Members, Security, Billing, & Tour preferences |
-| 13 | `stage-12-completion` | `/app/overview` | `tour-completion` | Completion card with `Explore dashboard` & `Go to repositories` actions |
+| 13 | `stage-12-completion` | `/app/overview` | `tour-completion` | Context-aware next action (connect repository / open failure investigation / pipeline activity), `Explore dashboard`, `Go to repositories`, and `Restart tour` |
 
 ---
 
@@ -43,5 +43,7 @@ Hopper includes a 13-stage, user-scoped, database-backed interactive system tour
 - **4-Pane Spotlight Cutout:** Dims the surrounding viewport while keeping the highlighted target element clickable and unobstructed.
 - **Responsive Placement:** Uses `computePopoverPosition` on desktop/tablet and switches to a bottom sheet on viewports `< 640px`.
 - **Off-Screen Guard:** Targets clipped outside the viewport (such as inside a closed mobile navigation drawer) cleanly fall back to `missingTargetHint` without drawing an off-screen highlight.
+- **Interactive Checkpoints:** Three optional, non-mutating knowledge checks on the connect-repository, failure-signature, and reliability-analytics stages (`Quick check (optional)`). Answers give immediate corrective feedback; `Skip checkpoint` is always available and `Next` never blocks. Checkpoints run no API calls and perform no workspace mutations.
+- **Context-Aware Completion:** Stage 12 reads the real workspace repositories, sampled failures, and diagnosis history to pick the next action: `Connect a repository` (no repositories), `Open failure investigation` / `Review diagnosis history` (existing records), or `Explore pipeline activity` (repository connected, no failures yet). It never fabricates sample records and offers `Restart tour` beside the dashboard/repository links.
 - **Keyboard Accessibility:** `Escape` closes and checkpoints progress; `ArrowRight` / `ArrowLeft` advance/retreat when focus is not inside `<input>`, `<textarea>`, `<select>`, or `contentEditable` (`isTypingTarget`); `Tab` traps focus inside the active tour dialog.
-- **Persistence:** Syncs via `GET /api/onboarding` and `PUT /api/onboarding` with user-scoped `localStorage` fallback and `sessionStorage` checkpointing.
+- **Persistence:** Syncs via `GET /api/onboarding` and `PUT /api/onboarding` with user-scoped `localStorage` fallback and a per-user `localStorage` tour checkpoint (`hopper.onboarding.v1.tour_checkpoint.<userId>`) so one account never resumes another account's in-progress step. `sessionStorage` caps automatic prompts per signed-in user.

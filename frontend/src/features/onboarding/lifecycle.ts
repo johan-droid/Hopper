@@ -269,11 +269,16 @@ export interface TourCheckpoint {
   updatedAt: string;
 }
 
+/** Per-user key so one signed-in account never resumes another account's tour. */
+export function getTourCheckpointStorageKey(userId?: string | null): string {
+  return `${TOUR_CHECKPOINT_STORAGE_KEY}.${userId || 'anon'}`;
+}
+
 /** Reads the in-progress tour checkpoint; malformed values fail closed. */
-export function loadTourCheckpoint(): TourCheckpoint | null {
+export function loadTourCheckpoint(userId?: string | null): TourCheckpoint | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(TOUR_CHECKPOINT_STORAGE_KEY);
+    const raw = window.localStorage.getItem(getTourCheckpointStorageKey(userId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<TourCheckpoint>;
     if (
@@ -294,11 +299,14 @@ export function loadTourCheckpoint(): TourCheckpoint | null {
   }
 }
 
-export function saveTourCheckpoint(checkpoint: Omit<TourCheckpoint, 'updatedAt'>): TourCheckpoint {
+export function saveTourCheckpoint(
+  checkpoint: Omit<TourCheckpoint, 'updatedAt'>,
+  userId?: string | null
+): TourCheckpoint {
   const next: TourCheckpoint = { ...checkpoint, updatedAt: new Date().toISOString() };
   if (typeof window !== 'undefined') {
     try {
-      window.localStorage.setItem(TOUR_CHECKPOINT_STORAGE_KEY, JSON.stringify(next));
+      window.localStorage.setItem(getTourCheckpointStorageKey(userId), JSON.stringify(next));
     } catch {
       // Ignore storage quota errors
     }
@@ -306,10 +314,10 @@ export function saveTourCheckpoint(checkpoint: Omit<TourCheckpoint, 'updatedAt'>
   return next;
 }
 
-export function clearTourCheckpoint(): void {
+export function clearTourCheckpoint(userId?: string | null): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.removeItem(TOUR_CHECKPOINT_STORAGE_KEY);
+    window.localStorage.removeItem(getTourCheckpointStorageKey(userId));
   } catch {
     // Ignore storage errors
   }

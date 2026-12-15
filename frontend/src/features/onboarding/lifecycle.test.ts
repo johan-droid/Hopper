@@ -277,15 +277,31 @@ describe('Adaptive Onboarding Lifecycle Engine', () => {
     expect(mainTour.steps[12].title).toContain('ready to use Hopper');
   });
 
-  it('persists and clears an in-progress tour checkpoint', () => {
+  it('persists and clears an in-progress tour checkpoint scoped to one user', () => {
     if (typeof window === 'undefined') return;
-    expect(loadTourCheckpoint()).toBeNull();
-    saveTourCheckpoint({ tourId: GUIDANCE_IDS.workspaceTour, stepIndex: 4 });
-    const loaded = loadTourCheckpoint();
+    expect(loadTourCheckpoint('user-1')).toBeNull();
+    saveTourCheckpoint({ tourId: GUIDANCE_IDS.workspaceTour, stepIndex: 4 }, 'user-1');
+    const loaded = loadTourCheckpoint('user-1');
     expect(loaded?.tourId).toBe(GUIDANCE_IDS.workspaceTour);
     expect(loaded?.stepIndex).toBe(4);
-    clearTourCheckpoint();
-    expect(loadTourCheckpoint()).toBeNull();
+    // A different signed-in user must never see the first user's checkpoint.
+    expect(loadTourCheckpoint('user-2')).toBeNull();
+    clearTourCheckpoint('user-1');
+    expect(loadTourCheckpoint('user-1')).toBeNull();
+  });
+
+  it('defines valid optional interactive checkpoints on the main tour', () => {
+    const mainTour = TOUR_DEFINITIONS[GUIDANCE_IDS.workspaceTour];
+    const withCheckpoints = mainTour.steps.filter((step) => step.checkpoint);
+    expect(withCheckpoints.length).toBeGreaterThanOrEqual(3);
+    for (const step of withCheckpoints) {
+      const checkpoint = step.checkpoint!;
+      expect(checkpoint.prompt.trim().length).toBeGreaterThan(0);
+      expect(checkpoint.options.length).toBeGreaterThanOrEqual(2);
+      expect(checkpoint.correctIndex).toBeGreaterThanOrEqual(0);
+      expect(checkpoint.correctIndex).toBeLessThan(checkpoint.options.length);
+      expect(checkpoint.explanation.trim().length).toBeGreaterThan(0);
+    }
   });
 
   it('keeps unique stage IDs and valid 320px mobile popover coordinates', () => {

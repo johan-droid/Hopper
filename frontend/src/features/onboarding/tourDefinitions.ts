@@ -12,6 +12,13 @@ export interface TourStep {
   kind?: 'spotlight' | 'completion';
   /** Optional safe fallback explanation if the target element is not currently mounted */
   missingTargetHint?: string;
+  /** Optional non-mutating knowledge check; navigation never requires answering it */
+  checkpoint?: {
+    prompt: string;
+    options: string[];
+    correctIndex: number;
+    explanation: string;
+  };
 }
 
 export interface TourDefinition extends GuidanceCatalogEntry {
@@ -75,7 +82,7 @@ export const TOUR_DEFINITIONS: Record<string, TourDefinition> = {
         target: 'overview-health',
         route: ROUTES.overview,
         title: 'Health dashboard',
-        body: 'Review the workspace health verdict, recent failure volume, recurring signatures, and attention items derived only from recorded data. Switch the time window to compare 7, 14, and 30 days.',
+        body: 'Review the workspace health verdict, recent failure volume, recurring signatures, and attention items. Every number comes from recorded API data—until a repository is connected and failures arrive, cards show honest empty states rather than sample metrics. Switch the time window to compare 7, 14, and 30 days.',
         placement: 'bottom',
         missingTargetHint: 'Overview surfaces your workspace health verdict, recent failures, and trend charts.',
       },
@@ -84,9 +91,19 @@ export const TOUR_DEFINITIONS: Record<string, TourDefinition> = {
         target: 'repo-sync-button',
         route: ROUTES.repositories,
         title: 'Connect repositories',
-        body: 'Sync with GitHub pulls the organizations and repositories your installation can access into the active workspace. Repository access stays separate from identity sign-in.',
+        body: 'Sync with GitHub pulls the organizations and repositories your GitHub installation can access into the active workspace. Signing in with GitHub only proves your identity; repository access is a separate authorization granted by the GitHub App installation. Hopper never starts GitHub sync or OAuth on its own during this tour—use the clearly labeled button when you are ready.',
         placement: 'bottom',
         missingTargetHint: 'Use Sync with GitHub on the Repositories page or from the account menu.',
+        checkpoint: {
+          prompt: 'What does the “Sync with GitHub” button do?',
+          options: [
+            'Automatically grants Hopper write access to all repositories',
+            'Imports repositories your GitHub installation can access into the active workspace',
+            'Signs you out of your Hopper account',
+          ],
+          correctIndex: 1,
+          explanation: 'Sync only refreshes repositories that the GitHub installation already authorizes; it does not widen permissions.',
+        },
       },
       {
         id: 'stage-4-repositories',
@@ -102,23 +119,33 @@ export const TOUR_DEFINITIONS: Record<string, TourDefinition> = {
         target: 'activity-feed',
         route: ROUTES.activity,
         title: 'Pipeline activity',
-        body: 'Each row is a stored CI workflow failure for the selected repository. Filter by time window, result, commit SHA, or branch, then open a failure to inspect the sliced, secret-scrubbed log window.',
+        body: 'Each row is a stored CI workflow outcome for a repository, with branch, commit SHA, duration, exit status, and a failure indicator. Filter by time window, result, commit SHA, or branch, then open a failure to inspect the sliced, secret-scrubbed log window. Queued, running, successful, failed, and cancelled states are only shown when the backend actually reports them.',
         placement: 'top',
       },
       {
         id: 'stage-6-failures',
         target: 'diagnoses-history',
         route: ROUTES.diagnoses,
-        title: 'Failure signatures',
-        body: 'Hopper normalizes volatile tokens such as timestamps, addresses, and line numbers into SHA-256 failure signatures, so recurring failures collapse into one investigation trail with flakiness context.',
+        title: 'Investigate failures & signatures',
+        body: 'Hopper normalizes volatile tokens such as timestamps, memory addresses, and file line numbers into SHA-256 failure signatures, so recurring failures collapse into one investigation trail. Open a stored failure from Pipeline Activity to read its error category, scrubbed log excerpt, related failures, and flakiness score. Diagnoses in this history are real records from this workspace—the tour never inserts sample failures.',
         placement: 'top',
+        checkpoint: {
+          prompt: 'What is the purpose of a SHA-256 failure signature?',
+          options: [
+            'It encrypts the CI log before sending it to GitHub',
+            'It groups recurring failures that share the same normalized error pattern',
+            'It replaces the need to read any log evidence',
+          ],
+          correctIndex: 1,
+          explanation: 'Signatures collapse repeated occurrences across commits, branches, and retries while the raw log evidence stays inspectable.',
+        },
       },
       {
         id: 'stage-7-ai-diagnosis',
         target: 'diagnose-log',
         route: ROUTES.investigations,
         title: 'AI diagnosis',
-        body: 'Paste a scrubbed log or open a signature to run an investigation. Root-cause summaries stay separate from line-grounded log evidence, and nothing is sent to an AI provider until you press Run diagnosis.',
+        body: 'Paste a scrubbed log or open a signature to start an investigation. After you press “Run diagnosis”, Hopper shows a root-cause summary, line-grounded evidence, a confidence estimate when supplied, and suggested remediation. AI output can be wrong: treat suggested fixes as proposals to review, never as changes Hopper already applied. Nothing is sent to an AI provider until you explicitly submit, so this tour triggers no paid inference.',
         placement: 'top',
       },
       {
@@ -126,15 +153,25 @@ export const TOUR_DEFINITIONS: Record<string, TourDefinition> = {
         target: 'trends-overview',
         route: ROUTES.trends,
         title: 'Reliability analytics',
-        body: 'Track historical failure volume, pass rates, error category distribution, and flakiness scores to find unstable tests and chronic bottlenecks before they page someone.',
+        body: 'Track failure volume over the last 21 days of recorded events, pass rate for sampled runs, error category distribution, and per-repository reliability. Charts use only database-backed buckets; an empty chart means no matching records exist, which is different from a measured zero. Use pipeline activity and diagnosis time-range filters to narrow investigations when data is thin.',
         placement: 'bottom',
+        checkpoint: {
+          prompt: 'What does an empty reliability chart mean?',
+          options: [
+            'Hopper is still generating historical data',
+            'No matching failures were recorded in the sampled data',
+            'The repository has a perfect pass rate of 100%',
+          ],
+          correctIndex: 1,
+          explanation: 'Empty states reflect the absence of recorded events, so Hopper never fabricates a trend or claims a measured zero.',
+        },
       },
       {
         id: 'stage-9-integrations',
         target: 'connected-services',
         route: ROUTES.integrations,
         title: 'Integrations & runtime',
-        body: 'Verify GitHub authentication, webhook configuration, PostgreSQL storage, queue health, and server-side AI providers. Each integration reports its true state rather than assuming it is active.',
+        body: 'Verify GitHub authentication, webhook configuration, PostgreSQL storage, queue health, and server-side AI providers. Each integration reports its true state rather than assuming it is active. Signing in to Hopper and authorizing repository access are separate steps: reconnect or reauthorize here if a token’s permissions change, and disconnect an integration without affecting your account session.',
         placement: 'top',
       },
       {
@@ -142,7 +179,7 @@ export const TOUR_DEFINITIONS: Record<string, TourDefinition> = {
         target: 'notifications-menu',
         route: ROUTES.overview,
         title: 'Notifications, help & feedback',
-        body: 'The bell tracks replies to your feedback reports. Nearby, Help restarts this tour at any time, Send feedback opens a bug or feature report, and the command palette jumps to any route or action.',
+        body: 'The bell tracks replies and updates from your feedback reports. Nearby, Help restarts this tour, Send feedback opens a bug report or feature request, and ⌘K jumps to any route or action. Security vulnerabilities belong in the dedicated private security-disclosure channel inside Feedback & Support, never in ordinary public feedback or issue trackers.',
         placement: 'bottom',
         missingTargetHint: 'Use the bell, help button, feedback button, and command palette in the top bar.',
       },
@@ -151,7 +188,7 @@ export const TOUR_DEFINITIONS: Record<string, TourDefinition> = {
         target: 'settings-tabs',
         route: ROUTES.settingsGeneral,
         title: 'Settings & account',
-        body: 'General, Members, Security, Billing, and Help live here. Manage your profile, workspace roles, session guarantees, plan usage, and tour preferences without leaving the console.',
+        body: 'General, Members, Security, and Billing live here. Manage your profile, workspace metadata, roles and permissions, session security, plan usage, theme, and tour preferences. Administrative controls appear only for roles the backend actually authorizes—hiding a button in the UI never replaces server-side authorization.',
         placement: 'bottom',
       },
       {
@@ -160,7 +197,7 @@ export const TOUR_DEFINITIONS: Record<string, TourDefinition> = {
         route: ROUTES.overview,
         kind: 'completion',
         title: 'You’re ready to use Hopper!',
-        body: 'That completes the field tour. Start by syncing repositories, then open the first failure that reaches your workspace.',
+        body: 'That completes the field tour. Pick your next step below—Hopper tailors it to what your workspace actually contains.',
       },
     ],
   },

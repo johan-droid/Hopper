@@ -109,6 +109,8 @@ async function setupDashboardMock(page: Page, options: { skipInitialWelcome?: bo
         contentType: 'application/json',
         body: JSON.stringify({
           success: true,
+          repoId: 'repo-1',
+          failureCount: 1,
           failures: [
             {
               id: 'fail-1',
@@ -136,6 +138,7 @@ async function setupDashboardMock(page: Page, options: { skipInitialWelcome?: bo
         contentType: 'application/json',
         body: JSON.stringify({
           success: true,
+          count: 1,
           repositories: [
             {
               id: 'repo-1',
@@ -145,6 +148,7 @@ async function setupDashboardMock(page: Page, options: { skipInitialWelcome?: bo
               full_name: 'octocat/hopper-demo',
               default_branch: 'main',
               is_active: true,
+              created_at: '2026-01-01T00:00:00.000Z',
             },
           ],
         }),
@@ -155,7 +159,7 @@ async function setupDashboardMock(page: Page, options: { skipInitialWelcome?: bo
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ success: true, diagnoses: [] }),
+        body: JSON.stringify({ success: true, count: 0, diagnoses: [] }),
       });
     }
 
@@ -299,24 +303,48 @@ test.describe('dashboard transformation & interactive system tour', () => {
     }
 
     // Capture verification screenshots at desktop (1440x900) and mobile (375x812)
+    const screenshotRoutes = [
+      ['overview', '/app/overview'],
+      ['repositories', '/app/repositories'],
+      ['activity', '/app/activity'],
+      ['investigations', '/app/investigations'],
+      ['diagnoses', '/app/diagnoses'],
+      ['trends', '/app/trends'],
+      ['integrations', '/app/integrations'],
+      ['settings', '/app/settings/general'],
+      ['settings-members', '/app/settings/members'],
+      ['settings-security', '/app/settings/security'],
+      ['settings-billing', '/app/settings/billing'],
+      ['feedback', '/dashboard/feedback'],
+    ] as const;
+
     await page.setViewportSize({ width: 1440, height: 900 });
+    for (const [slug, route] of screenshotRoutes) {
+      await page.goto(route, { waitUntil: 'domcontentloaded' });
+      await page.locator('main').waitFor({ state: 'visible' });
+      await page
+        .waitForFunction(() => document.querySelectorAll('.animate-pulse').length === 0, { timeout: 2500 })
+        .catch(() => undefined);
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `../docs/screenshots/dashboard-redesign/${slug}-desktop.png` });
+    }
+
+    await page.setViewportSize({ width: 375, height: 812 });
     for (const [slug, route] of [
       ['overview', '/app/overview'],
       ['repositories', '/app/repositories'],
+      ['activity', '/app/activity'],
       ['investigations', '/app/investigations'],
       ['settings', '/app/settings/general'],
     ] as const) {
       await page.goto(route, { waitUntil: 'domcontentloaded' });
       await page.locator('main').waitFor({ state: 'visible' });
-      await page.waitForTimeout(250);
-      await page.screenshot({ path: `../docs/screenshots/dashboard-redesign/${slug}-desktop.png` });
+      await page
+        .waitForFunction(() => document.querySelectorAll('.animate-pulse').length === 0, { timeout: 2500 })
+        .catch(() => undefined);
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `../docs/screenshots/dashboard-redesign/${slug}-mobile.png` });
     }
-
-    await page.setViewportSize({ width: 375, height: 812 });
-    await page.goto('/app/overview', { waitUntil: 'domcontentloaded' });
-    await page.locator('main').waitFor({ state: 'visible' });
-    await page.waitForTimeout(250);
-    await page.screenshot({ path: '../docs/screenshots/dashboard-redesign/overview-mobile.png' });
 
     expect(pageErrors).toEqual([]);
   });

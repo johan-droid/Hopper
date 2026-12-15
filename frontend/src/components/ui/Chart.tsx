@@ -72,7 +72,8 @@ export const AreaChart: React.FC<{
   }
 
   const max = Math.max(...data.map((point) => point.value), 1);
-  const mid = Math.round(max / 2);
+  const mid = max / 2;
+  const formatTick = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(1));
   const W = 100;
   const H = 40;
   const top = 2;
@@ -105,8 +106,8 @@ export const AreaChart: React.FC<{
       </div>
       <div className="flex items-stretch gap-2">
         <div className="flex flex-col justify-between py-0.5 text-right font-mono text-[11px] text-ink-muted tabular-nums">
-          <span>{max}</span>
-          <span>{mid}</span>
+          <span>{formatTick(max)}</span>
+          <span>{formatTick(mid)}</span>
           <span>0</span>
         </div>
         <div className="relative flex-1">

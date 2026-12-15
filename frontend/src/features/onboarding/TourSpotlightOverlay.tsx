@@ -1,8 +1,23 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, FolderGit2, LayoutDashboard, X } from 'lucide-react';
+import { useQueries } from '@tanstack/react-query';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  FolderGit2,
+  LayoutDashboard,
+  RotateCcw,
+  X,
+  XCircle,
+} from 'lucide-react';
 import { Button, IconButton } from '../../components/ui/primitives';
 import { HopperMark } from '../marketing/brand';
 import { ROUTES } from '../../lib/routes';
+import { cn } from '../../lib/cn';
+import { api } from '../../api/client';
+import { queryKeys, useDiagnosisHistoryQuery, useRepositoriesQuery } from '../../api/hooks';
+import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useOnboarding } from './OnboardingProvider';
 
 export function isTypingTarget(target: EventTarget | null): boolean {
@@ -85,9 +100,116 @@ export function computePopoverPosition(
   };
 }
 
+/**
+ * Stage 12 next action derived from real workspace records. Rendered only on the
+ * completion step, so no extra queries run during the rest of the tour.
+ */
+function TourCompletionActions({
+  onFinish,
+  onRestart,
+}: {
+  onFinish: (navigateTo?: string) => void;
+  onRestart: () => void;
+}) {
+  const { workspaceId } = useWorkspace();
+  const repositoriesQuery = useRepositoriesQuery(workspaceId);
+  const diagnosesQuery = useDiagnosisHistoryQuery(workspaceId);
+  const repositories = repositoriesQuery.data?.repositories ?? [];
+  const sampled = repositories.slice(0, 8);
+  const failureQueries = useQueries({
+    queries: sampled.map((repository) => ({
+      queryKey: queryKeys.repoFailures(repository.id),
+      queryFn: () => api.getRepositoryFailures(repository.id),
+      staleTime: 30_000,
+      retry: 1,
+    })),
+  });
+
+  const failures = failureQueries.flatMap((query) => query.data?.failures ?? []);
+  const diagnoses = diagnosesQuery.data?.diagnoses ?? [];
+  const loading =
+    repositoriesQuery.isLoading ||
+    diagnosesQuery.isLoading ||
+    failureQueries.some((query) => query.isLoading);
+
+  const signature = diagnoses.find((diagnosis) => Boolean(diagnosis.signatureHash))?.signatureHash ?? null;
+
+  let primary = {
+    label: 'Explore pipeline activity',
+    to: ROUTES.activity as string,
+    description: 'No failures recorded yet. Pipeline Activity lists runs as webhooks deliver them.',
+  };
+  if (repositories.length === 0) {
+    primary = {
+      label: 'Connect a repository',
+      to: ROUTES.repositories,
+      description: 'No repository is connected yet. Start by syncing repositories into this workspace.',
+    };
+  } else if (failures.length > 0) {
+    primary = {
+      label: 'Open failure investigation',
+      to: signature ? ROUTES.investigation(signature) : ROUTES.activity,
+      description: `${failures.length} recorded failure${failures.length === 1 ? '' : 's'} ready to inspect.`,
+    };
+  } else if (diagnoses.length > 0) {
+    primary = {
+      label: 'Review diagnosis history',
+      to: signature ? ROUTES.investigation(signature) : ROUTES.diagnoses,
+      description: `${diagnoses.length} stored diagnosis${diagnoses.length === 1 ? '' : 'es'} in this workspace.`,
+    };
+  }
+
+  return (
+    <div className="mt-3 space-y-2" data-testid="tour-completion-actions">
+      {loading ? (
+        <p role="status" className="text-[11px] text-ink-muted">
+          Checking your workspace activity…
+        </p>
+      ) : (
+        <>
+          <Button
+            variant="primary"
+            size="sm"
+            data-testid="tour-next-action"
+            onClick={() => onFinish(primary.to)}
+          >
+            {primary.label}
+            <ArrowRight className="h-3 w-3" aria-hidden />
+          </Button>
+          <p className="text-[11px] leading-relaxed text-ink-muted">{primary.description}</p>
+        </>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" size="sm" onClick={() => onFinish(ROUTES.overview)}>
+          <LayoutDashboard className="h-3.5 w-3.5" aria-hidden />
+          Explore dashboard
+        </Button>
+        <Button variant="secondary" size="sm" onClick={() => onFinish(ROUTES.repositories)}>
+          <FolderGit2 className="h-3.5 w-3.5" aria-hidden />
+          Go to repositories
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onRestart}>
+          <RotateCcw className="h-3 w-3" aria-hidden />
+          Restart tour
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export const TourSpotlightOverlay: React.FC = () => {
-  const { activeTour, activeStep, activeStepIndex, nextStep, prevStep, skipTour, closeTour, finishTour } =
-    useOnboarding();
+  const {
+    activeTour,
+    activeStep,
+    activeStepIndex,
+    nextStep,
+    prevStep,
+    skipTour,
+    closeTour,
+    finishTour,
+    startTour,
+  } = useOnboarding();
+  const [checkpointChoice, setCheckpointChoice] = useState<number | 'skipped' | null>(null);
 
   const [targetRect, setTargetRect] = useState<TargetRect | null>(null);
   const [viewport, setViewport] = useState<{ width: number; height: number }>({
@@ -101,6 +223,11 @@ export const TourSpotlightOverlay: React.FC = () => {
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Reset the optional checkpoint answer whenever the active step changes.
+  useEffect(() => {
+    setCheckpointChoice(null);
+  }, [activeStep?.id]);
 
   // Measure target element whenever step changes, viewport resizes, or page scrolls
   useEffect(() => {
@@ -384,25 +511,80 @@ export const TourSpotlightOverlay: React.FC = () => {
           </p>
         ) : null}
 
-        {isCompletion ? (
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => finishTour(ROUTES.overview)}
-            >
-              <LayoutDashboard className="h-3.5 w-3.5" aria-hidden />
-              Explore dashboard
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => finishTour(ROUTES.repositories)}
-            >
-              <FolderGit2 className="h-3.5 w-3.5" aria-hidden />
-              Go to repositories
-            </Button>
+        {!isCompletion && activeStep.checkpoint ? (
+          <div
+            className="mt-3 rounded-md border border-hairline bg-inset px-3 py-2.5"
+            data-testid="tour-checkpoint"
+          >
+            <p className="text-[11px] font-medium text-ink">Quick check (optional)</p>
+            <p className="mt-1 text-xs text-ink-secondary">{activeStep.checkpoint.prompt}</p>
+            {checkpointChoice !== 'skipped' ? (
+              <div className="mt-2 flex flex-col gap-1.5" role="group" aria-label="Checkpoint answers">
+                {activeStep.checkpoint.options.map((option, index) => {
+                  const chosen = checkpointChoice === index;
+                  const correct = index === activeStep.checkpoint!.correctIndex;
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      aria-pressed={chosen}
+                      onClick={() => setCheckpointChoice(index)}
+                      className={cn(
+                        'rounded border px-2.5 py-1.5 text-left text-xs transition-colors duration-fast',
+                        chosen
+                          ? correct
+                            ? 'border-success/60 bg-success/10 text-ink'
+                            : 'border-danger/60 bg-danger/10 text-ink'
+                          : 'border-hairline bg-raised text-ink-secondary hover:border-ink-muted/50 hover:text-ink'
+                      )}
+                    >
+                      {option}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="mt-2 text-[11px] text-ink-muted">Checkpoint skipped.</p>
+            )}
+            {checkpointChoice !== null && checkpointChoice !== 'skipped' ? (
+              <p
+                role="status"
+                className={cn(
+                  'mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed',
+                  checkpointChoice === activeStep.checkpoint.correctIndex
+                    ? 'text-success'
+                    : 'text-warning'
+                )}
+              >
+                {checkpointChoice === activeStep.checkpoint.correctIndex ? (
+                  <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                ) : (
+                  <XCircle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                )}
+                <span>
+                  {checkpointChoice === activeStep.checkpoint.correctIndex ? 'Correct. ' : 'Not quite. '}
+                  {activeStep.checkpoint.explanation}
+                </span>
+              </p>
+            ) : null}
+            {checkpointChoice !== 'skipped' ? (
+              <button
+                type="button"
+                data-testid="tour-checkpoint-skip"
+                onClick={() => setCheckpointChoice('skipped')}
+                className="mt-2 text-[11px] text-ink-muted underline-offset-2 hover:text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                Skip checkpoint
+              </button>
+            ) : null}
           </div>
+        ) : null}
+
+        {isCompletion ? (
+          <TourCompletionActions
+            onFinish={finishTour}
+            onRestart={() => startTour(activeTour.id, { isManual: true, startAt: 0 })}
+          />
         ) : null}
 
         {/* Progress Bar */}
