@@ -109,4 +109,24 @@ describe('Billing Checkout Security (/api/billing/checkout)', () => {
     });
     expect(res.status).toBe(200);
   });
+
+  it('blocks checkout when subscription gate is enforced as inactive', async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/api/billing/checkout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${tokenA}`,
+        'x-enforce-subscription-gate': 'true',
+      },
+      body: JSON.stringify({
+        orgId: orgAId,
+        orgLogin: `bill-org-${suffix}`,
+        plan: 'pro_dev',
+        successUrl: 'http://localhost:5173/app/settings/billing?success=true',
+      }),
+    });
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as any;
+    expect(body.status).toBe('inactive');
+  });
 });

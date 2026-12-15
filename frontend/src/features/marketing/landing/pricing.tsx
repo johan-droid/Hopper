@@ -23,9 +23,9 @@ const TIERS = [
     price: '$9',
     cadence: 'per user / month',
     description: 'For teams done re-running flaky suites.',
-    cta: 'Start 14-day trial',
+    cta: 'Start free with GitHub',
     highlighted: true,
-    badge: 'Most popular',
+    badge: 'Free — Active',
     features: [
       '250 runs a month',
       'Live AI provider',
@@ -39,9 +39,9 @@ const TIERS = [
     price: '$29',
     cadence: 'per user / month',
     description: 'For orgs needing isolation and budgets.',
-    cta: 'Deploy Team workspace',
+    cta: 'Start free with GitHub',
     highlighted: false,
-    badge: null,
+    badge: 'Inactive (Free now)',
     features: [
       '1,000 runs a month',
       'Multi-org access',

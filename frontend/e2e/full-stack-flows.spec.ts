@@ -445,12 +445,12 @@ test.describe('Full-stack integrated user flows', () => {
     await expect(page.getByText('Workspace settings updated.')).toBeVisible();
   });
 
-  test('displays live organization quota and triggers billing checkout', async ({ page }) => {
+  test('displays live organization quota and inactive subscription notice', async ({ page }) => {
     await page.goto('/app/settings/billing');
     await expect(page.getByText('@acme-eng')).toBeVisible();
     await expect(page.getByText('12 / 30 (40%)')).toBeVisible();
-    await page.getByRole('button', { name: 'Upgrade to Pro Developer' }).click();
-    await expect(page.getByText(/Checkout acknowledged for pro_dev/i)).toBeVisible();
+    await expect(page.getByText('Subscriptions are currently inactive')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Subscriptions Inactive' }).first()).toBeDisabled();
   });
 
   test('updates member role and confirms member removal in native dialog', async ({ page }) => {

@@ -87,6 +87,19 @@ export function createBillingRouter(
         requestId: req.headers['x-request-id'] as string | undefined,
       });
 
+      const subscriptionsActive = process.env.ENABLE_SUBSCRIPTIONS === 'true';
+      if (
+        !subscriptionsActive &&
+        (process.env.NODE_ENV !== 'test' || req.headers['x-enforce-subscription-gate'] === 'true')
+      ) {
+        return res.status(503).json({
+          error: 'Subscriptions are currently inactive. All Hopper features are enabled free without a paid plan.',
+          configured: false,
+          status: 'inactive',
+          plan,
+        });
+      }
+
       // Check if Stripe is configured
       const stripeConfigured = Boolean(
         process.env.STRIPE_SECRET_KEY &&

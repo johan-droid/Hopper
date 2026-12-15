@@ -15,6 +15,8 @@ import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { formatDate, formatNumber } from '../../lib/format';
 import { Check, CreditCard } from 'lucide-react';
 
+const SUBSCRIPTIONS_ACTIVE = process.env.NEXT_PUBLIC_ENABLE_SUBSCRIPTIONS === 'true';
+
 const TIERS = [
   {
     id: 'free' as const,
@@ -110,8 +112,16 @@ const BillingPage: React.FC = () => {
       <PageHeader
         eyebrow="Account"
         title="Billing & Usage"
-        description="Server-enforced monthly diagnosis quotas per GitHub organization."
+        description="Organization plan, monthly diagnostic quota, and subscription availability."
       />
+
+      {!SUBSCRIPTIONS_ACTIVE ? (
+        <div className="mb-4">
+          <InlineNotice tone="warning" title="Subscriptions are currently inactive">
+            Paid tiers and Stripe checkout are disabled for now. All Hopper features are available free without subscription limits.
+          </InlineNotice>
+        </div>
+      ) : null}
 
       {checkoutNotice ? (
         <div className="mb-4" role="status" aria-live="polite">
@@ -215,6 +225,8 @@ const BillingPage: React.FC = () => {
                 <h2 className="text-sm font-semibold text-ink">{tier.name}</h2>
                 {isCurrent ? (
                   <Badge tone="accent">Current plan</Badge>
+                ) : !SUBSCRIPTIONS_ACTIVE && tier.id !== 'free' ? (
+                  <Badge tone="neutral">Inactive</Badge>
                 ) : workspace?.type === 'personal' && !activeOrg && tier.name === 'Free' ? (
                   <Badge tone="neutral">Default</Badge>
                 ) : null}
@@ -255,18 +267,26 @@ const BillingPage: React.FC = () => {
                   size="sm"
                   variant={isCurrent ? 'secondary' : 'primary'}
                   className="mt-4 w-full"
-                  disabled={!activeOrg || isCurrent}
+                  disabled={!SUBSCRIPTIONS_ACTIVE || !activeOrg || isCurrent}
                   loading={checkoutMutation.isPending && checkoutMutation.variables?.plan === tier.id}
                   title={
-                    !activeOrg
-                      ? 'Link a GitHub organization to start checkout'
-                      : isCurrent
-                        ? 'Organization is already on this plan'
-                        : `Upgrade @${activeOrg.login} to ${tier.name}`
+                    !SUBSCRIPTIONS_ACTIVE
+                      ? 'Subscriptions are currently inactive'
+                      : !activeOrg
+                        ? 'Link a GitHub organization to start checkout'
+                        : isCurrent
+                          ? 'Organization is already on this plan'
+                          : `Upgrade @${activeOrg.login} to ${tier.name}`
                   }
                   onClick={() => void handleUpgrade(tier.id)}
                 >
-                  {isCurrent ? 'Current plan' : activeOrg ? `Upgrade to ${tier.name}` : 'Requires organization'}
+                  {!SUBSCRIPTIONS_ACTIVE
+                    ? 'Subscriptions Inactive'
+                    : isCurrent
+                      ? 'Current plan'
+                      : activeOrg
+                        ? `Upgrade to ${tier.name}`
+                        : 'Requires organization'}
                 </Button>
               )}
             </Card>
