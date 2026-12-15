@@ -10,14 +10,27 @@ import { RepositoryRepository } from '../../db/repositories/repository.repositor
 import { WorkspaceRepository } from '../../db/repositories/workspace.repository.js';
 import { UserProfileRepository } from '../../db/repositories/user-profile.repository.js';
 import { GitHubUserProfile } from './user-auth.js';
-import { defaultGitHubApiClient } from './api-client.js';
+import { GitHubApiClient, GitHubApiError, defaultGitHubApiClient } from './api-client.js';
 import { RequestPriority } from './rate-limiter.js';
+
+export class GitHubSyncError extends Error {
+  constructor(
+    message: string,
+    public readonly status?: number,
+    public readonly isRetryable: boolean = true,
+    public readonly isThrottled: boolean = false
+  ) {
+    super(message);
+    this.name = 'GitHubSyncError';
+  }
+}
 
 export interface SyncOptions {
   githubToken?: string | null;
   githubUser: GitHubUserProfile;
   userProfileId: string;
   workspaceId?: string | null;
+  throwOnError?: boolean;
 }
 
 export interface SyncedOrgSummary {
@@ -57,7 +70,8 @@ export class GitHubSyncService {
     private orgRepo: OrganizationRepository = new OrganizationRepository(),
     private repoRepo: RepositoryRepository = new RepositoryRepository(),
     private workspaceRepo: WorkspaceRepository = new WorkspaceRepository(),
-    private profileRepo: UserProfileRepository = new UserProfileRepository()
+    private profileRepo: UserProfileRepository = new UserProfileRepository(),
+    private apiClient: GitHubApiClient = defaultGitHubApiClient
   ) {}
 
   /**
@@ -100,7 +114,9 @@ export class GitHubSyncService {
       owner: { login: string; type: string };
     }> = [];
 
+    const hasInjectedClient = this.apiClient !== defaultGitHubApiClient;
     const isMock =
+      !hasInjectedClient &&
       process.env.NODE_ENV !== 'production' &&
       (!githubToken ||
         githubToken.includes('mock') ||
@@ -113,7 +129,7 @@ export class GitHubSyncService {
           const collected: Array<{ id: number; login: string; type: string }> = [];
           let orgPage = 1;
           while (orgPage <= 5) {
-            const orgsRes = await defaultGitHubApiClient.request<any[]>(
+            const orgsRes = await this.apiClient.request<any[]>(
               `https://api.github.com/user/orgs?per_page=100&page=${orgPage}`,
               {
                 headers: { Authorization: `Bearer ${githubToken}` },
@@ -134,7 +150,7 @@ export class GitHubSyncService {
           const collected: typeof rawRepos = [];
           let repoPage = 1;
           while (repoPage <= 10) {
-            const reposRes = await defaultGitHubApiClient.request<any[]>(
+            const reposRes = await this.apiClient.request<any[]>(
               `https://api.github.com/user/repos?per_page=100&page=${repoPage}&sort=updated&affiliation=owner,collaborator,organization_member`,
               {
                 headers: { Authorization: `Bearer ${githubToken}` },
@@ -153,8 +169,18 @@ export class GitHubSyncService {
         rawOrgs = fetchedOrgs;
         rawRepos = fetchedRepos;
       } catch (err: any) {
-        if (process.env.NODE_ENV === 'production') {
-          throw new Error(`[GitHubSync] Production repository sync failed: ${err.message}`);
+        if (process.env.NODE_ENV === 'production' || options.throwOnError || hasInjectedClient) {
+          const apiErr = err instanceof GitHubApiError ? err : null;
+          const status = apiErr?.status ?? (typeof err?.status === 'number' ? err.status : undefined);
+          const isThrottled = apiErr?.isThrottled ?? status === 429;
+          const isRetryable =
+            apiErr?.isRetryable ??
+            (status === undefined || status === 429 || status >= 500 || isThrottled);
+          const prefix =
+            process.env.NODE_ENV === 'production'
+              ? '[GitHubSync] Production repository sync failed'
+              : '[GitHubSync] Repository sync failed';
+          throw new GitHubSyncError(`${prefix}: ${err.message}`, status, isRetryable, isThrottled);
         }
         console.warn(`[GitHubSync] Network sync failed (${err.message}). Using local deterministic sync.`);
       }

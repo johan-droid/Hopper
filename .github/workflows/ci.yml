@@ -79,6 +79,9 @@ jobs:
           fi
           echo "No browser session token persistence found."
 
+      - name: Bootstrap disposable CI PostgreSQL roles
+        run: node scripts/ci/bootstrap-pg-roles.mjs
+
       - name: Run database migrations
         run: npm --prefix backend run migrate
 
@@ -171,6 +174,9 @@ jobs:
           cache: npm
 
       - run: npm ci
+
+      - name: Bootstrap disposable CI PostgreSQL roles
+        run: node scripts/ci/bootstrap-pg-roles.mjs
 
       - name: Apply migrations to a fresh database
         run: npm --prefix backend run migrate

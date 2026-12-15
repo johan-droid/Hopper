@@ -22,6 +22,7 @@ import { releaseProcessedEvent } from './coordination.js';
 import { processWorkflowJob, ProcessorDependencies } from '../workers/processors/workflow-job.processor.js';
 import { processSlackAlert } from '../workers/processors/slack-alert.processor.js';
 import { processGitHubSyncJob } from '../workers/processors/github-sync.processor.js';
+import { WorkspaceSyncRepository } from '../db/repositories/workspace-sync.repository.js';
 import { getDatabaseExecutor } from '../db/client.js';
 
 export interface ConsumeOptions {
@@ -59,13 +60,16 @@ export async function handleQueueMessage(
 
   try {
     if (message.jobType === 'process-github-sync') {
-      const stats = await processGitHubSyncJob(message.payload);
+      const outcome = await processGitHubSyncJob(message.payload);
       return {
         result: {
           status: 'skipped',
-          reason: `GitHub sync completed (${stats.organizationsSynced} orgs, ${stats.repositoriesSynced} repos)`,
+          reason:
+            outcome.status === 'reauth_required'
+              ? 'GitHub sync requires reauthorization'
+              : `GitHub sync ${outcome.status} (${outcome.organizationsSynced} orgs, ${outcome.repositoriesSynced} repos)`,
         },
-        duplicate: false,
+        duplicate: outcome.status === 'duplicate_ignored',
         deferred: false,
       };
     }
@@ -141,7 +145,20 @@ export async function drainQueue(options: {
       await store.complete(job.id, outcome.result);
       completed++;
     } catch (err: any) {
-      await store.fail(job.id, { error: err?.message || String(err) });
+      const failOutcome = await store.fail(job.id, { error: err?.message || String(err) });
+      if (failOutcome.dead && job.jobType === 'process-github-sync') {
+        const p = job.payload as { workspaceId?: string; syncRequestId?: string };
+        if (p?.workspaceId) {
+          await new WorkspaceSyncRepository()
+            .markTerminalFailure(
+              p.workspaceId,
+              'failed',
+              err?.message || 'Maximum synchronization retry attempts exhausted',
+              p.syncRequestId
+            )
+            .catch(() => undefined);
+        }
+      }
       failed++;
     }
   }

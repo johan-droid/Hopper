@@ -104,20 +104,31 @@ const RepositoriesPage: React.FC = () => {
       syncState?.status === 'completed'
     ) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.repositories(workspaceId) });
-    }
-    prevSyncStatusRef.current = syncState?.status;
-  }, [syncState?.status, queryClient, workspaceId]);
-
-  const syncMutation = useMutation({
-    mutationFn: () => api.syncGitHub({ workspaceId: workspaceId ?? undefined }),
-    onSuccess: (result) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.repositories(workspaceId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces(null) });
       toast.push({
         tone: 'success',
         title: 'GitHub Sync Complete',
-        description: `Synced ${result.stats.organizationsSynced} organizations and ${result.stats.repositoriesSynced} repositories.`,
+        description: `Synced ${syncState.organizationsSynced} organizations and ${syncState.repositoriesSynced} repositories.`,
+      });
+    }
+    prevSyncStatusRef.current = syncState?.status;
+  }, [
+    syncState?.status,
+    syncState?.organizationsSynced,
+    syncState?.repositoriesSynced,
+    queryClient,
+    workspaceId,
+    toast,
+  ]);
+
+  const syncMutation = useMutation({
+    mutationFn: () => api.syncGitHub({ workspaceId: workspaceId ?? undefined }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
+      toast.push({
+        tone: 'neutral',
+        title: 'GitHub sync queued',
+        description: 'Repository discovery is running in the background.',
       });
     },
     onError: (error: Error) => {
@@ -129,6 +140,8 @@ const RepositoriesPage: React.FC = () => {
       });
     },
   });
+
+  const syncActive = syncMutation.isPending || syncState?.status === 'queued' || syncState?.status === 'syncing';
 
   const filtered = useMemo(
     () =>
@@ -202,11 +215,12 @@ const RepositoriesPage: React.FC = () => {
               variant="secondary"
               data-tour="repo-sync-button"
               onClick={() => syncMutation.mutate()}
-              loading={syncMutation.isPending}
+              loading={syncActive}
+              disabled={syncActive || syncState?.status === 'reauth_required'}
               className="inline-flex items-center gap-1.5"
             >
-              {!syncMutation.isPending ? <RefreshCw className="h-3 w-3" aria-hidden /> : null}
-              {syncMutation.isPending ? 'Syncing…' : 'Sync with GitHub'}
+              {!syncActive ? <RefreshCw className="h-3 w-3" aria-hidden /> : null}
+              {syncActive ? 'Syncing…' : 'Sync with GitHub'}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => void repositoriesQuery.refetch()} loading={repositoriesQuery.isFetching}>
               Refresh
@@ -222,26 +236,44 @@ const RepositoriesPage: React.FC = () => {
       />
 
       {syncState?.status === 'queued' || syncState?.status === 'syncing' ? (
-        <div className="mb-4">
+        <div className="mb-4" data-testid="background-sync-banner">
           <InlineNotice tone="info" title="Synchronizing GitHub repositories">
             Background repository discovery is running via the durable queue. The list updates automatically when sync completes.
           </InlineNotice>
         </div>
+      ) : syncState?.status === 'reauth_required' ? (
+        <div className="mb-4" data-testid="background-sync-banner">
+          <InlineNotice tone="danger" title="GitHub reauthorization required">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {syncState.lastError || 'Your GitHub authorization expired or was revoked. Sign in again to resume sync.'}
+              </span>
+              <Link
+                to={ROUTES.login}
+                className="inline-flex h-7 items-center rounded-md border border-hairline bg-raised px-2.5 text-xs font-medium text-ink hover:bg-overlay"
+              >
+                Reauthorize GitHub
+              </Link>
+            </div>
+          </InlineNotice>
+        </div>
       ) : syncState?.status === 'failed' ? (
-        <div className="mb-4">
+        <div className="mb-4" data-testid="background-sync-banner">
           <InlineNotice tone="danger" title="Background repository sync failed">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>
                 {syncState.lastError || 'GitHub synchronization did not complete. Retry to import repositories.'}
               </span>
-              <Button
-                size="sm"
-                variant="secondary"
-                loading={syncMutation.isPending}
-                onClick={() => syncMutation.mutate()}
-              >
-                Retry sync
-              </Button>
+              {syncState.retryable !== false ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={syncMutation.isPending}
+                  onClick={() => syncMutation.mutate()}
+                >
+                  Retry sync
+                </Button>
+              ) : null}
             </div>
           </InlineNotice>
         </div>

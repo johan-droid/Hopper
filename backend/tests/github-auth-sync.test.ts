@@ -101,7 +101,16 @@ describe('GitHub Authentication & Synchronization Engine', () => {
     const token = authData.token;
     const workspaceId = authData.workspaceId;
 
-    // 2. Execute explicit sync without passing any manual API token (session is source of truth)
+    // 2. Execute explicit async sync without passing any manual API token (session is source of truth)
+    const { getDatabasePool } = await import('../src/db/client.js');
+    const { processGitHubSyncJob } = await import('../src/workers/processors/github-sync.processor.js');
+    const pool = getDatabasePool();
+
+    // First complete or clear any queued sync from token login so manual sync can enqueue
+    await pool.query(`UPDATE workspace_sync_states SET status = 'completed' WHERE workspace_id = $1`, [
+      workspaceId,
+    ]);
+
     const syncRes = await fetch(`${baseUrl}/api/auth/sync`, {
       method: 'POST',
       headers: {
@@ -113,13 +122,21 @@ describe('GitHub Authentication & Synchronization Engine', () => {
       }),
     });
 
-    expect(syncRes.status).toBe(200);
+    expect(syncRes.status).toBe(202);
     const syncData = (await syncRes.json()) as any;
     expect(syncData.success).toBe(true);
-    expect(syncData.user.login).toBe('johan-droid');
-    expect(syncData.stats.organizationsSynced).toBeGreaterThanOrEqual(1);
-    expect(syncData.stats.repositoriesSynced).toBeGreaterThanOrEqual(1);
-    expect(syncData.repositories.length).toBeGreaterThanOrEqual(1);
+    expect(syncData.status).toBe('queued');
+    expect(syncData.jobId).toBeDefined();
+
+    // Execute queued worker job
+    const jobRow = await pool.query<{ payload: Record<string, unknown> }>(
+      `SELECT payload FROM hopper_job_queue WHERE id = $1`,
+      [syncData.jobId]
+    );
+    const workerOutcome = await processGitHubSyncJob(jobRow.rows[0].payload as any);
+    expect(workerOutcome.status).toBe('completed');
+    expect(workerOutcome.organizationsSynced).toBeGreaterThanOrEqual(1);
+    expect(workerOutcome.repositoriesSynced).toBeGreaterThanOrEqual(1);
 
     // 3. Verify repositories are now queryable via RepositoryRepository in the workspace
     const reposInWs = await repoRepo.listByWorkspaceId(workspaceId);
@@ -173,7 +190,14 @@ describe('GitHub Authentication & Synchronization Engine', () => {
     expect(data.workspaceId).toBeDefined();
     expect(data.sync.repositoriesSynced).toBeGreaterThanOrEqual(1);
 
-    // Verify session carries authoritative access and works on sync
+    // Verify session carries authoritative access and returns 409 when initial sync is already queued,
+    // or 202 once completed
+    const { getDatabasePool } = await import('../src/db/client.js');
+    const pool = getDatabasePool();
+    await pool.query(`UPDATE workspace_sync_states SET status = 'completed' WHERE workspace_id = $1`, [
+      data.workspaceId,
+    ]);
+
     const syncRes = await fetch(`${baseUrl}/api/auth/sync`, {
       method: 'POST',
       headers: {
@@ -182,7 +206,7 @@ describe('GitHub Authentication & Synchronization Engine', () => {
       },
       body: JSON.stringify({}),
     });
-    expect(syncRes.status).toBe(200);
+    expect(syncRes.status).toBe(202);
   });
 
   it('redirects browser OAuth callback errors to /login instead of returning raw JSON', async () => {

@@ -400,8 +400,9 @@ test.describe('Feedback, Notifications & Security Disclosure E2E', () => {
 
     // Switch to My Security Disclosures tab cleanly
     await page.getByRole('tab', { name: /My Security Disclosures/i }).click();
-    await expect(page.getByText('HP-SEC-AABB1122')).toBeVisible();
-    await expect(page.getByText('Immutable Evidence Record')).toBeVisible();
+    const detailRegion = page.getByRole('region', { name: 'Security disclosure details' });
+    await expect(detailRegion.getByText('HP-SEC-AABB1122')).toBeVisible();
+    await expect(detailRegion.getByText('Immutable Evidence Record')).toBeVisible();
   });
 
   test('gates /admin/feedback cleanly, separates security tab from feedback admins, and posts internal notes', async ({ page }) => {

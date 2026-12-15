@@ -280,6 +280,22 @@ const OverviewPage: React.FC = () => {
             Your session is active and the dashboard is ready. Repositories will appear automatically when discovery finishes.
           </InlineNotice>
         </div>
+      ) : syncState?.status === 'reauth_required' ? (
+        <div className="mb-4" data-testid="background-sync-banner">
+          <InlineNotice tone="danger" title="GitHub reauthorization required">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {syncState.lastError || 'Your GitHub authorization expired or was revoked. Sign in again to resume sync.'}
+              </span>
+              <Link
+                to={ROUTES.login}
+                className="inline-flex h-7 items-center rounded-md border border-hairline bg-raised px-2.5 text-xs font-medium text-ink hover:bg-overlay"
+              >
+                Reauthorize GitHub
+              </Link>
+            </div>
+          </InlineNotice>
+        </div>
       ) : syncState?.status === 'failed' ? (
         <div className="mb-4" data-testid="background-sync-banner">
           <InlineNotice tone="danger" title="Background repository sync failed">
@@ -287,14 +303,16 @@ const OverviewPage: React.FC = () => {
               <span>
                 {syncState.lastError || 'GitHub synchronization did not complete. Retry to import repositories.'}
               </span>
-              <Button
-                size="sm"
-                variant="secondary"
-                loading={retrySyncMutation.isPending}
-                onClick={() => retrySyncMutation.mutate()}
-              >
-                Retry sync
-              </Button>
+              {syncState.retryable !== false ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={retrySyncMutation.isPending}
+                  onClick={() => retrySyncMutation.mutate()}
+                >
+                  Retry sync
+                </Button>
+              ) : null}
             </div>
           </InlineNotice>
         </div>

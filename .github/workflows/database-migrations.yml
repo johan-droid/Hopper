@@ -45,6 +45,9 @@ jobs:
 
       - run: npm ci
 
+      - name: Bootstrap disposable CI PostgreSQL roles
+        run: node scripts/ci/bootstrap-pg-roles.mjs
+
       - name: Apply migrations (fresh database)
         run: npm --prefix backend run migrate
 

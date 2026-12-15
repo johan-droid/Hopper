@@ -412,9 +412,9 @@ export async function signInWithGitHubToken(token: string): Promise<HopperSessio
 }
 
 /**
- * Syncs user GitHub resources (organizations and repositories) into Hopper.
+ * Enqueues asynchronous GitHub resource synchronization for the active workspace.
  */
-export async function syncGitHub(payload?: { githubToken?: string; workspaceId?: string }) {
+export async function syncGitHub(payload?: { workspaceId?: string }) {
   return api.syncGitHub(payload);
 }
 

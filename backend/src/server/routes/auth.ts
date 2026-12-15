@@ -69,7 +69,9 @@ export function createAuthRouter(
     userProfileId: string;
     githubUser: GitHubUserProfile;
     accessToken?: string | null;
-  }): Promise<{ status: 'queued' | 'failed'; jobId?: string }> => {
+    preserveExistingToken?: boolean;
+  }): Promise<{ status: 'queued' | 'failed'; jobId?: string; syncRequestId?: string }> => {
+    const syncRequestId = crypto.randomUUID();
     try {
       let encryptedToken: string | null = null;
       if (params.accessToken && process.env.HOPPER_ENCRYPTION_KEY?.trim()) {
@@ -78,12 +80,14 @@ export function createAuthRouter(
       await syncStateRepo.enqueueSyncState({
         workspaceId: params.workspaceId,
         userProfileId: params.userProfileId,
+        syncRequestId,
         encryptedToken,
+        preserveExistingToken: params.preserveExistingToken,
       });
       const queued = await enqueueGitHubSyncJob({
         workspaceId: params.workspaceId,
         userProfileId: params.userProfileId,
-        syncRequestId: crypto.randomUUID(),
+        syncRequestId,
         githubUser: {
           id: params.githubUser.id,
           login: params.githubUser.login,
@@ -93,11 +97,15 @@ export function createAuthRouter(
           company: params.githubUser.company ?? null,
         },
       });
-      return { status: 'queued', jobId: queued.jobId };
+      return { status: 'queued', jobId: queued.jobId, syncRequestId };
     } catch (syncErr: any) {
       console.warn(`[Auth] Background sync enqueue warning: ${syncErr?.message || 'unknown'}`);
       await syncStateRepo
-        .markFailed(params.workspaceId, 'Background repository sync could not be queued')
+        .markRetryableFailure(
+          params.workspaceId,
+          'Background repository sync could not be queued',
+          syncRequestId
+        )
         .catch(() => undefined);
       return { status: 'failed' };
     }
@@ -669,11 +677,15 @@ export function createAuthRouter(
           sync: {
             workspaceId: null,
             status: 'idle',
+            activeSyncRequestId: null,
+            attemptCount: 0,
+            retryable: true,
             organizationsSynced: 0,
             repositoriesSynced: 0,
             lastError: null,
             startedAt: null,
             completedAt: null,
+            revokedAt: null,
             updatedAt: new Date().toISOString(),
           },
         });
@@ -695,11 +707,15 @@ export function createAuthRouter(
           workspaceId: requestedWorkspaceId,
           userProfileId: req.userProfileId,
           status: 'idle',
+          activeSyncRequestId: null,
+          attemptCount: 0,
+          retryable: true,
           organizationsSynced: 0,
           repositoriesSynced: 0,
           lastError: null,
           startedAt: null,
           completedAt: null,
+          revokedAt: null,
           updatedAt: new Date().toISOString(),
         },
       });
@@ -710,7 +726,9 @@ export function createAuthRouter(
 
   /**
    * POST /api/auth/sync
-   * Triggers explicit GitHub synchronization of organizations and repositories.
+   * Enqueues durable asynchronous GitHub synchronization using staged server-side
+   * credentials. Never executes repository pagination synchronously and never
+   * accepts raw GitHub tokens from the frontend retry flow.
    */
   router.post('/sync', auth, async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -724,6 +742,58 @@ export function createAuthRouter(
         throw ApiError.notFound('User profile not found');
       }
 
+      const requestedWorkspaceId =
+        typeof req.body?.workspaceId === 'string' && req.body.workspaceId.trim()
+          ? req.body.workspaceId.trim()
+          : profile.current_workspace_id;
+
+      if (!requestedWorkspaceId) {
+        throw ApiError.badRequest('No active workspace found for synchronization');
+      }
+      if (!UUID_REGEX.test(requestedWorkspaceId)) {
+        throw ApiError.badRequest('Invalid workspaceId UUID');
+      }
+
+      const ws = await workspaceRepo.findById(requestedWorkspaceId);
+      if (!ws) {
+        throw ApiError.notFound(`Workspace with ID ${requestedWorkspaceId} not found`);
+      }
+
+      const isOwner = ws.owner_id === req.userProfileId;
+      if (!isOwner) {
+        const members = await workspaceRepo.getMembers(requestedWorkspaceId);
+        const member = members.find((m) => m.user_id === req.userProfileId);
+        if (!member) {
+          throw ApiError.forbidden('You do not have access to this workspace');
+        }
+        if (member.role === 'viewer') {
+          throw ApiError.forbidden('Viewers cannot trigger repository synchronization');
+        }
+      }
+
+      const existingState = await syncStateRepo.getByWorkspaceId(requestedWorkspaceId);
+      if (existingState) {
+        if (existingState.status === 'reauth_required' || existingState.revokedAt) {
+          throw new ApiError(
+            409,
+            'SYNC_REAUTH_REQUIRED',
+            'GitHub authorization expired or was revoked. Please sign in again.'
+          );
+        }
+        if (existingState.status === 'queued' || existingState.status === 'syncing') {
+          const updatedAtMs = new Date(existingState.updatedAt).getTime();
+          const ageMs = Date.now() - updatedAtMs;
+          // Prevent duplicate active sync requests within the 240s worker lease window
+          if (Number.isFinite(ageMs) && ageMs < 240_000) {
+            throw new ApiError(
+              409,
+              'SYNC_ALREADY_ACTIVE',
+              'Repository synchronization is already queued or running for this workspace.'
+            );
+          }
+        }
+      }
+
       const ghUser: GitHubUserProfile = {
         id: req.user?.github_user_id || 1029384,
         login: req.user?.login || profile.username || 'developer',
@@ -733,38 +803,27 @@ export function createAuthRouter(
         htmlUrl: `https://github.com/${profile.username || 'developer'}`,
       };
 
-      const githubToken =
-        (req.body?.githubToken as string) ||
-        (req.headers['x-github-token'] as string) ||
-        undefined;
+      const queued = await stageAndEnqueueGitHubSync({
+        workspaceId: requestedWorkspaceId,
+        userProfileId: profile.id,
+        githubUser: ghUser,
+        preserveExistingToken: true,
+      });
 
-      const targetWorkspaceId = req.body?.workspaceId || profile.current_workspace_id;
-      if (targetWorkspaceId) {
-        await syncStateRepo.enqueueSyncState({
-          workspaceId: targetWorkspaceId,
-          userProfileId: profile.id,
-        }).catch(() => undefined);
-        await syncStateRepo.markSyncing(targetWorkspaceId).catch(() => undefined);
+      if (queued.status !== 'queued') {
+        throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'Unable to enqueue repository synchronization');
       }
 
-      try {
-        const syncResult = await syncService.syncUserGitHubResources({
-          githubToken,
-          githubUser: ghUser,
-          userProfileId: profile.id,
-          workspaceId: targetWorkspaceId,
-        });
-        if (syncResult.workspaceId) {
-          await syncStateRepo.markCompleted(syncResult.workspaceId, syncResult.stats).catch(() => undefined);
-        }
-        res.json(syncResult);
-      } catch (syncErr: unknown) {
-        if (targetWorkspaceId) {
-          const message = syncErr instanceof Error ? syncErr.message : 'GitHub synchronization failed';
-          await syncStateRepo.markFailed(targetWorkspaceId, message).catch(() => undefined);
-        }
-        throw syncErr;
-      }
+      const latestState = await syncStateRepo.getByWorkspaceId(requestedWorkspaceId);
+
+      res.status(202).json({
+        success: true,
+        status: 'queued',
+        jobId: queued.jobId,
+        syncRequestId: queued.syncRequestId,
+        workspaceId: requestedWorkspaceId,
+        sync: latestState,
+      });
     } catch (err) {
       next(err);
     }

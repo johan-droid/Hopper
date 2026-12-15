@@ -30,6 +30,8 @@ import {
   OnboardingStateRecordSchema,
   WorkspaceSyncStatusResponseSchema,
   type WorkspaceSyncStatusResponse,
+  SyncEnqueueResponseSchema,
+  type SyncEnqueueResponse,
   GuidanceLifecycleStatus,
   OrganizationSummary,
   OrganizationSummarySchema,
@@ -457,39 +459,14 @@ export const api = {
       WorkspaceSyncStatusResponseSchema
     ),
 
-  syncGitHub: (payload?: {
-    githubToken?: string;
-    workspaceId?: string;
-  }): Promise<{
-    success: boolean;
-    syncedAt: string;
-    user: Record<string, any>;
-    workspaceId: string;
-    stats: {
-      organizationsSynced: number;
-      repositoriesSynced: number;
-    };
-    organizations: any[];
-    repositories: any[];
-  }> =>
+  syncGitHub: (payload?: { workspaceId?: string }): Promise<SyncEnqueueResponse> =>
     request(
       '/api/auth/sync',
       {
         method: 'POST',
-        body: JSON.stringify(payload || {}),
+        body: JSON.stringify(payload?.workspaceId ? { workspaceId: payload.workspaceId } : {}),
       },
-      z.object({
-        success: z.boolean(),
-        syncedAt: z.string(),
-        user: z.record(z.string(), z.any()),
-        workspaceId: z.string(),
-        stats: z.object({
-          organizationsSynced: z.number(),
-          repositoriesSynced: z.number(),
-        }),
-        organizations: z.array(z.record(z.string(), z.any())),
-        repositories: z.array(z.record(z.string(), z.any())),
-      })
+      SyncEnqueueResponseSchema
     ),
 
   logout: (): Promise<{ success: boolean; message?: string }> =>

@@ -379,13 +379,10 @@ describe('Auth HTTP branches (/api/auth)', () => {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ workspaceId: '00000000-0000-4000-8000-000000000099' }),
     });
-    // Either the sync throws (500 via errorHandler) or completes; both are
-    // valid outcomes — the assertion documents which one the code takes.
-    expect([200, 500]).toContain(res.status);
-    if (res.status === 500) {
-      const data = (await res.json()) as { error: { message: string } };
-      expect(data.error.message).toBeTruthy();
-    }
+    // Non-existent workspaceId is rejected with 404 via the ApiError handler
+    expect(res.status).toBe(404);
+    const data = (await res.json()) as { error: { message: string } };
+    expect(data.error.message).toMatch(/not found/i);
   });
 
   it('GET /me falls back to the first workspace when no workspace is selected', async () => {

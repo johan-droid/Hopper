@@ -88,19 +88,35 @@ const seedAuthenticatedShell = async (page: Page) => {
         }),
       });
     }
-    if (url.includes('/api/auth/sync')) {
-      await new Promise((r) => setTimeout(r, 200));
+    if (url.includes('/api/auth/sync-status')) {
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
           success: true,
-          syncedAt: new Date().toISOString(),
-          user: { id: SESSION.user.id, login: 'octocat' },
+          sync: {
+            workspaceId: 'ws-1',
+            status: 'completed',
+            organizationsSynced: 1,
+            repositoriesSynced: 2,
+            lastError: null,
+            startedAt: null,
+            completedAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          },
+        }),
+      });
+    }
+    if (url.includes('/api/auth/sync')) {
+      await new Promise((r) => setTimeout(r, 200));
+      return route.fulfill({
+        status: 202,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          status: 'queued',
+          jobId: 'job-motion-sync-1',
           workspaceId: 'ws-1',
-          stats: { organizationsSynced: 1, repositoriesSynced: 2 },
-          organizations: [],
-          repositories: [],
         }),
       });
     }
@@ -247,11 +263,11 @@ test.describe('motion system & runtime interactions', () => {
     await page.getByRole('searchbox', { name: /filter repositories/i }).fill('');
 
     await page.getByRole('button', { name: /sync with github/i }).click();
-    await expect(page.getByText('GitHub Sync Complete')).toBeVisible();
+    await expect(page.getByText('GitHub sync queued')).toBeVisible();
     await page.waitForTimeout(320);
     await page.screenshot({ path: 'test-results/motion-toast.png' });
-    await page.getByRole('button', { name: /dismiss notification: github sync complete/i }).click();
-    await expect(page.getByText('GitHub Sync Complete')).toBeHidden();
+    await page.getByRole('button', { name: /dismiss notification: github sync queued/i }).click();
+    await expect(page.getByText('GitHub sync queued')).toBeHidden();
 
     // 5. Navigate to Pipeline Activity & Diagnosis History
     if (isMobile) {

@@ -91,11 +91,12 @@ test.describe('Outstanding product experience acceptance', () => {
     await page.keyboard.press('Escape');
   });
 
-  test('Phase 4: Dashboard remains usable during async background sync and supports retry on failure', async ({
+  test('Phase 4: Dashboard remains usable during async background sync and supports retry on failure and reauth_required', async ({
     page,
   }) => {
     let syncCalls = 0;
-    let currentSyncStatus: 'queued' | 'failed' | 'completed' = 'queued';
+    let lastSyncBody: Record<string, unknown> | null = null;
+    let currentSyncStatus: 'queued' | 'failed' | 'reauth_required' | 'completed' = 'queued';
 
     await setupMockApp(page, { onboardingComplete: true });
     await page.route('**/api/auth/sync-status*', (route) =>
@@ -107,9 +108,15 @@ test.describe('Outstanding product experience acceptance', () => {
           sync: {
             workspaceId: WS_ID,
             status: currentSyncStatus,
+            retryable: currentSyncStatus === 'failed',
             organizationsSynced: currentSyncStatus === 'completed' ? 1 : 0,
             repositoriesSynced: currentSyncStatus === 'completed' ? 2 : 0,
-            lastError: currentSyncStatus === 'failed' ? 'GitHub API rate limit exceeded' : null,
+            lastError:
+              currentSyncStatus === 'failed'
+                ? 'GitHub API rate limit exceeded'
+                : currentSyncStatus === 'reauth_required'
+                  ? 'GitHub authorization expired or was revoked.'
+                  : null,
             startedAt: '2026-12-15T00:00:00.000Z',
             completedAt: currentSyncStatus === 'completed' ? '2026-12-15T00:00:05.000Z' : null,
             updatedAt: '2026-12-15T00:00:05.000Z',
@@ -117,20 +124,19 @@ test.describe('Outstanding product experience acceptance', () => {
         }),
       })
     );
-    await page.route('**/api/auth/sync', (route) => {
+    await page.route('**/api/auth/sync', async (route) => {
       syncCalls += 1;
-      currentSyncStatus = 'completed';
+      lastSyncBody = route.request().postDataJSON() as Record<string, unknown>;
+      // 202 Accepted transitions to queued (NOT falsely completed before worker confirmation)
+      currentSyncStatus = 'queued';
       return route.fulfill({
-        status: 200,
+        status: 202,
         contentType: 'application/json',
         body: JSON.stringify({
           success: true,
-          syncedAt: '2026-12-15T00:00:06.000Z',
-          user: { login: 'gracehopper' },
+          status: 'queued',
+          jobId: 'job-retry-1',
           workspaceId: WS_ID,
-          stats: { organizationsSynced: 1, repositoriesSynced: 2 },
-          organizations: [],
-          repositories: [],
         }),
       });
     });
@@ -141,12 +147,25 @@ test.describe('Outstanding product experience acceptance', () => {
       'Syncing GitHub repositories in background'
     );
 
-    // Transition to failed state and verify Retry sync button works
+    // Transition to failed state and verify Retry sync button sends no raw token and shows queued (not false completed)
     currentSyncStatus = 'failed';
     await page.goto('/app/repositories');
     await expect(page.getByText('Background repository sync failed')).toBeVisible();
     await page.getByRole('button', { name: 'Retry sync' }).click();
     await expect.poll(() => syncCalls).toBe(1);
-    await expect(page.getByText('Background repository sync failed')).toBeHidden();
+    expect(lastSyncBody).toEqual({ workspaceId: WS_ID });
+    expect(JSON.stringify(lastSyncBody)).not.toContain('token');
+
+    // Reload / re-poll now shows queued until worker confirms completed
+    await expect(
+      page.getByTestId('background-sync-banner').getByText('Synchronizing GitHub repositories')
+    ).toBeVisible();
+
+    // Terminal reauth_required state renders Reauthorize GitHub link and no Retry button
+    currentSyncStatus = 'reauth_required';
+    await page.reload();
+    await expect(page.getByText('GitHub reauthorization required')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Reauthorize GitHub' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retry sync' })).toHaveCount(0);
   });
 });

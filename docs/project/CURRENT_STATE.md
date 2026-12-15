@@ -13,7 +13,7 @@ Hopper is a fully functional, verified, and architecturally consolidated multi-t
 
 The local development environment is 100% self-contained (requiring only PostgreSQL 16 + pgvector via Docker). Application code and CI gates are complete. The December 2026 remediation pass closed the browser-token, production-mock-AI, route-coverage, accessibility, observability, retention, and local restore-drill gaps. Production readiness is **not** established: deployment, live provider/integration runs, production Supabase PITR, and alert delivery remain unverified. See `docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`.
 
-> **December 15, 2026 product-experience update:** unified Light/Dark/System theme system with pre-hydration bootstrap (`app/layout.tsx`), live OS tracking (`lib/theme.ts`), Topbar/Settings/CommandPalette/AuthScreen parity (retired `hopper_auth_theme`), and restrained `body` transitions; Guided Tour discoverable in Sidebar, Topbar account menu, Command Palette, and Settings; asynchronous GitHub OAuth repository sync (`0024_workspace_sync_states.sql`, `process-github-sync` outbox job with zero raw tokens in queue payloads, `GET /api/auth/sync-status`, non-blocking dashboard banner + retry UX; measured OAuth callback p50 30.65 ms / p95 94.09 ms). Verified counts: backend 55 files / 397 tests, frontend 8 files / 65 tests, Playwright 119 passed / 1 skipped, build clean.
+> **December 15, 2026 remediation update:** CI PostgreSQL compatibility roles (`anon`, `authenticated`) are provisioned idempotently before migrations in disposable CI containers via `scripts/ci/bootstrap-pg-roles.mjs` (refuses `NODE_ENV=production`); `0025_sync_credential_lifecycle.sql` + `workspace-sync.repository.ts` + `github-sync.processor.ts` retain staged AES-256-GCM credentials across transient/retryable failures and worker crashes, fence concurrent syncs via `active_sync_request_id`, and clear credentials only on confirmed completion, explicit revocation, exhausted retries, or `reauth_required` (`401`/`403`); `POST /api/auth/sync` is now durable-async (`202 Accepted`, `409` on active/reauth, never reads raw tokens from frontend); `feedback-system.spec.ts` scopes security disclosure assertions to the semantic `Security disclosure details` region. Verified counts: backend 56 files / 403 tests, frontend 8 files / 65 tests, Playwright 119 passed / 1 skipped, build clean.
 
 > **Architecture rollback (December 5, 2026):** the incomplete Cloudflare
 > Workers + Vite migration was reverted on branch `rollback/vercel-restore`
@@ -122,9 +122,9 @@ The local development environment is 100% self-contained (requiring only Postgre
 ### 3.3 Automated Test Execution
 - **Backend Test Suite (`npm test`):**
   - Test runner: Vitest v5.1.2
-  - Result: **55 passed (55 test files)**
-  - Test count: **397 passed (397 tests)**
-  - Duration: ~28.0s
+  - Result: **56 passed (56 test files)**
+  - Test count: **403 passed (403 tests)**
+  - Duration: ~41.1s
 - **Frontend Test Suite (`npm run test:frontend`):**
   - Test runner: Vitest v5.1.2
   - Result: **8 passed (8 test files)**

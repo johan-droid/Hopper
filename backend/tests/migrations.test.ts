@@ -15,8 +15,8 @@ describe('Database Migrations', () => {
     const result = await runMigrations(executor, process.cwd());
 
     expect(result.applied).toBe(true);
-    // 24 migration files + 1 post-pass runtime-role credential probe (M4-01).
-    expect(executed).toHaveLength(25);
+    // 25 migration files + 1 post-pass runtime-role credential probe (M4-01).
+    expect(executed).toHaveLength(26);
     expect(executed[9]).toContain('hopper_job_queue');
     expect(executed[9]).toContain('hopper_claim_jobs');
     expect(executed[10]).toContain('0011_denormalize_workspace_id_and_leaf_rls.sql');

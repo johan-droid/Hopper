@@ -73,19 +73,19 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
   const handleSyncGitHub = async () => {
     setSyncing(true);
     try {
-      const res = await syncGitHub({ workspaceId: workspaceId ?? undefined });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.repositories(workspaceId) });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.workspaces(user?.id ?? null) });
+      await syncGitHub({ workspaceId: workspaceId ?? undefined });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
       toast.push({
-        tone: 'success',
-        title: 'GitHub Sync Complete',
-        description: `Synced ${res.stats.organizationsSynced} organizations and ${res.stats.repositoriesSynced} repositories.`,
+        tone: 'neutral',
+        title: 'GitHub sync queued',
+        description: 'Repository discovery is running in the background.',
       });
     } catch (err: any) {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
       toast.push({
         tone: 'danger',
         title: 'GitHub Sync Failed',
-        description: err.message || 'Could not synchronize with GitHub.',
+        description: err.message || 'Could not queue GitHub synchronization.',
       });
     } finally {
       setSyncing(false);

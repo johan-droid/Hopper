@@ -552,12 +552,16 @@ export type FeedbackCapabilities = z.infer<typeof FeedbackCapabilitiesSchema>;
 export const WorkspaceSyncStateSchema = z.object({
   workspaceId: z.string().nullable(),
   userProfileId: z.string().optional(),
-  status: z.enum(['idle', 'queued', 'syncing', 'completed', 'failed']),
+  status: z.enum(['idle', 'queued', 'syncing', 'completed', 'failed', 'reauth_required']),
+  activeSyncRequestId: z.string().nullable().optional(),
+  attemptCount: z.number().optional(),
+  retryable: z.boolean().optional(),
   organizationsSynced: z.number(),
   repositoriesSynced: z.number(),
   lastError: z.string().nullable(),
   startedAt: z.string().nullable(),
   completedAt: z.string().nullable(),
+  revokedAt: z.string().nullable().optional(),
   updatedAt: z.string(),
 });
 export type WorkspaceSyncState = z.infer<typeof WorkspaceSyncStateSchema>;
@@ -567,6 +571,16 @@ export const WorkspaceSyncStatusResponseSchema = z.object({
   sync: WorkspaceSyncStateSchema,
 });
 export type WorkspaceSyncStatusResponse = z.infer<typeof WorkspaceSyncStatusResponseSchema>;
+
+export const SyncEnqueueResponseSchema = z.object({
+  success: z.boolean(),
+  status: z.literal('queued'),
+  jobId: z.string().optional(),
+  syncRequestId: z.string().optional(),
+  workspaceId: z.string(),
+  sync: WorkspaceSyncStateSchema.nullable().optional(),
+});
+export type SyncEnqueueResponse = z.infer<typeof SyncEnqueueResponseSchema>;
 
 export const FeedbackSubmissionSchema = z.object({
   id: z.string(),

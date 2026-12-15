@@ -376,7 +376,7 @@ export const FeedbackCenterPage: React.FC = () => {
               ) : !fbDetailQuery.data ? (
                 <p className="text-xs text-ink-muted">Select a submission to inspect updates and history.</p>
               ) : (
-                <div className="space-y-4">
+                <section aria-label="Security disclosure details" className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-2 border-b border-hairline pb-3">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -522,7 +522,7 @@ export const FeedbackCenterPage: React.FC = () => {
                       </Button>
                     </form>
                   </div>
-                </div>
+                </section>
               )}
             </Card>
           </div>
@@ -601,7 +601,7 @@ export const FeedbackCenterPage: React.FC = () => {
               ) : !secDetailQuery.data ? (
                 <p className="text-xs text-ink-muted">Select a security disclosure to view encrypted communication.</p>
               ) : (
-                <div className="space-y-4">
+                <section aria-label="Security disclosure details" className="space-y-4">
                   <div className="border-b border-hairline pb-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-xs text-ink-muted">
@@ -724,7 +724,7 @@ export const FeedbackCenterPage: React.FC = () => {
                       </Button>
                     </form>
                   </div>
-                </div>
+                </section>
               )}
             </Card>
           </div>
