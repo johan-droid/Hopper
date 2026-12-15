@@ -549,6 +549,25 @@ export const FeedbackCapabilitiesSchema = z.object({
 });
 export type FeedbackCapabilities = z.infer<typeof FeedbackCapabilitiesSchema>;
 
+export const WorkspaceSyncStateSchema = z.object({
+  workspaceId: z.string().nullable(),
+  userProfileId: z.string().optional(),
+  status: z.enum(['idle', 'queued', 'syncing', 'completed', 'failed']),
+  organizationsSynced: z.number(),
+  repositoriesSynced: z.number(),
+  lastError: z.string().nullable(),
+  startedAt: z.string().nullable(),
+  completedAt: z.string().nullable(),
+  updatedAt: z.string(),
+});
+export type WorkspaceSyncState = z.infer<typeof WorkspaceSyncStateSchema>;
+
+export const WorkspaceSyncStatusResponseSchema = z.object({
+  success: z.boolean(),
+  sync: WorkspaceSyncStateSchema,
+});
+export type WorkspaceSyncStatusResponse = z.infer<typeof WorkspaceSyncStatusResponseSchema>;
+
 export const FeedbackSubmissionSchema = z.object({
   id: z.string(),
   reference_id: z.string(),

@@ -9,9 +9,12 @@ import { Button, IconButton, Input, Spinner } from '../ui/primitives';
 import { NativeModal } from '../ui/NativeModal';
 import { MotionDropdown } from '../ui/motion';
 import { HopperMark } from '../../features/marketing/brand';
+import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
+import { GUIDANCE_IDS } from '../../features/onboarding/tourDefinitions';
 import {
   Check,
   ChevronDown,
+  Compass,
   Layers,
   MessageSquarePlus,
   PanelLeftClose,
@@ -28,6 +31,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
   const collapsed = useUiStore((state) => state.sidebarCollapsed);
   const toggleSidebar = useUiStore((state) => state.toggleSidebar);
   const openFeedbackModal = useUiStore((state) => state.openFeedbackModal);
+  const { startTour } = useOnboarding();
   const { workspace, workspaces, setWorkspaceId, loading } = useWorkspace();
   const capabilitiesQuery = useFeedbackCapabilitiesQuery(true);
   const showAdminTriage =
@@ -466,6 +470,19 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
         <div className="space-y-1 border-t border-hairline px-2 py-2">
           <button
             type="button"
+            data-testid="sidebar-guided-tour"
+            onClick={() => {
+              onCloseMobile();
+              startTour(GUIDANCE_IDS.workspaceTour, { isManual: true, startAt: 0 });
+            }}
+            className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-xs text-ink-secondary transition-colors hover:bg-overlay/60 hover:text-ink"
+          >
+            <Compass className="h-4 w-4 shrink-0 text-accent" aria-hidden />
+            <span className={cn('truncate', collapsed && 'md:sr-only')}>Guided Tour</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               onCloseMobile();
               openFeedbackModal('bug_report');
@@ -519,6 +536,11 @@ export function useThemeApplication(): void {
   const theme = useUiStore((state) => state.theme);
 
   useEffect(() => {
+    try {
+      localStorage.removeItem('hopper_auth_theme');
+    } catch {
+      // Ignore storage errors
+    }
     const root = document.documentElement;
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {

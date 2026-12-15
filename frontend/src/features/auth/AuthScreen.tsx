@@ -6,10 +6,8 @@ import { flushSync } from 'react-dom';
 import { Github, Loader2, Moon, Sun } from 'lucide-react';
 import { HopperBadge, HopperMark } from '../marketing/brand';
 import { initiateGitHubOAuth } from './useSession';
-
-const THEME_KEY = 'hopper_auth_theme';
-
-type AuthTheme = 'light' | 'dark';
+import { useUiStore } from '../../store/useAppStore';
+import { useResolvedTheme } from '../../lib/theme';
 
 /** Only allow same-site relative redirect targets. */
 function sanitizeRedirectPath(candidate: string | null): string {
@@ -57,7 +55,8 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
   const copy = COPY[mode];
   const [phase, setPhase] = useState<AuthPhase>('idle');
   const [error, setError] = useState<string | null>(null);
-  const [theme, setTheme] = useState<AuthTheme>('light');
+  const setTheme = useUiStore((state) => state.setTheme);
+  const resolvedTheme = useResolvedTheme();
   const redirectRef = useRef('/app');
   const toggleRef = useRef<HTMLButtonElement>(null);
   const busy = phase === 'redirecting' || phase === 'exchanging' || phase === 'success';
@@ -111,23 +110,8 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
       });
   }, []);
 
-  // Restore the chosen theme after mount so the server-rendered markup stays
-  // identical for every visitor.
-  useEffect(() => {
-    try {
-      if (localStorage.getItem(THEME_KEY) === 'dark') setTheme('dark');
-    } catch {
-      // Storage can be blocked; the default paper theme is fine.
-    }
-  }, []);
-
   const toggleTheme = () => {
-    const next: AuthTheme = theme === 'light' ? 'dark' : 'light';
-    try {
-      localStorage.setItem(THEME_KEY, next);
-    } catch {
-      // Storage can be blocked; the toggle still works for this visit.
-    }
+    const next = resolvedTheme === 'light' ? 'dark' : 'light';
     const apply = () => setTheme(next);
 
     const doc = document as Document & {
@@ -168,12 +152,12 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
     }
   };
 
-  const isDark = theme === 'dark';
+  const isDark = resolvedTheme === 'dark';
 
   return (
     <div
       className="hop-landing relative flex min-h-screen flex-col bg-lh-surface text-lh-on-surface antialiased"
-      data-theme={theme}
+      data-theme={resolvedTheme}
       data-auth-state={phase}
     >
       <div aria-hidden="true" className="lh-grid pointer-events-none absolute inset-0" />

@@ -37,7 +37,7 @@ describe('GitHub Authentication & Synchronization Engine', () => {
     expect(body.state).toBeDefined();
   });
 
-  it('authenticates via GitHub token, creates profile, default workspace, and syncs initial resources', async () => {
+  it('authenticates via GitHub token, creates profile, default workspace, and enqueues async sync', async () => {
     const res = await fetch(`${baseUrl}/api/auth/github/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -52,8 +52,7 @@ describe('GitHub Authentication & Synchronization Engine', () => {
     expect(data.user.login).toBe('johan-droid');
     expect(data.workspaceId).toBeDefined();
     expect(data.sync).toBeDefined();
-    expect(data.sync.organizationsSynced).toBeGreaterThanOrEqual(1);
-    expect(data.sync.repositoriesSynced).toBeGreaterThanOrEqual(1);
+    expect(['queued', 'failed']).toContain(data.sync.status);
 
     // Verify session inspection with GET /api/auth/me
     const meRes = await fetch(`${baseUrl}/api/auth/me`, {
@@ -197,5 +196,58 @@ describe('GitHub Authentication & Synchronization Engine', () => {
     const location = res.headers.get('location') || '';
     expect(location).toContain('/login?error=');
     expect(location).toContain('Missing%20GitHub%20authorization%20code');
+  });
+
+  it('issues OAuth callback session immediately without waiting for slow GitHub sync and never puts raw tokens in queue payloads', async () => {
+    const { getDatabasePool } = await import('../src/db/client.js');
+    const { processGitHubSyncJob } = await import('../src/workers/processors/github-sync.processor.js');
+    const pool = getDatabasePool();
+
+    const t0 = performance.now();
+    const res = await fetch(`${baseUrl}/api/auth/github/callback?code=mock_oauth_fast_path&format=json`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+    const callbackMs = performance.now() - t0;
+
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as any;
+    expect(data.success).toBe(true);
+    expect(data.sync?.status).toBe('queued');
+    expect(callbackMs).toBeLessThan(1500);
+
+    const cookie = res.headers.get('set-cookie')?.split(';')[0] ?? '';
+    expect(cookie).toContain('hopper_session=');
+
+    // Verify queue payload has NO raw GitHub token
+    const jobRow = await pool.query<{ payload: Record<string, unknown> }>(
+      `SELECT payload FROM hopper_job_queue WHERE id = $1`,
+      [data.sync.jobId]
+    );
+    expect(jobRow.rows).toHaveLength(1);
+    const serialized = JSON.stringify(jobRow.rows[0].payload);
+    expect(serialized).not.toContain('ghp_');
+    expect(serialized).not.toContain('gho_');
+    expect(serialized).not.toContain('accessToken');
+
+    // Verify sync-status reports queued before worker runs
+    const statusBefore = await fetch(
+      `${baseUrl}/api/auth/sync-status?workspaceId=${data.workspaceId}`,
+      { headers: { Cookie: cookie } }
+    );
+    expect(statusBefore.status).toBe(200);
+    const statusBeforeBody = (await statusBefore.json()) as any;
+    expect(statusBeforeBody.sync.status).toBe('queued');
+
+    // Run async worker processor and verify sync-status transitions to completed
+    await processGitHubSyncJob(jobRow.rows[0].payload as any);
+    const statusAfter = await fetch(
+      `${baseUrl}/api/auth/sync-status?workspaceId=${data.workspaceId}`,
+      { headers: { Cookie: cookie } }
+    );
+    expect(statusAfter.status).toBe(200);
+    const statusAfterBody = (await statusAfter.json()) as any;
+    expect(statusAfterBody.sync.status).toBe('completed');
+    expect(statusAfterBody.sync.repositoriesSynced).toBeGreaterThanOrEqual(1);
   });
 });

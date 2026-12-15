@@ -5,7 +5,9 @@ import { useUiStore } from '../../store/useAppStore';
 import { cn } from '../../lib/cn';
 import { MOTION_DURATION, useAnimatedPresence, useScrollLock } from './motion';
 import { signOut } from '../../features/auth/useSession';
-import { CornerDownLeft, LogOut, Moon, Search, Sun } from 'lucide-react';
+import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
+import { GUIDANCE_IDS } from '../../features/onboarding/tourDefinitions';
+import { Compass, CornerDownLeft, HelpCircle, LogOut, Monitor, Moon, Search, Sun } from 'lucide-react';
 
 interface Command {
   id: string;
@@ -20,8 +22,8 @@ export const CommandPalette: React.FC = () => {
   const navigate = useNavigate();
   const open = useUiStore((state) => state.commandPaletteOpen);
   const setOpen = useUiStore((state) => state.setCommandPaletteOpen);
-  const theme = useUiStore((state) => state.theme);
   const setTheme = useUiStore((state) => state.setTheme);
+  const { startTour, setHelpOpen } = useOnboarding();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const { mounted, exiting: closing } = useAnimatedPresence(open, MOTION_DURATION.fast);
@@ -44,12 +46,44 @@ export const CommandPalette: React.FC = () => {
     return [
       ...navigation,
       {
-        id: 'action-theme',
-        label: theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
+        id: 'action-theme-light',
+        label: 'Theme: Light',
         section: 'Actions',
-        keywords: 'appearance colour contrast',
-        run: () => setTheme(theme === 'dark' ? 'light' : 'dark'),
-        icon: theme === 'dark' ? Sun : Moon,
+        keywords: 'appearance colour contrast light paper',
+        run: () => setTheme('light'),
+        icon: Sun,
+      },
+      {
+        id: 'action-theme-dark',
+        label: 'Theme: Dark',
+        section: 'Actions',
+        keywords: 'appearance colour contrast dark forest',
+        run: () => setTheme('dark'),
+        icon: Moon,
+      },
+      {
+        id: 'action-theme-system',
+        label: 'Theme: System (match OS)',
+        section: 'Actions',
+        keywords: 'appearance os system auto',
+        run: () => setTheme('system'),
+        icon: Monitor,
+      },
+      {
+        id: 'action-guided-tour',
+        label: 'Start / Restart guided tour',
+        section: 'Actions',
+        keywords: 'onboarding walkthrough help 13 stage tour',
+        run: () => startTour(GUIDANCE_IDS.workspaceTour, { isManual: true, startAt: 0 }),
+        icon: Compass,
+      },
+      {
+        id: 'action-help-hub',
+        label: 'Open help & onboarding hub',
+        section: 'Actions',
+        keywords: 'help documentation tips checklist',
+        run: () => setHelpOpen(true),
+        icon: HelpCircle,
       },
       {
         id: 'action-signout',
@@ -62,7 +96,7 @@ export const CommandPalette: React.FC = () => {
         icon: LogOut,
       },
     ];
-  }, [navigate, setTheme, theme]);
+  }, [navigate, setHelpOpen, setTheme, startTour]);
 
   const results = useMemo(() => {
     const needle = query.trim().toLowerCase();

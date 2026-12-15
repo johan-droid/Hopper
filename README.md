@@ -50,8 +50,8 @@ Terminal failures land in `hopper_job_dead_letters` instead of disappearing.
 ```text
 backend/            Express API (`src/server`), diagnosis engine (`src/engine`),
                     durable queue + coordination (`src/queue`), workers, CLI
-  supabase/migrations/   Forward-only SQL, 0001–0023
-  tests/            Vitest suites (55 files / 396 tests)
+  supabase/migrations/   Forward-only SQL, 0001–0024
+  tests/            Vitest suites (55 files / 397 tests)
 frontend/           Next.js App Router shell + React SPA (`src/app`, `src/features`)
   e2e/              Playwright suites + committed visual baselines
   src/styles/fonts/ Self-hosted Inter / JetBrains Mono (deterministic screenshots)
@@ -75,7 +75,7 @@ Phases 1–4 are complete. Phase 5 (production accounts and live SaaS launch) is
 | ⏳ | Phase 5 — Production Accounts & Live SaaS Launch | **Next — blocked on accounts** |
 | ✨ | Phase 6 — Auto-Fix PRs & Ecosystem Expansion | **Future** |
 
-**Release posture:** the local verification ladder is green: backend 55 files / 396 tests, frontend 8 files / 65 tests, Playwright 113 passed / 1 skipped, production build clean, migrations 0001–0023 idempotent. Browser sessions are cookie-only (no `localStorage` JWT), production rejects `AI_PROVIDER=mock`, and `/api/metrics` exposes protected queue/database/AI/HTTP telemetry. A disposable PostgreSQL restore drill was executed on December 15, 2026 (202 ms dump, 531 ms restore, 38 tables, 38 RLS-enabled). Production deployment, live GitHub/Stripe/provider runs, Supabase PITR, and alert delivery are **not verified** and remain blocked on external credentials. The audit verdict is **READY FOR STAGING**, not production-ready; see [`docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`](docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md).
+**Release posture:** the local verification ladder is green: backend 55 files / 397 tests, frontend 8 files / 65 tests, Playwright 119 passed / 1 skipped, production build clean, migrations 0001–0024 idempotent. Browser sessions are cookie-only (no `localStorage` JWT), GitHub OAuth issues the session immediately while repository sync runs asynchronously through the durable outbox, production rejects `AI_PROVIDER=mock`, and `/api/metrics` exposes protected queue/database/AI/HTTP telemetry. A disposable PostgreSQL restore drill was executed on December 15, 2026 (202 ms dump, 531 ms restore, 38 tables, 38 RLS-enabled). Production deployment, live GitHub/Stripe/provider runs, Supabase PITR, and alert delivery are **not verified** and remain blocked on external credentials. The audit verdict is **READY FOR STAGING**, not production-ready; see [`docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`](docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md).
 
 ---
 
@@ -150,11 +150,11 @@ Results from the December 15, 2026 remediation run on `main`:
 | Gate | Command | Result |
 |---|---|---|
 | Type-check | `npm run lint` | ✅ clean (backend + frontend) |
-| Backend tests | `npm test` | ✅ 55 files / 396 tests |
+| Backend tests | `npm test` | ✅ 55 files / 397 tests |
 | Frontend tests | `npm run test:frontend` | ✅ 8 files / 65 tests |
-| Browser e2e | `npx playwright test` (`frontend/`) | ✅ 114 scenarios: 113 passed, 1 skipped, 0 failed |
+| Browser e2e | `npx playwright test` (`frontend/`) | ✅ 120 scenarios: 119 passed, 1 skipped, 0 failed |
 | Production build | `npm run build` | ✅ backend `tsup` + Next.js 16.5 build |
-| Migration idempotency | `npm run migrate` ×2 | ✅ both pass (0001–0023) |
+| Migration idempotency | `npm run migrate` ×2 | ✅ both pass (0001–0024) |
 | Environment preflight | `npm run doctor` | ✅ 15 passed, 4 expected warnings |
 | Dependency audit | `npm audit --omit=dev --audit-level=high` | ✅ exit 0 (0 vulnerabilities) |
 | RLS probes | `hopper_app` runtime role with JWT claim | ✅ cross-tenant reads/updates/deletes blocked |

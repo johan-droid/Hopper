@@ -14,6 +14,7 @@ import { getJobStore, buildQueueMessage } from './job-store.js';
 import { publishQueueMessage, PublishResult } from './transport.js';
 import {
   CI_EVENTS_QUEUE_NAME,
+  GitHubSyncJobEventData,
   WorkflowJobEventData,
   QueueMessage,
   buildWorkflowJobIdempotencyKey,
@@ -75,6 +76,39 @@ export async function enqueueSlackAlertJob(
 
   const message: QueueMessage = {
     jobType: 'process-slack-alert',
+    idempotencyKey,
+    payload: event,
+    enqueuedAt: new Date().toISOString(),
+    schemaVersion: 1,
+    jobId: id,
+  };
+
+  const transport = await publishQueueMessage(message);
+
+  return { jobId: id, idempotencyKey, duplicate, transport };
+}
+
+/**
+ * Enqueue an asynchronous GitHub repository/organization sync job into the
+ * durable PostgreSQL outbox + Vercel Queues. Raw GitHub tokens are NEVER
+ * included in the queue payload.
+ */
+export async function enqueueGitHubSyncJob(
+  event: GitHubSyncJobEventData
+): Promise<EnqueueWorkflowJobResult> {
+  const store = getJobStore();
+  const idempotencyKey = `gh:sync:${event.workspaceId}:${event.syncRequestId}`;
+
+  const { id, duplicate } = await store.enqueue({
+    payload: event,
+    idempotencyKey,
+    queueName: CI_EVENTS_QUEUE_NAME,
+    jobType: 'process-github-sync',
+    maxAttempts: 3,
+  });
+
+  const message: QueueMessage<GitHubSyncJobEventData> = {
+    jobType: 'process-github-sync',
     idempotencyKey,
     payload: event,
     enqueuedAt: new Date().toISOString(),

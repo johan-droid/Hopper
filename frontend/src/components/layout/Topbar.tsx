@@ -9,8 +9,10 @@ import { Button, IconButton, Kbd, StatusDot, GithubIcon } from '../ui/primitives
 import { Tooltip, useToast } from '../ui/feedback';
 import { MotionDropdown } from '../ui/motion';
 import { NAV_GROUPS, ROUTES, SETTINGS_TABS } from '../../lib/routes';
-import { Command, HelpCircle, LogOut, Menu, MessageSquarePlus, Moon, Search, Sun, User, RefreshCw } from 'lucide-react';
+import { Check, Command, Compass, HelpCircle, LogOut, Menu, MessageSquarePlus, Monitor, Moon, Search, Sun, User, RefreshCw } from 'lucide-react';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
+import { GUIDANCE_IDS } from '../../features/onboarding/tourDefinitions';
+import { THEME_OPTIONS, useResolvedTheme } from '../../lib/theme';
 import { NotificationsMenu } from '../../features/feedback/NotificationsMenu';
 
 function resolveSectionLabel(pathname: string): string {
@@ -46,14 +48,17 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
   const toast = useToast();
   const { user, isAuthenticated } = useSession();
   const { workspaceId, workspace } = useWorkspace();
-  const { setHelpOpen } = useOnboarding();
+  const { setHelpOpen, startTour } = useOnboarding();
   const { data: health, isLoading: healthLoading, isError: healthError } = useHealthQuery();
   const setCommandPaletteOpen = useUiStore((state) => state.setCommandPaletteOpen);
   const theme = useUiStore((state) => state.theme);
   const setTheme = useUiStore((state) => state.setTheme);
+  const resolvedTheme = useResolvedTheme();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const userMenuTriggerRef = React.useRef<HTMLButtonElement>(null);
+  const themeMenuTriggerRef = React.useRef<HTMLButtonElement>(null);
 
   const healthy = health?.status === 'healthy';
   const statusTone = healthLoading ? 'neutral' : healthError ? 'danger' : healthy ? 'success' : 'warning';
@@ -156,14 +161,58 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
         </div>
       </Tooltip>
 
-      <Tooltip label={theme === 'dark' ? 'Light theme' : 'Dark theme'}>
-        <IconButton
-          label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+      <div className="relative">
+        <Tooltip label={`Theme: ${theme === 'system' ? `System (${resolvedTheme})` : theme}`}>
+          <IconButton
+            ref={themeMenuTriggerRef}
+            label="Change theme"
+            aria-haspopup="menu"
+            aria-expanded={themeMenuOpen}
+            onClick={() => setThemeMenuOpen((open) => !open)}
+          >
+            {theme === 'system' ? (
+              <Monitor className="h-4 w-4" aria-hidden />
+            ) : resolvedTheme === 'dark' ? (
+              <Moon className="h-4 w-4" aria-hidden />
+            ) : (
+              <Sun className="h-4 w-4" aria-hidden />
+            )}
+          </IconButton>
+        </Tooltip>
+        <MotionDropdown
+          open={themeMenuOpen}
+          onClose={() => setThemeMenuOpen(false)}
+          triggerRef={themeMenuTriggerRef}
+          origin="top-right"
+          role="menu"
+          ariaLabel="Theme preference"
+          className="w-44 overflow-hidden py-1"
         >
-          {theme === 'dark' ? <Sun className="h-4 w-4" aria-hidden /> : <Moon className="h-4 w-4" aria-hidden />}
-        </IconButton>
-      </Tooltip>
+          {THEME_OPTIONS.map((option) => {
+            const active = theme === option.value;
+            const Icon = option.value === 'light' ? Sun : option.value === 'dark' ? Moon : Monitor;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="menuitemradio"
+                aria-checked={active}
+                onClick={() => {
+                  setTheme(option.value);
+                  setThemeMenuOpen(false);
+                }}
+                className="flex w-full items-center justify-between px-3 py-2 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
+              >
+                <span className="flex items-center gap-2">
+                  <Icon className="h-3.5 w-3.5" aria-hidden />
+                  <span>{option.label}</span>
+                </span>
+                {active ? <Check className="h-3.5 w-3.5 text-accent" aria-hidden /> : null}
+              </button>
+            );
+          })}
+        </MotionDropdown>
+      </div>
 
       <Tooltip label="Help & Guided Onboarding">
         <IconButton
@@ -270,6 +319,18 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
             >
               <Command className="h-3.5 w-3.5" aria-hidden />
               Command palette
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
+              onClick={() => {
+                setUserMenuOpen(false);
+                startTour(GUIDANCE_IDS.workspaceTour, { isManual: true, startAt: 0 });
+              }}
+            >
+              <Compass className="h-3.5 w-3.5" aria-hidden />
+              Guided tour
             </button>
             <button
               type="button"

@@ -16,6 +16,8 @@
 import { DatabaseExecutor, getDatabaseExecutor } from '../db/client.js';
 import {
   CI_EVENTS_QUEUE_NAME,
+  QueueJobPayload,
+  QueueJobType,
   QueueMessage,
   WorkflowJobEventData,
   buildWorkflowJobIdempotencyKey,
@@ -26,7 +28,7 @@ export interface QueuedJob {
   queueName: string;
   jobType: string;
   idempotencyKey: string;
-  payload: WorkflowJobEventData;
+  payload: QueueJobPayload;
   attempts: number;
   maxAttempts: number;
   orgLogin?: string | null;
@@ -34,10 +36,10 @@ export interface QueuedJob {
 }
 
 export interface EnqueueInput {
-  payload: WorkflowJobEventData;
+  payload: QueueJobPayload;
   idempotencyKey?: string;
   queueName?: string;
-  jobType?: 'process-workflow-job' | 'process-slack-alert';
+  jobType?: QueueJobType;
   maxAttempts?: number;
 }
 
@@ -103,9 +105,11 @@ export class PostgresJobStore implements JobStore {
   async enqueue(input: EnqueueInput): Promise<EnqueueResult> {
     const queueName = input.queueName || CI_EVENTS_QUEUE_NAME;
     const idempotencyKey =
-      input.idempotencyKey || buildWorkflowJobIdempotencyKey(input.payload);
+      input.idempotencyKey ||
+      buildWorkflowJobIdempotencyKey(input.payload as WorkflowJobEventData);
     const jobType = input.jobType || 'process-workflow-job';
     const maxAttempts = input.maxAttempts || DEFAULT_MAX_ATTEMPTS;
+    const wfPayload = input.payload as Partial<WorkflowJobEventData>;
 
     const inserted = await this.db.query<{ id: string }>(
       `INSERT INTO hopper_job_queue
@@ -119,8 +123,8 @@ export class PostgresJobStore implements JobStore {
         idempotencyKey,
         JSON.stringify(input.payload),
         maxAttempts,
-        input.payload.orgLogin,
-        input.payload.repoFullName,
+        wfPayload.orgLogin ?? null,
+        wfPayload.repoFullName ?? null,
       ]
     );
 
@@ -313,7 +317,9 @@ export class InMemoryJobStore implements JobStore {
 
   async enqueue(input: EnqueueInput): Promise<EnqueueResult> {
     const idempotencyKey =
-      input.idempotencyKey || buildWorkflowJobIdempotencyKey(input.payload);
+      input.idempotencyKey ||
+      buildWorkflowJobIdempotencyKey(input.payload as WorkflowJobEventData);
+    const wfPayload = input.payload as Partial<WorkflowJobEventData>;
 
     for (const job of this.jobs.values()) {
       if (job.idempotencyKey === idempotencyKey) {
@@ -330,8 +336,8 @@ export class InMemoryJobStore implements JobStore {
       payload: input.payload,
       attempts: 0,
       maxAttempts: input.maxAttempts || DEFAULT_MAX_ATTEMPTS,
-      orgLogin: input.payload.orgLogin,
-      repoFullName: input.payload.repoFullName,
+      orgLogin: wfPayload.orgLogin ?? null,
+      repoFullName: wfPayload.repoFullName ?? null,
       status: 'pending',
       availableAt: Date.now(),
     });

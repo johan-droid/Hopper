@@ -6,7 +6,7 @@ import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useOnboarding } from '../onboarding/OnboardingProvider';
 import { GUIDANCE_IDS } from '../onboarding/tourDefinitions';
 import { ContextualGuideBanner } from '../onboarding/ContextualGuideBanner';
-import { useRepositoriesQuery, queryKeys } from '../../api/hooks';
+import { useGitHubSyncStatusQuery, useRepositoriesQuery, queryKeys } from '../../api/hooks';
 import { api, ApiError } from '../../api/client';
 import {
   Badge,
@@ -45,6 +45,8 @@ const RepositoriesPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { workspaceId, workspace, workspaces, setWorkspaceId, errorMessage, refetch } = useWorkspace();
   const repositoriesQuery = useRepositoriesQuery(workspaceId);
+  const syncStatusQuery = useGitHubSyncStatusQuery(workspaceId);
+  const syncState = syncStatusQuery.data?.sync;
   const repositories = repositoriesQuery.data?.repositories ?? [];
 
   const query = searchParams.get('q') ?? '';
@@ -95,10 +97,22 @@ const RepositoriesPage: React.FC = () => {
     },
   });
 
+  const prevSyncStatusRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (
+      (prevSyncStatusRef.current === 'queued' || prevSyncStatusRef.current === 'syncing') &&
+      syncState?.status === 'completed'
+    ) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.repositories(workspaceId) });
+    }
+    prevSyncStatusRef.current = syncState?.status;
+  }, [syncState?.status, queryClient, workspaceId]);
+
   const syncMutation = useMutation({
     mutationFn: () => api.syncGitHub({ workspaceId: workspaceId ?? undefined }),
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.repositories(workspaceId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces(null) });
       toast.push({
         tone: 'success',
@@ -107,6 +121,7 @@ const RepositoriesPage: React.FC = () => {
       });
     },
     onError: (error: Error) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
       toast.push({
         tone: 'danger',
         title: 'GitHub Sync Failed',
@@ -205,6 +220,32 @@ const RepositoriesPage: React.FC = () => {
         title="Synchronizing GitHub repositories"
         body="Click Sync with GitHub to refresh organizations and repositories accessible to your account, then link repositories to the active workspace."
       />
+
+      {syncState?.status === 'queued' || syncState?.status === 'syncing' ? (
+        <div className="mb-4">
+          <InlineNotice tone="info" title="Synchronizing GitHub repositories">
+            Background repository discovery is running via the durable queue. The list updates automatically when sync completes.
+          </InlineNotice>
+        </div>
+      ) : syncState?.status === 'failed' ? (
+        <div className="mb-4">
+          <InlineNotice tone="danger" title="Background repository sync failed">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {syncState.lastError || 'GitHub synchronization did not complete. Retry to import repositories.'}
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={syncMutation.isPending}
+                onClick={() => syncMutation.mutate()}
+              >
+                Retry sync
+              </Button>
+            </div>
+          </InlineNotice>
+        </div>
+      ) : null}
 
       <Card data-tour="repository-list" className="relative overflow-hidden">
         {syncMutation.isPending ? (

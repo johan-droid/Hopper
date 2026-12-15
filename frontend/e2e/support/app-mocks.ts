@@ -206,6 +206,22 @@ export async function setupMockApp(page: Page, options: MockAppOptions = {}) {
       return json(route, { success: true, message: 'Logged out successfully' });
     }
 
+    if (pathname === '/api/auth/sync-status' && method === 'GET') {
+      return json(route, {
+        success: true,
+        sync: {
+          workspaceId: WS_ID,
+          status: 'completed',
+          organizationsSynced: 1,
+          repositoriesSynced: 1,
+          lastError: null,
+          startedAt: '2026-12-15T00:00:00.000Z',
+          completedAt: '2026-12-15T00:00:02.000Z',
+          updatedAt: '2026-12-15T00:00:02.000Z',
+        },
+      });
+    }
+
     if (pathname === '/api/onboarding' && method === 'GET') {
       return json(route, {
         success: true,

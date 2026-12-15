@@ -21,6 +21,7 @@ import { QueueMessageSchema, JobDiagnosticResult, QueueMessage } from './types.j
 import { releaseProcessedEvent } from './coordination.js';
 import { processWorkflowJob, ProcessorDependencies } from '../workers/processors/workflow-job.processor.js';
 import { processSlackAlert } from '../workers/processors/slack-alert.processor.js';
+import { processGitHubSyncJob } from '../workers/processors/github-sync.processor.js';
 import { getDatabaseExecutor } from '../db/client.js';
 
 export interface ConsumeOptions {
@@ -44,7 +45,7 @@ export async function handleQueueMessage(
   options: ConsumeOptions = {}
 ): Promise<ConsumeOutcome> {
   // 1. Strict schema validation: a malformed payload is a poison message.
-  const message: QueueMessage = QueueMessageSchema.parse(rawMessage) as QueueMessage;
+  const message = QueueMessageSchema.parse(rawMessage);
 
   // 2. Business-level idempotency claim.
   const claimed = await claimProcessedEvent(message.idempotencyKey);
@@ -57,6 +58,18 @@ export async function handleQueueMessage(
   }
 
   try {
+    if (message.jobType === 'process-github-sync') {
+      const stats = await processGitHubSyncJob(message.payload);
+      return {
+        result: {
+          status: 'skipped',
+          reason: `GitHub sync completed (${stats.organizationsSynced} orgs, ${stats.repositoriesSynced} repos)`,
+        },
+        duplicate: false,
+        deferred: false,
+      };
+    }
+
     // Slack alerts share the idempotency claim so a redelivered message can
     // never notify twice; they carry the same payload schema.
     if (message.jobType === 'process-slack-alert') {

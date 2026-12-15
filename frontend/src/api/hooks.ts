@@ -34,6 +34,7 @@ export const queryKeys = {
   workspaces: (userId: string | null) => ['workspaces', userId] as const,
   profile: (userId: string | null) => ['profile', userId] as const,
   repositories: (workspaceId: string | null) => ['repositories', workspaceId] as const,
+  githubSyncStatus: (workspaceId: string | null) => ['github-sync-status', workspaceId] as const,
   repoFailures: (repoId: string) => ['repo-failures', repoId] as const,
   diagnoses: (workspaceId: string | null) => ['diagnoses', workspaceId] as const,
   members: (workspaceId: string | null) => ['members', workspaceId] as const,
@@ -90,6 +91,20 @@ export function useRepositoriesQuery(workspaceId: string | null) {
     queryFn: () => api.listRepositories(workspaceId ?? undefined),
     enabled: Boolean(workspaceId),
     staleTime: 30_000,
+  });
+}
+
+export function useGitHubSyncStatusQuery(workspaceId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.githubSyncStatus(workspaceId),
+    queryFn: () => api.getGitHubSyncStatus(workspaceId),
+    enabled: Boolean(workspaceId),
+    staleTime: 5_000,
+    retry: 1,
+    refetchInterval: (query) => {
+      const status = query.state.data?.sync.status;
+      return status === 'queued' || status === 'syncing' ? 3_000 : false;
+    },
   });
 }
 

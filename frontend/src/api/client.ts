@@ -28,6 +28,8 @@ import {
   DiagnosisHistoryItemSchema,
   OnboardingStateRecord,
   OnboardingStateRecordSchema,
+  WorkspaceSyncStatusResponseSchema,
+  type WorkspaceSyncStatusResponse,
   GuidanceLifecycleStatus,
   OrganizationSummary,
   OrganizationSummarySchema,
@@ -446,6 +448,13 @@ export const api = {
           })
           .optional(),
       })
+    ),
+
+  getGitHubSyncStatus: (workspaceId?: string | null): Promise<WorkspaceSyncStatusResponse> =>
+    request(
+      workspaceId ? `/api/auth/sync-status?workspaceId=${encodeURIComponent(workspaceId)}` : '/api/auth/sync-status',
+      undefined,
+      WorkspaceSyncStatusResponseSchema
     ),
 
   syncGitHub: (payload?: {

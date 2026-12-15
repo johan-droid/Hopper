@@ -13,7 +13,7 @@ Hopper is a fully functional, verified, and architecturally consolidated multi-t
 
 The local development environment is 100% self-contained (requiring only PostgreSQL 16 + pgvector via Docker). Application code and CI gates are complete. The December 2026 remediation pass closed the browser-token, production-mock-AI, route-coverage, accessibility, observability, retention, and local restore-drill gaps. Production readiness is **not** established: deployment, live provider/integration runs, production Supabase PITR, and alert delivery remain unverified. See `docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`.
 
-> **December 15, 2026 remediation update:** browser sessions are cookie-only (the OAuth callback JSON no longer returns a token; `localStorage` JWT is purged and ignored); sign-out clears the TanStack Query cache and selected workspace; production rejects `AI_PROVIDER=mock`; `/api/metrics` is protected and exposes real queue/DB/AI/HTTP telemetry; migrations `0021`–`0023` extend bounded retention, harden `hopper_app` credentials, and persist alert state; `workflow-job.processor.ts` and `slack-alert.processor.ts` wire real Slack/Discord webhook dispatch; URL-backed state covers Overview, Activity, Diagnoses, Repositories, and RepositoryDetail; route-level Playwright and axe suites cover all primary routes (WCAG 2.5.3 `Pagination` label-content-name mismatch fixed). Verified counts: backend 55 files / 396 tests, frontend 8 files / 65 tests, Playwright 113 passed / 1 skipped, build clean.
+> **December 15, 2026 product-experience update:** unified Light/Dark/System theme system with pre-hydration bootstrap (`app/layout.tsx`), live OS tracking (`lib/theme.ts`), Topbar/Settings/CommandPalette/AuthScreen parity (retired `hopper_auth_theme`), and restrained `body` transitions; Guided Tour discoverable in Sidebar, Topbar account menu, Command Palette, and Settings; asynchronous GitHub OAuth repository sync (`0024_workspace_sync_states.sql`, `process-github-sync` outbox job with zero raw tokens in queue payloads, `GET /api/auth/sync-status`, non-blocking dashboard banner + retry UX; measured OAuth callback p50 30.65 ms / p95 94.09 ms). Verified counts: backend 55 files / 397 tests, frontend 8 files / 65 tests, Playwright 119 passed / 1 skipped, build clean.
 
 > **Architecture rollback (December 5, 2026):** the incomplete Cloudflare
 > Workers + Vite migration was reverted on branch `rollback/vercel-restore`
@@ -123,16 +123,16 @@ The local development environment is 100% self-contained (requiring only Postgre
 - **Backend Test Suite (`npm test`):**
   - Test runner: Vitest v5.1.2
   - Result: **55 passed (55 test files)**
-  - Test count: **396 passed (396 tests)**
-  - Duration: ~26.1s
+  - Test count: **397 passed (397 tests)**
+  - Duration: ~28.0s
 - **Frontend Test Suite (`npm run test:frontend`):**
   - Test runner: Vitest v5.1.2
   - Result: **8 passed (8 test files)**
   - Test count: **65 passed (65 tests)**
-  - Duration: ~0.8s
+  - Duration: ~0.7s
 - **End-to-End Suite (`npm --prefix frontend run test:e2e`):**
   - Runner: Playwright (desktop 1440×900 + mobile 390×844 projects, production build via `next start`)
-  - Result: **113 passed, 1 skipped** (desktop-only skip) — public routes, auth (including legacy-token purge), marketing motion, app shell, 13-stage onboarding tours, multi-viewport dashboard sweep, feedback/admin/notifications, full-stack settings/billing/members/failure/telemetry, route-level populated/empty/error/sign-out coverage (`route-coverage.spec.ts`), URL-backed state & motion (`url-state-and-motion.spec.ts`), axe WCAG A/AA scans (`a11y.spec.ts`), motion suite, visual baselines
+  - Result: **119 passed, 1 skipped** (desktop-only skip) — public routes, auth (including legacy-token purge), marketing motion, app shell, 13-stage onboarding tours, multi-viewport dashboard sweep, feedback/admin/notifications, full-stack settings/billing/members/failure/telemetry, route-level populated/empty/error/sign-out coverage (`route-coverage.spec.ts`), URL-backed state & motion (`url-state-and-motion.spec.ts`), Light/Dark/System theme & async sync (`experience-acceptance.spec.ts`), axe WCAG A/AA scans (`a11y.spec.ts`), motion suite, visual baselines
   - Baseline stability: Inter and JetBrains Mono are self-hosted through `next/font/local`, so screenshot metrics no longer depend on host fontconfig. Earlier CI runs failed only because the uninstalled `Inter` fell back to a wider host font.
 
 ### 3.3 Environment Preflight (`npm run doctor`)

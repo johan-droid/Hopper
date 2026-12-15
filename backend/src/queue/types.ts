@@ -37,11 +37,34 @@ export const WorkflowJobEventSchema = z.object({
 export type WorkflowJobEventData = z.infer<typeof WorkflowJobEventSchema>;
 
 /**
+ * Asynchronous GitHub workspace/repository sync job payload.
+ * Security invariant: NEVER place raw GitHub OAuth or PAT tokens in queue payloads.
+ */
+export const GitHubSyncJobEventSchema = z.object({
+  workspaceId: z.string().uuid(),
+  userProfileId: z.string().uuid(),
+  syncRequestId: z.string().min(1).max(128),
+  githubUser: z.object({
+    id: z.number().int(),
+    login: z.string().min(1).max(255),
+    name: z.string().max(255).nullable().optional(),
+    email: z.string().max(320).nullable().optional(),
+    avatarUrl: z.string().max(2048).optional(),
+    company: z.string().max(255).nullable().optional(),
+  }),
+});
+
+export type GitHubSyncJobEventData = z.infer<typeof GitHubSyncJobEventSchema>;
+
+export type QueueJobType = 'process-workflow-job' | 'process-slack-alert' | 'process-github-sync';
+export type QueueJobPayload = WorkflowJobEventData | GitHubSyncJobEventData;
+
+/**
  * Canonical queue message envelope. `idempotencyKey` is derived from GitHub
  * delivery/job identity so a redelivered webhook can never create a second job.
  */
-export interface QueueMessage<T = WorkflowJobEventData> {
-  jobType: 'process-workflow-job' | 'process-slack-alert';
+export interface QueueMessage<T = QueueJobPayload> {
+  jobType: QueueJobType;
   idempotencyKey: string;
   payload: T;
   enqueuedAt: string;
@@ -50,14 +73,32 @@ export interface QueueMessage<T = WorkflowJobEventData> {
   jobId?: string;
 }
 
-export const QueueMessageSchema = z.object({
-  jobType: z.enum(['process-workflow-job', 'process-slack-alert']),
-  idempotencyKey: z.string().min(1).max(255),
-  payload: WorkflowJobEventSchema,
-  enqueuedAt: z.string(),
-  schemaVersion: z.literal(1),
-  jobId: z.string().optional(),
-});
+export const QueueMessageSchema = z.discriminatedUnion('jobType', [
+  z.object({
+    jobType: z.literal('process-workflow-job'),
+    idempotencyKey: z.string().min(1).max(255),
+    payload: WorkflowJobEventSchema,
+    enqueuedAt: z.string(),
+    schemaVersion: z.literal(1),
+    jobId: z.string().optional(),
+  }),
+  z.object({
+    jobType: z.literal('process-slack-alert'),
+    idempotencyKey: z.string().min(1).max(255),
+    payload: WorkflowJobEventSchema,
+    enqueuedAt: z.string(),
+    schemaVersion: z.literal(1),
+    jobId: z.string().optional(),
+  }),
+  z.object({
+    jobType: z.literal('process-github-sync'),
+    idempotencyKey: z.string().min(1).max(255),
+    payload: GitHubSyncJobEventSchema,
+    enqueuedAt: z.string(),
+    schemaVersion: z.literal(1),
+    jobId: z.string().optional(),
+  }),
+]);
 
 /** Deterministic idempotency key: one job per GitHub job + run attempt. */
 export function buildWorkflowJobIdempotencyKey(event: {

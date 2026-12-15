@@ -61,14 +61,34 @@ export const metadata: Metadata = {
   },
 };
 
+const THEME_BOOTSTRAP_SCRIPT = `(() => {
+  try {
+    var raw = localStorage.getItem('hopper.ui');
+    var pref = 'system';
+    if (raw) {
+      var parsed = JSON.parse(raw);
+      var t = parsed && parsed.state && parsed.state.theme;
+      if (t === 'light' || t === 'dark' || t === 'system') pref = t;
+    }
+    var prefersDark = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    var resolved = pref === 'system' ? (prefersDark ? 'dark' : 'light') : pref;
+    var root = document.documentElement;
+    root.classList.remove('light', 'dark');
+    root.classList.add(resolved);
+    root.dataset.theme = resolved;
+  } catch (_) {}
+})();`;
+
 export default function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`dark ${sans.variable} ${mono.variable}`}>
-      <head />
+    <html lang="en" className={`${sans.variable} ${mono.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP_SCRIPT }} />
+      </head>
       <body className="bg-canvas font-sans text-ink antialiased">
         <Providers>{children}</Providers>
         {/* Vercel injects the insights script at the edge; skip elsewhere so local/self-hosted runs do not request a 404. */}

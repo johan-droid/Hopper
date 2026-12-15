@@ -19,12 +19,17 @@ import {
 import { formatDate } from '../../lib/format';
 import { useOnboarding } from '../onboarding/OnboardingProvider';
 import { GUIDANCE_IDS } from '../onboarding/tourDefinitions';
-import { Compass, HelpCircle } from 'lucide-react';
+import { useUiStore } from '../../store/useAppStore';
+import { THEME_OPTIONS, useResolvedTheme } from '../../lib/theme';
+import { Compass, HelpCircle, Monitor, Moon, Sun } from 'lucide-react';
 
 const SettingsPage: React.FC = () => {
   const { profile, workspace, workspaceId, loading } = useWorkspace();
   const { user } = useSession();
   const { startTour, setHelpOpen, getRecord, autoTipsDisabled, toggleAutoTips } = useOnboarding();
+  const theme = useUiStore((state) => state.theme);
+  const setTheme = useUiStore((state) => state.setTheme);
+  const resolvedTheme = useResolvedTheme();
   const workspaceTourRecord = getRecord(GUIDANCE_IDS.workspaceTour);
   const membersQuery = useWorkspaceMembersQuery(workspaceId);
   const updateProfileMutation = useUpdateUserProfileMutation();
@@ -335,6 +340,46 @@ const SettingsPage: React.FC = () => {
               )}
             </form>
           )}
+        </Card>
+      </div>
+
+      <div className="mt-4">
+        <Card data-tour="settings-appearance-card">
+          <CardHeader
+            title="Appearance"
+            description="Choose Light, Dark, or System mode across the console and authentication screens."
+            actions={
+              <Badge tone="neutral">
+                {theme === 'system' ? `System (${resolvedTheme})` : theme === 'dark' ? 'Dark' : 'Light'}
+              </Badge>
+            }
+          />
+          <div className="grid gap-2 px-5 pb-5 sm:grid-cols-3" role="group" aria-label="Theme preference">
+            {THEME_OPTIONS.map((option) => {
+              const active = theme === option.value;
+              const Icon = option.value === 'light' ? Sun : option.value === 'dark' ? Moon : Monitor;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setTheme(option.value)}
+                  className={
+                    'flex items-start gap-2.5 rounded-md border px-3 py-2.5 text-left transition-colors duration-fast ease-standard ' +
+                    (active
+                      ? 'border-accent bg-accent/10 text-ink'
+                      : 'border-hairline bg-inset/50 text-ink-secondary hover:border-ink-muted/50 hover:bg-overlay/50')
+                  }
+                >
+                  <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${active ? 'text-accent' : 'text-ink-muted'}`} aria-hidden />
+                  <div>
+                    <p className="text-xs font-medium text-ink">{option.label}</p>
+                    <p className="text-[11px] text-ink-muted">{option.description}</p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </Card>
       </div>
 

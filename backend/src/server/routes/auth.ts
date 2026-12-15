@@ -22,9 +22,13 @@ import { UserProfileRepository } from '../../db/repositories/user-profile.reposi
 import { WorkspaceRepository } from '../../db/repositories/workspace.repository.js';
 import { OrganizationRepository } from '../../db/repositories/organization.repository.js';
 import { RepositoryRepository } from '../../db/repositories/repository.repository.js';
+import { WorkspaceSyncRepository } from '../../db/repositories/workspace-sync.repository.js';
 import { extractAuthToken, optionalAuth, requireAuth, verifyJwtToken } from '../middleware/auth.js';
+import { canAccessWorkspace, UUID_REGEX } from '../middleware/tenant-access.js';
 import { ApiError } from '../middleware/error-handler.js';
 import { checkTenantRateLimit, claimWebhookDelivery } from '../../queue/coordination.js';
+import { enqueueGitHubSyncJob } from '../../queue/ci-queue.js';
+import { encryptSecret } from '../../lib/security/credential-crypto.js';
 import { revokeJwtToken } from '../../lib/security/session-revocation.js';
 import { recordTelemetryEvent } from '../../lib/telemetry/event-recorder.js';
 
@@ -53,11 +57,51 @@ export function createAuthRouter(
   userProfileRepo: UserProfileRepository = new UserProfileRepository(),
   workspaceRepo: WorkspaceRepository = new WorkspaceRepository(),
   orgRepo: OrganizationRepository = new OrganizationRepository(),
-  repoRepo: RepositoryRepository = new RepositoryRepository()
+  repoRepo: RepositoryRepository = new RepositoryRepository(),
+  syncStateRepo: WorkspaceSyncRepository = new WorkspaceSyncRepository()
 ): Router {
   const router = Router();
   const auth = requireAuth(userProfileRepo);
   const syncService = new GitHubSyncService(orgRepo, repoRepo, workspaceRepo, userProfileRepo);
+
+  const stageAndEnqueueGitHubSync = async (params: {
+    workspaceId: string;
+    userProfileId: string;
+    githubUser: GitHubUserProfile;
+    accessToken?: string | null;
+  }): Promise<{ status: 'queued' | 'failed'; jobId?: string }> => {
+    try {
+      let encryptedToken: string | null = null;
+      if (params.accessToken && process.env.HOPPER_ENCRYPTION_KEY?.trim()) {
+        encryptedToken = encryptSecret(params.accessToken);
+      }
+      await syncStateRepo.enqueueSyncState({
+        workspaceId: params.workspaceId,
+        userProfileId: params.userProfileId,
+        encryptedToken,
+      });
+      const queued = await enqueueGitHubSyncJob({
+        workspaceId: params.workspaceId,
+        userProfileId: params.userProfileId,
+        syncRequestId: crypto.randomUUID(),
+        githubUser: {
+          id: params.githubUser.id,
+          login: params.githubUser.login,
+          name: params.githubUser.name ?? null,
+          email: params.githubUser.email ?? null,
+          avatarUrl: params.githubUser.avatarUrl,
+          company: params.githubUser.company ?? null,
+        },
+      });
+      return { status: 'queued', jobId: queued.jobId };
+    } catch (syncErr: any) {
+      console.warn(`[Auth] Background sync enqueue warning: ${syncErr?.message || 'unknown'}`);
+      await syncStateRepo
+        .markFailed(params.workspaceId, 'Background repository sync could not be queued')
+        .catch(() => undefined);
+      return { status: 'failed' };
+    }
+  };
 
   /**
    * GET /api/auth/github
@@ -185,28 +229,25 @@ export function createAuthRouter(
         await userProfileRepo.updateCurrentWorkspace(profile.id, activeWorkspaceId);
       }
 
-      // 5. Run initial GitHub Resource Sync
-      try {
-        await syncService.syncUserGitHubResources({
-          githubToken: accessToken,
-          githubUser: ghUser,
-          userProfileId: profile.id,
-          workspaceId: activeWorkspaceId,
-        });
-      } catch (syncErr: any) {
-        console.warn(`[AuthCallback] Initial sync warning: ${syncErr.message}`);
-      }
-
-      // 6. Mint Hopper Session Token encoding verified user identity (no leaked provider token)
+      // 5. Mint Hopper Session Token encoding verified user identity (no leaked provider token)
       const token = createSessionToken(ghUser, userUuid, profile.id, activeWorkspaceId);
 
-      // 7. Set secure HttpOnly, SameSite=Lax cookie for same-origin session
+      // 6. Set secure HttpOnly, SameSite=Lax cookie for same-origin session
       res.cookie('hopper_session', token, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',
         path: '/',
         maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+      });
+
+      // 7. Enqueue repository synchronization asynchronously via durable PostgreSQL outbox + Vercel Queues.
+      // Never block OAuth login completion on external GitHub repository pagination.
+      const syncQueued = await stageAndEnqueueGitHubSync({
+        workspaceId: activeWorkspaceId,
+        userProfileId: profile.id,
+        githubUser: ghUser,
+        accessToken,
       });
 
       // 8. Complete login without leaking session tokens into URL query strings
@@ -224,6 +265,7 @@ export function createAuthRouter(
           user: ghUser,
           profileId: profile.id,
           workspaceId: activeWorkspaceId,
+          sync: syncQueued,
         });
       } else {
         res.redirect(redirectTarget);
@@ -307,18 +349,10 @@ export function createAuthRouter(
         await userProfileRepo.updateCurrentWorkspace(profile.id, activeWorkspaceId);
       }
 
-      // 4. Initial Sync
-      const syncResult = await syncService.syncUserGitHubResources({
-        githubToken: ghToken,
-        githubUser: ghUser,
-        userProfileId: profile.id,
-        workspaceId: activeWorkspaceId,
-      });
-
-      // 5. Mint Hopper Session JWT (no leaked provider credentials)
+      // 4. Mint Hopper Session JWT (no leaked provider credentials)
       const sessionToken = createSessionToken(ghUser, userUuid, profile.id, activeWorkspaceId);
 
-      // 6. Set secure HttpOnly cookie
+      // 5. Set secure HttpOnly cookie
       res.cookie('hopper_session', sessionToken, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
@@ -327,16 +361,21 @@ export function createAuthRouter(
         maxAge: 7 * 24 * 60 * 60 * 1000,
       });
 
+      // 6. Enqueue asynchronous background sync without blocking session issuance
+      const syncQueued = await stageAndEnqueueGitHubSync({
+        workspaceId: activeWorkspaceId,
+        userProfileId: profile.id,
+        githubUser: ghUser,
+        accessToken: ghToken,
+      });
+
       res.json({
         success: true,
         token: sessionToken,
         user: ghUser,
         profile,
         workspaceId: activeWorkspaceId,
-        sync: {
-          organizationsSynced: syncResult.stats.organizationsSynced,
-          repositoriesSynced: syncResult.stats.repositoriesSynced,
-        },
+        sync: syncQueued,
       });
     } catch (err) {
       next(err);
@@ -610,6 +649,66 @@ export function createAuthRouter(
   });
 
   /**
+   * GET /api/auth/sync-status
+   * Returns durable background GitHub repository sync status for the active workspace.
+   */
+  router.get('/sync-status', auth, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (!req.userProfileId) {
+        throw ApiError.unauthorized('Authenticated profile not resolved');
+      }
+      const profile = await userProfileRepo.findById(req.userProfileId);
+      const requestedWorkspaceId =
+        typeof req.query.workspaceId === 'string' && req.query.workspaceId.trim()
+          ? req.query.workspaceId.trim()
+          : profile?.current_workspace_id ?? null;
+
+      if (!requestedWorkspaceId) {
+        return res.json({
+          success: true,
+          sync: {
+            workspaceId: null,
+            status: 'idle',
+            organizationsSynced: 0,
+            repositoriesSynced: 0,
+            lastError: null,
+            startedAt: null,
+            completedAt: null,
+            updatedAt: new Date().toISOString(),
+          },
+        });
+      }
+
+      if (!UUID_REGEX.test(requestedWorkspaceId)) {
+        throw ApiError.badRequest('Invalid workspaceId UUID');
+      }
+
+      const allowed = await canAccessWorkspace(workspaceRepo, requestedWorkspaceId, req.userProfileId);
+      if (!allowed) {
+        throw ApiError.forbidden('You do not have access to this workspace');
+      }
+
+      const state = await syncStateRepo.getByWorkspaceId(requestedWorkspaceId);
+      return res.json({
+        success: true,
+        sync: state ?? {
+          workspaceId: requestedWorkspaceId,
+          userProfileId: req.userProfileId,
+          status: 'idle',
+          organizationsSynced: 0,
+          repositoriesSynced: 0,
+          lastError: null,
+          startedAt: null,
+          completedAt: null,
+          updatedAt: new Date().toISOString(),
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  /**
    * POST /api/auth/sync
    * Triggers explicit GitHub synchronization of organizations and repositories.
    */
@@ -640,15 +739,32 @@ export function createAuthRouter(
         undefined;
 
       const targetWorkspaceId = req.body?.workspaceId || profile.current_workspace_id;
+      if (targetWorkspaceId) {
+        await syncStateRepo.enqueueSyncState({
+          workspaceId: targetWorkspaceId,
+          userProfileId: profile.id,
+        }).catch(() => undefined);
+        await syncStateRepo.markSyncing(targetWorkspaceId).catch(() => undefined);
+      }
 
-      const syncResult = await syncService.syncUserGitHubResources({
-        githubToken,
-        githubUser: ghUser,
-        userProfileId: profile.id,
-        workspaceId: targetWorkspaceId,
-      });
-
-      res.json(syncResult);
+      try {
+        const syncResult = await syncService.syncUserGitHubResources({
+          githubToken,
+          githubUser: ghUser,
+          userProfileId: profile.id,
+          workspaceId: targetWorkspaceId,
+        });
+        if (syncResult.workspaceId) {
+          await syncStateRepo.markCompleted(syncResult.workspaceId, syncResult.stats).catch(() => undefined);
+        }
+        res.json(syncResult);
+      } catch (syncErr: unknown) {
+        if (targetWorkspaceId) {
+          const message = syncErr instanceof Error ? syncErr.message : 'GitHub synchronization failed';
+          await syncStateRepo.markFailed(targetWorkspaceId, message).catch(() => undefined);
+        }
+        throw syncErr;
+      }
     } catch (err) {
       next(err);
     }

@@ -1,9 +1,9 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useQueries } from '@tanstack/react-query';
+import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, Minus, Search, TrendingDown, TrendingUp } from 'lucide-react';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
-import { useDiagnosisHistoryQuery, useRepositoriesQuery } from '../../api/hooks';
+import { useDiagnosisHistoryQuery, useGitHubSyncStatusQuery, useRepositoriesQuery } from '../../api/hooks';
 import { api, ApiError } from '../../api/client';
 import { queryKeys } from '../../api/hooks';
 import {
@@ -64,6 +64,31 @@ const OverviewPage: React.FC = () => {
   const repositories = repositoriesQuery.data?.repositories ?? [];
   const diagnosesQuery = useDiagnosisHistoryQuery(workspaceId);
   const diagnoses = diagnosesQuery.data?.diagnoses ?? [];
+  const queryClient = useQueryClient();
+  const syncStatusQuery = useGitHubSyncStatusQuery(workspaceId);
+  const syncState = syncStatusQuery.data?.sync;
+  const prevSyncStatusRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (
+      (prevSyncStatusRef.current === 'queued' || prevSyncStatusRef.current === 'syncing') &&
+      syncState?.status === 'completed'
+    ) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.repositories(workspaceId) });
+    }
+    prevSyncStatusRef.current = syncState?.status;
+  }, [syncState?.status, queryClient, workspaceId]);
+
+  const retrySyncMutation = useMutation({
+    mutationFn: () => api.syncGitHub({ workspaceId: workspaceId ?? undefined }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.repositories(workspaceId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
+    },
+  });
 
   const sampledRepos = repositories.slice(0, MAX_REPOS_FOR_AGGREGATE);
   const failureQueries = useQueries({
@@ -248,6 +273,32 @@ const OverviewPage: React.FC = () => {
           </>
         }
       />
+
+      {syncState?.status === 'queued' || syncState?.status === 'syncing' ? (
+        <div className="mb-4" data-testid="background-sync-banner">
+          <InlineNotice tone="info" title="Syncing GitHub repositories in background">
+            Your session is active and the dashboard is ready. Repositories will appear automatically when discovery finishes.
+          </InlineNotice>
+        </div>
+      ) : syncState?.status === 'failed' ? (
+        <div className="mb-4" data-testid="background-sync-banner">
+          <InlineNotice tone="danger" title="Background repository sync failed">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {syncState.lastError || 'GitHub synchronization did not complete. Retry to import repositories.'}
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={retrySyncMutation.isPending}
+                onClick={() => retrySyncMutation.mutate()}
+              >
+                Retry sync
+              </Button>
+            </div>
+          </InlineNotice>
+        </div>
+      ) : null}
 
       {/* Layer 3: the verdict surface the whole page hangs from. */}
       <div className="grid gap-4 lg:grid-cols-12" data-tour="overview-health">

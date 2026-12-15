@@ -57,26 +57,31 @@ test.describe('public routes', () => {
   }) => {
     await page.goto('/login');
     const root = page.locator('[data-auth-state]');
-    await expect(root).toHaveAttribute('data-theme', 'light');
+    // Default theme is 'system', which resolves to 'dark' under Playwright's dark colorScheme.
+    await expect(root).toHaveAttribute('data-theme', 'dark');
     const surface = () =>
       root.evaluate((el) => getComputedStyle(el).backgroundColor);
 
-    await page.getByRole('button', { name: /switch to black theme/i }).click();
-    await expect(root).toHaveAttribute('data-theme', 'dark');
-    await expect.poll(surface).not.toBe('rgb(246, 243, 232)');
-
-    await page.reload();
-    await expect(root).toHaveAttribute('data-theme', 'dark');
-
     await page.getByRole('button', { name: /switch to white theme/i }).click();
     await expect(root).toHaveAttribute('data-theme', 'light');
+    await expect.poll(surface).toBe('rgb(246, 243, 232)');
+
+    // Canonical theme persists in hopper.ui without creating a separate hopper_auth_theme key.
+    const authThemeKey = await page.evaluate(() => localStorage.getItem('hopper_auth_theme'));
+    expect(authThemeKey).toBeNull();
+
+    await page.reload();
+    await expect(root).toHaveAttribute('data-theme', 'light');
+
+    await page.getByRole('button', { name: /switch to black theme/i }).click();
+    await expect(root).toHaveAttribute('data-theme', 'dark');
   });
 
   test('theme toggle switches instantly under reduced motion', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/login');
-    await page.getByRole('button', { name: /switch to black theme/i }).click();
-    await expect(page.locator('[data-auth-state]')).toHaveAttribute('data-theme', 'dark');
+    await page.getByRole('button', { name: /switch to white theme/i }).click();
+    await expect(page.locator('[data-auth-state]')).toHaveAttribute('data-theme', 'light');
   });
 
   test('/signup routes directly to the unified GitHub sign-in experience', async ({ page }) => {

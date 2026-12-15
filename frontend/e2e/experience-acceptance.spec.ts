@@ -1,0 +1,152 @@
+import { expect, test } from '@playwright/test';
+import { setupMockApp, WS_ID } from './support/app-mocks';
+
+test.describe('Outstanding product experience acceptance', () => {
+  test('Phase 1: Light, Dark, and System theme modes work across Topbar, Settings, Command Palette, and Auth without flash', async ({
+    page,
+  }) => {
+    await setupMockApp(page, { onboardingComplete: true });
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'no-preference' });
+    await page.goto('/app/settings/general');
+
+    // Verify default System mode resolves to dark under dark OS appearance
+    const html = page.locator('html');
+    await expect(html).toHaveAttribute('data-theme', 'dark');
+
+    // Switch OS appearance live while in System mode -> flips to light automatically
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect(html).toHaveAttribute('data-theme', 'light');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(html).toHaveAttribute('data-theme', 'dark');
+
+    // Verify restrained theme transition on body under no-preference
+    const bodyTransition = await page.locator('body').evaluate((el) => {
+      return parseFloat(getComputedStyle(el).transitionDuration || '0');
+    });
+    expect(bodyTransition).toBeGreaterThan(0);
+
+    // Switch to Light via Settings Appearance card and capture screenshot
+    await page.getByRole('button', { name: /light warm paper surface/i }).click();
+    await expect(html).toHaveAttribute('data-theme', 'light');
+    await page.reload();
+    await expect(html).toHaveAttribute('data-theme', 'light');
+
+    await page.goto('/app/overview');
+    await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
+    await page.screenshot({
+      path: '../docs/design/screenshots/theme-parity/overview-light.png',
+      fullPage: false,
+    });
+
+    // Switch to Dark via Topbar theme dropdown and capture screenshot
+    await page.getByRole('button', { name: 'Change theme' }).click();
+    await page.getByRole('menuitemradio', { name: 'Dark' }).click();
+    await expect(html).toHaveAttribute('data-theme', 'dark');
+    await page.screenshot({
+      path: '../docs/design/screenshots/theme-parity/overview-dark.png',
+      fullPage: false,
+    });
+
+    // Switch via Command Palette to System
+    await page.keyboard.press('Control+k');
+    await page.getByPlaceholder(/search/i).fill('Theme: System');
+    await page.keyboard.press('Enter');
+    await expect(html).toHaveAttribute('data-theme', 'dark');
+
+    // Reduced motion collapses body transition duration
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const reducedDuration = await page.locator('body').evaluate((el) => {
+      return parseFloat(getComputedStyle(el).transitionDuration || '0');
+    });
+    expect(reducedDuration).toBeLessThanOrEqual(0.001);
+  });
+
+  test('Phase 2: Guided Tour is discoverable in Sidebar, Topbar account menu, Command Palette, and Settings', async ({
+    page,
+  }, testInfo) => {
+    await setupMockApp(page, { onboardingComplete: true });
+    await page.goto('/app/overview');
+
+    // 1. Sidebar Guided Tour entry launches tour (open mobile drawer if on mobile viewport)
+    if (testInfo.project.name === 'mobile') {
+      await page.getByRole('button', { name: /open navigation/i }).click();
+    }
+    await page.getByTestId('sidebar-guided-tour').click();
+    await expect(page.getByTestId('tour-spotlight')).toBeVisible();
+    await page.getByRole('button', { name: /skip|close|exit/i }).first().click();
+    await expect(page.getByTestId('tour-spotlight')).toBeHidden();
+
+    // 2. Command Palette Guided Tour entry launches tour
+    await page.keyboard.press('Control+k');
+    await page.getByPlaceholder(/search/i).fill('guided tour');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('tour-spotlight')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('tour-spotlight')).toBeHidden();
+
+    // 3. Topbar account menu Guided Tour entry launches tour (desktop)
+    await page.locator('[data-tour="user-menu"] button').first().click();
+    await page.getByRole('menuitem', { name: 'Guided tour' }).click();
+    await expect(page.getByTestId('tour-spotlight')).toBeVisible();
+    await page.keyboard.press('Escape');
+  });
+
+  test('Phase 4: Dashboard remains usable during async background sync and supports retry on failure', async ({
+    page,
+  }) => {
+    let syncCalls = 0;
+    let currentSyncStatus: 'queued' | 'failed' | 'completed' = 'queued';
+
+    await setupMockApp(page, { onboardingComplete: true });
+    await page.route('**/api/auth/sync-status*', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          sync: {
+            workspaceId: WS_ID,
+            status: currentSyncStatus,
+            organizationsSynced: currentSyncStatus === 'completed' ? 1 : 0,
+            repositoriesSynced: currentSyncStatus === 'completed' ? 2 : 0,
+            lastError: currentSyncStatus === 'failed' ? 'GitHub API rate limit exceeded' : null,
+            startedAt: '2026-12-15T00:00:00.000Z',
+            completedAt: currentSyncStatus === 'completed' ? '2026-12-15T00:00:05.000Z' : null,
+            updatedAt: '2026-12-15T00:00:05.000Z',
+          },
+        }),
+      })
+    );
+    await page.route('**/api/auth/sync', (route) => {
+      syncCalls += 1;
+      currentSyncStatus = 'completed';
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          syncedAt: '2026-12-15T00:00:06.000Z',
+          user: { login: 'gracehopper' },
+          workspaceId: WS_ID,
+          stats: { organizationsSynced: 1, repositoriesSynced: 2 },
+          organizations: [],
+          repositories: [],
+        }),
+      });
+    });
+
+    await page.goto('/app/overview');
+    await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
+    await expect(page.getByTestId('background-sync-banner')).toContainText(
+      'Syncing GitHub repositories in background'
+    );
+
+    // Transition to failed state and verify Retry sync button works
+    currentSyncStatus = 'failed';
+    await page.goto('/app/repositories');
+    await expect(page.getByText('Background repository sync failed')).toBeVisible();
+    await page.getByRole('button', { name: 'Retry sync' }).click();
+    await expect.poll(() => syncCalls).toBe(1);
+    await expect(page.getByText('Background repository sync failed')).toBeHidden();
+  });
+});

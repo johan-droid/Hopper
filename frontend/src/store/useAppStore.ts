@@ -33,7 +33,7 @@ interface UiState {
 export const useUiStore = create<UiState>()(
   persist(
     (set) => ({
-      theme: 'dark',
+      theme: 'system',
       sidebarCollapsed: false,
       commandPaletteOpen: false,
       feedbackModalOpen: false,
