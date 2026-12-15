@@ -51,7 +51,11 @@ export function errorHandlerMiddleware(
 ): void {
   const statusCode = err.statusCode || err.status || 500;
   const code = err.code || (statusCode === 404 ? 'NOT_FOUND' : statusCode >= 500 ? 'INTERNAL_ERROR' : 'BAD_REQUEST');
-  const message = err.message || 'An unexpected error occurred';
+  const isProduction = process.env.NODE_ENV === 'production';
+  const message =
+    isProduction && statusCode >= 500
+      ? 'An unexpected internal error occurred'
+      : err.message || 'An unexpected error occurred';
   const requestId = (res.getHeader('x-request-id') as string) || (req.headers['x-request-id'] as string) || 'unknown';
 
   if (statusCode >= 500) {
@@ -68,7 +72,7 @@ export function errorHandlerMiddleware(
       path: req.path,
       method: req.method,
       requestId,
-      ...(err.details ? { details: err.details } : {}),
+      ...(err.details && !(isProduction && statusCode >= 500) ? { details: err.details } : {}),
       ...(process.env.NODE_ENV === 'development' && statusCode >= 500 ? { stack: err.stack } : {}),
     },
   });

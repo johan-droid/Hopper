@@ -10,6 +10,7 @@ import { OrganizationRepository } from '../../db/repositories/organization.repos
 import { RepositoryRepository } from '../../db/repositories/repository.repository.js';
 import { FailureSignatureRepository } from '../../db/repositories/failure-signature.repository.js';
 import { WorkflowFailureRepository } from '../../db/repositories/workflow-failure.repository.js';
+import { assertSafeOutboundUrl } from '../../lib/security/ssrf-guard.js';
 
 /** Minimal structural job shape (queue-library agnostic). */
 interface Job<T> {
@@ -61,6 +62,11 @@ async function sendSlackAlert(
     return;
   }
 
+  const validatedUrl = await assertSafeOutboundUrl(slackWebhookUrl, {
+    allowedHosts: ['hooks.slack.com'],
+    skipDnsLookup: process.env.NODE_ENV === 'test',
+  });
+
   const severity = flakinessScore >= 90 ? 'critical' : 'warning';
 
   const message = {
@@ -98,7 +104,7 @@ async function sendSlackAlert(
     ],
   };
 
-  console.log(`[Slack Alert] Would send to webhook ${slackWebhookUrl.substring(0, 20)}...`);
+  console.log(`[Slack Alert] Would send to webhook ${validatedUrl.origin}/[REDACTED]`);
   console.log(`[Slack Alert] Message: ${JSON.stringify(message)}`);
 }
 

@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { z } from 'zod';
 import { WorkspaceRepository } from '../../db/repositories/workspace.repository.js';
 import { UserProfileRepository } from '../../db/repositories/user-profile.repository.js';
 import { OrganizationRepository } from '../../db/repositories/organization.repository.js';
@@ -8,6 +9,42 @@ import { requireWorkspaceRole } from '../middleware/rbac.js';
 import { ApiError } from '../middleware/error-handler.js';
 import { UserRole } from '../../db/types.js';
 import { recordWorkspaceAudit } from '../../lib/telemetry/event-recorder.js';
+
+const CreateWorkspaceSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Workspace name is required').max(120),
+    type: z.enum(['personal', 'organization']).optional().default('organization'),
+    description: z.string().max(500).nullable().optional(),
+    isPublic: z.boolean().optional().default(false),
+  })
+  .strict();
+
+const UpdateWorkspaceSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120).optional(),
+    description: z.string().max(500).nullable().optional(),
+    isPublic: z.boolean().optional(),
+  })
+  .strict();
+
+const AddMemberSchema = z
+  .object({
+    userId: z.string().uuid('Valid member userId UUID is required'),
+    role: z.enum(['owner', 'admin', 'developer', 'viewer']).optional().default('developer'),
+  })
+  .strict();
+
+const UpdateMemberRoleSchema = z
+  .object({
+    role: z.enum(['owner', 'admin', 'developer', 'viewer']),
+  })
+  .strict();
+
+const LinkOrgSchema = z
+  .object({
+    orgId: z.string().uuid('Valid orgId UUID is required'),
+  })
+  .strict();
 
 export function createWorkspaceRouter(
   workspaceRepo: WorkspaceRepository = new WorkspaceRepository(),
@@ -40,10 +77,11 @@ export function createWorkspaceRouter(
   // Create a new workspace
   router.post('/', auth, async (req: Request, res: Response, next) => {
     try {
-      const { name, type = 'organization', description, isPublic } = req.body;
-      if (!name || typeof name !== 'string' || name.trim().length === 0) {
-        throw ApiError.badRequest('Workspace name is required');
+      const parsed = CreateWorkspaceSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        throw ApiError.badRequest('Invalid workspace payload', parsed.error.flatten());
       }
+      const { name, type, description, isPublic } = parsed.data;
 
       if (!req.userProfileId) {
         const profile = await userProfileRepo.upsert({
@@ -114,7 +152,11 @@ export function createWorkspaceRouter(
     async (req: Request, res: Response, next) => {
       try {
         const id = req.params.id as string;
-        const { name, description, isPublic } = req.body;
+        const parsed = UpdateWorkspaceSchema.safeParse(req.body ?? {});
+        if (!parsed.success) {
+          throw ApiError.badRequest('Invalid workspace update payload', parsed.error.flatten());
+        }
+        const { name, description, isPublic } = parsed.data;
 
         const updated = await workspaceRepo.update(id, {
           name: name ? name.trim() : undefined,
@@ -179,16 +221,11 @@ export function createWorkspaceRouter(
     async (req: Request, res: Response, next) => {
       try {
         const id = req.params.id as string;
-        const { userId, role = 'developer' } = req.body;
-
-        if (!userId) {
-          throw ApiError.badRequest('userId is required');
+        const parsed = AddMemberSchema.safeParse(req.body ?? {});
+        if (!parsed.success) {
+          throw ApiError.badRequest('Invalid member payload', parsed.error.flatten());
         }
-
-        const validRoles: UserRole[] = ['owner', 'admin', 'developer', 'viewer'];
-        if (!validRoles.includes(role)) {
-          throw ApiError.badRequest(`Invalid role. Valid roles are: ${validRoles.join(', ')}`);
-        }
+        const { userId, role } = parsed.data;
 
         const member = await workspaceRepo.addMember({
           workspaceId: id,
@@ -222,12 +259,11 @@ export function createWorkspaceRouter(
       try {
         const id = req.params.id as string;
         const userId = req.params.userId as string;
-        const { role } = req.body;
-
-        const validRoles: UserRole[] = ['owner', 'admin', 'developer', 'viewer'];
-        if (!role || !validRoles.includes(role)) {
-          throw ApiError.badRequest(`Invalid role. Valid roles are: ${validRoles.join(', ')}`);
+        const parsed = UpdateMemberRoleSchema.safeParse(req.body ?? {});
+        if (!parsed.success) {
+          throw ApiError.badRequest('Invalid role payload', parsed.error.flatten());
         }
+        const { role } = parsed.data;
 
         const updated = await workspaceRepo.updateMemberRole(id, userId, role);
         await recordWorkspaceAudit({
@@ -324,11 +360,11 @@ export function createWorkspaceRouter(
     async (req: Request, res: Response, next) => {
       try {
         const id = req.params.id as string;
-        const { orgId } = req.body;
-
-        if (!orgId) {
-          throw ApiError.badRequest('orgId is required');
+        const parsed = LinkOrgSchema.safeParse(req.body ?? {});
+        if (!parsed.success) {
+          throw ApiError.badRequest('Invalid organization link payload', parsed.error.flatten());
         }
+        const { orgId } = parsed.data;
 
         const org = await orgRepo.findById(orgId);
         if (!org) {

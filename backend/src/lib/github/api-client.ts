@@ -13,6 +13,7 @@
  */
 
 import { GitHubRateLimiter, RequestPriority } from './rate-limiter.js';
+import { assertSafeOutboundUrl } from '../security/ssrf-guard.js';
 
 export interface GitHubRequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
@@ -246,6 +247,17 @@ export class GitHubApiClient {
       const location = response.headers.get('location');
       if (location) {
         const nextUrl = new URL(location, url).toString();
+        const isLocalTestHarness =
+          process.env.NODE_ENV === 'test' &&
+          /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(url);
+
+        if (!isLocalTestHarness) {
+          await assertSafeOutboundUrl(nextUrl, {
+            allowHttp: false,
+            skipDnsLookup: process.env.NODE_ENV === 'test',
+          });
+        }
+
         const nextHost = new URL(nextUrl).hostname;
 
         // Clone headers and remove Authorization if redirected to a different host

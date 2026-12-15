@@ -33,11 +33,12 @@ export function githubIdToUuid(githubId: number | string): string {
 }
 
 export function getGitHubClientId(): string {
-  return (
-    process.env.GITHUB_CLIENT_ID ||
-    process.env.GITHUB_APP_CLIENT_ID ||
-    'Ov23li5VvuBPsGAbWwif'
-  );
+  const configured =
+    process.env.GITHUB_CLIENT_ID || process.env.GITHUB_APP_CLIENT_ID;
+  if (!configured && process.env.NODE_ENV === 'production') {
+    throw new Error('GITHUB_CLIENT_ID or GITHUB_APP_CLIENT_ID must be configured in production');
+  }
+  return configured || 'Ov23li5VvuBPsGAbWwif';
 }
 
 export function getGitHubClientSecret(): string {
@@ -280,6 +281,7 @@ export function createSessionToken(
 
   const payloadB64 = Buffer.from(
     JSON.stringify({
+      jti: crypto.randomUUID(),
       sub: userId,
       user_id: userId,
       profile_id: userProfileId,

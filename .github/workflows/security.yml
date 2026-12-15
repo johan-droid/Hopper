@@ -55,3 +55,12 @@ jobs:
             exit 1
           fi
           echo "No tracked .env files."
+
+      - name: Verify security headers & CSP gate
+        run: |
+          set -euo pipefail
+          grep -q "Content-Security-Policy" frontend/next.config.mjs
+          grep -q "Content-Security-Policy" backend/src/server/middleware/security.ts
+          grep -q "csrfOriginProtectionMiddleware" backend/src/server/app.ts
+          grep -q "assertSafeOutboundUrl" backend/src/lib/github/api-client.ts
+          echo "Application security control gates verified."

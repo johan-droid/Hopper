@@ -2,6 +2,8 @@ import { Request, Response, NextFunction } from 'express';
 import crypto from 'node:crypto';
 import { ApiError } from './error-handler.js';
 import { UserProfileRepository } from '../../db/repositories/user-profile.repository.js';
+import { isJwtTokenRevoked } from '../../lib/security/session-revocation.js';
+import { recordTelemetryEvent } from '../../lib/telemetry/event-recorder.js';
 
 export interface AuthenticatedUser {
   id: string;
@@ -217,6 +219,16 @@ export function requireAuth(userProfileRepo?: UserProfileRepository) {
       }
 
       const payload = verifyJwtToken(token);
+
+      if (await isJwtTokenRevoked(token)) {
+        void recordTelemetryEvent({
+          eventName: 'security.revoked_token_rejected',
+          category: 'security',
+          status: 'rejected',
+          attributes: { sub: payload.sub },
+        });
+        throw ApiError.unauthorized('Session has been revoked');
+      }
 
       req.user = {
         id: payload.sub,

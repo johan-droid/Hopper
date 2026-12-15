@@ -4,6 +4,7 @@
  * current user session inspection, and full organization/repository sync.
  */
 
+import crypto from 'node:crypto';
 import { Router, Request, Response, NextFunction } from 'express';
 import {
   getGitHubOAuthUrl,
@@ -21,8 +22,29 @@ import { UserProfileRepository } from '../../db/repositories/user-profile.reposi
 import { WorkspaceRepository } from '../../db/repositories/workspace.repository.js';
 import { OrganizationRepository } from '../../db/repositories/organization.repository.js';
 import { RepositoryRepository } from '../../db/repositories/repository.repository.js';
-import { requireAuth } from '../middleware/auth.js';
+import { extractAuthToken, requireAuth, verifyJwtToken } from '../middleware/auth.js';
 import { ApiError } from '../middleware/error-handler.js';
+import { checkTenantRateLimit, claimWebhookDelivery } from '../../queue/coordination.js';
+import { revokeJwtToken } from '../../lib/security/session-revocation.js';
+import { recordTelemetryEvent } from '../../lib/telemetry/event-recorder.js';
+
+async function enforceAuthRateLimit(req: Request, bucket: string, maxRequests: number): Promise<void> {
+  const enforce = process.env.NODE_ENV !== 'test' || req.headers['x-enforce-rate-limit'] === 'true';
+  if (!enforce) return;
+
+  const clientKey = `auth:${bucket}:${req.ip || 'unknown'}`;
+  const { allowed } = await checkTenantRateLimit(clientKey, maxRequests, 60);
+  if (!allowed) {
+    await recordTelemetryEvent({
+      eventName: 'security.auth_rate_limited',
+      category: 'security',
+      status: 'blocked',
+      requestId: req.headers['x-request-id'] as string | undefined,
+      attributes: { bucket },
+    });
+    throw new ApiError(429, 'RATE_LIMIT_EXCEEDED', 'Too many authentication requests. Please retry shortly.');
+  }
+}
 
 // In-memory OAuth state cache (10 min expiry)
 const oauthStateCache = new Set<string>();
@@ -64,6 +86,8 @@ export function createAuthRouter(
    */
   router.get('/github/callback', async (req: Request, res: Response, next: NextFunction) => {
     try {
+      await enforceAuthRateLimit(req, 'oauth_callback', 30);
+
       const code = req.query.code as string;
       const state = req.query.state as string;
 
@@ -71,10 +95,34 @@ export function createAuthRouter(
         throw ApiError.badRequest('Missing GitHub authorization code');
       }
 
-      // Verify state: accepts cryptographically signed serverless state or cached state
-      const isStateValid = state && (verifySignedOAuthState(state) || oauthStateCache.has(state));
-      if (process.env.NODE_ENV === 'production' && (!state || !isStateValid)) {
-        throw ApiError.unauthorized('Invalid, expired, or tampered OAuth state parameter');
+      // Verify signed state in all non-test environments OR whenever a state parameter is supplied
+      const requireState = process.env.NODE_ENV !== 'test' || Boolean(state);
+      if (requireState) {
+        const isStateValid = Boolean(
+          state && (verifySignedOAuthState(state) || oauthStateCache.has(state))
+        );
+        if (!isStateValid) {
+          await recordTelemetryEvent({
+            eventName: 'security.oauth_state_invalid',
+            category: 'security',
+            status: 'rejected',
+            requestId: req.headers['x-request-id'] as string | undefined,
+          });
+          throw ApiError.unauthorized('Invalid, expired, or tampered OAuth state parameter');
+        }
+
+        // Single-use claim prevents replaying a valid signed state within its 10m TTL
+        const stateHash = crypto.createHash('sha256').update(state).digest('hex');
+        const singleUseClaim = await claimWebhookDelivery(`oauth_state:${stateHash}`, 600);
+        if (!singleUseClaim) {
+          await recordTelemetryEvent({
+            eventName: 'security.oauth_state_replay',
+            category: 'security',
+            status: 'rejected',
+            requestId: req.headers['x-request-id'] as string | undefined,
+          });
+          throw ApiError.unauthorized('OAuth state parameter has already been consumed');
+        }
       }
       if (state && oauthStateCache.has(state)) {
         oauthStateCache.delete(state);
@@ -193,6 +241,7 @@ export function createAuthRouter(
           throw ApiError.forbidden('Public Personal Access Token login is retired. Please authenticate via GitHub OAuth.');
         }
       }
+      await enforceAuthRateLimit(req, 'token_login', 20);
 
       const { token: ghToken } = req.body;
 
@@ -273,9 +322,21 @@ export function createAuthRouter(
 
   /**
    * POST /api/auth/logout
-   * Invalidates session cookie and terminates active session.
+   * Invalidates session cookie and revokes active JWT server-side.
    */
-  router.post('/logout', (_req: Request, res: Response) => {
+  router.post('/logout', async (req: Request, res: Response) => {
+    const token = extractAuthToken(req);
+    if (token) {
+      let exp: number | undefined;
+      try {
+        const claims = verifyJwtToken(token);
+        exp = claims.exp;
+      } catch {
+        // Still record hash even if already near expiry
+      }
+      await revokeJwtToken(token, exp, req.userProfileId);
+    }
+
     res.clearCookie('hopper_session', {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
@@ -296,6 +357,7 @@ export function createAuthRouter(
       if (isProduction) {
         throw ApiError.forbidden('Development authentication is disabled in production environments');
       }
+      await enforceAuthRateLimit(req, 'dev_login', 20);
 
       const login = (req.body?.login as string) || 'johan-droid';
       const ghUser = await fetchGitHubUser(`gho_dev_${login}`);
@@ -405,6 +467,7 @@ export function createAuthRouter(
    */
   router.post('/sync', auth, async (req: Request, res: Response, next: NextFunction) => {
     try {
+      await enforceAuthRateLimit(req, 'sync', 15);
       if (!req.userProfileId) {
         throw ApiError.unauthorized('Authenticated profile not resolved');
       }

@@ -22,6 +22,12 @@ export function securityHeadersMiddleware(_req: Request, res: Response, next: Ne
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
   }
 
+  // Restrict powerful browser capabilities on API responses
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+
+  // Strict non-executable Content-Security-Policy for JSON/API responses
+  res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; sandbox");
+
   // Remove fingerprinting headers
   res.removeHeader('X-Powered-By');
 

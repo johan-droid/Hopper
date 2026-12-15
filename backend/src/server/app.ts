@@ -24,6 +24,10 @@ import { DiagnosticReportRepository } from '../db/repositories/diagnostic-report
 import { WorkspaceRepository } from '../db/repositories/workspace.repository.js';
 import { UserProfileRepository } from '../db/repositories/user-profile.repository.js';
 import { securityHeadersMiddleware } from './middleware/security.js';
+import {
+  sanitizePrototypeMiddleware,
+  csrfOriginProtectionMiddleware,
+} from './middleware/request-hardening.js';
 import { errorHandlerMiddleware } from './middleware/error-handler.js';
 import { createWebhooksRouter } from './routes/webhooks.js';
 import { createBillingRouter } from './routes/billing.js';
@@ -205,6 +209,8 @@ export function createApp(options: CreateAppOptions = {}) {
     })
   );
   app.use(express.urlencoded({ extended: false, limit: '256kb' }));
+  app.use(sanitizePrototypeMiddleware);
+  app.use(csrfOriginProtectionMiddleware);
 
   // Repositories are stateless wrappers over the shared pool.
   const orgRepo = new OrganizationRepository();

@@ -1,29 +1,28 @@
 # Hopper — STRIDE Threat Model & Attack Surface Inventory (`THREAT_MODEL.md`)
 
-> **Scope:** `johan-droid/Hopper` (Next.js frontend, Express API, PostgreSQL + pgvector, Background Workers, AI Gateway)  
-> **Last Updated:** December 5, 2026
+> **Scope:** `johan-droid/Hopper` (Next.js frontend, Express API, PostgreSQL 16 + pgvector, Durable Queue Workers, AI Gateway)  
+> **Standard:** OWASP ASVS 5.0.0 Level 2  
+> **Last Updated:** December 15, 2026
 
 ---
 
-## 1. Trust Boundaries & Data Flows
+## 1. Threat Actors & Assets
 
-1. **Browser ↔ Next.js / Express API**: Untrusted client input; authenticated via `Authorization: Bearer <jwt>` or `hopper_session` HttpOnly cookie.
-2. **GitHub / Stripe ↔ `/api/webhooks/*`**: External signed webhooks; authenticated via constant-time HMAC-SHA256 (`X-Hub-Signature-256`) or Stripe signature (`Stripe-Signature`) over raw body buffer (`req.rawBody`).
-3. **Express API / Worker ↔ PostgreSQL (`hopper_app`)**: Enforced by PostgreSQL Row-Level Security (`FORCE ROW LEVEL SECURITY`) and `app.current_user_id` / `app.current_workspace_id` session variables.
-4. **AI Gateway ↔ External LLM Providers (Groq, NVIDIA NIM, Anthropic, OpenAI)**: Untrusted CI logs are scrubbed via `SecretScrubber` and wrapped in `<UNTRUSTED_CI_LOG>` delimiters before leaving Hopper.
+- **Threat Actors:** Unauthenticated external attackers, authenticated malicious users in another workspace, low-privilege (`viewer`/`developer`) members attempting escalation, compromised OAuth/webhook inputs, malicious CI workflow log authors, and malicious outbound redirect servers.
+- **High-Value Assets:** GitHub App private keys & webhooks secrets, Supabase/JWT signing keys, `hopper_encryption_key`, user session JWTs, cross-tenant CI terminal logs/diagnostics, Stripe customer/billing records, and `workspace_audit_logs`.
 
 ---
 
-## 2. STRIDE Threat Analysis
+## 2. STRIDE Matrix & Mitigated Controls
 
-| Category | Threat | Affected Boundary | Existing Control | Gap / Remediation |
+| Category | Threat Vector | Boundary | Status | Mitigating Control |
 |---|---|---|---|---|
-| **Spoofing** | Forged JWT or `alg: none` token | `auth.ts` (`verifyJwtToken`) | Strict `HS256`/`RS256`/`ES256` allowlist, timing-safe HMAC, fails closed in prod | Covered by `auth-verification.test.ts` & `phase14-adversarial.test.ts` |
-| **Spoofing** | OAuth CSRF / open redirect | `routes/auth.ts` | HMAC-signed stateless `state`; `redirect_uri` query ignored | Covered by `github-auth-sync.test.ts` |
-| **Tampering** | Cross-tenant IDOR / BOLA on repos, workspaces, onboarding | `routes/*`, PostgreSQL RLS | `requireWorkspaceRole`, `workspaceRepo` checks, `FORCE ROW LEVEL SECURITY` | Add `requireAuth` + org ownership check on `POST /api/billing/checkout`; enforce RLS on new `user_onboarding_states` table |
-| **Tampering** | Prompt injection via CI logs / PR metadata | `diagnose.ts`, `ai/gateway/` | `<UNTRUSTED_CI_LOG>` delimiters, Zod output schema validation, no shell execution | Covered by `ai-gateway.test.ts`; document non-completeness of prompt-only defenses |
-| **Repudiation** | Duplicate webhook replay / double diagnosis | `routes/webhooks.ts`, `coordination.ts` | `claimWebhookDelivery` durable dedup + `hopper_job_queue` idempotency key | Covered by `webhook.test.ts` & `queue.test.ts` |
-| **Info Disclosure** | Secrets in CI logs sent to DB or LLM | `parser/secret-scrubber.ts` | Regex scrubbing of AWS keys, GitHub PATs, DB URIs, PEM blocks | Covered by `scrubber.test.ts`; onboarding state must never store tokens/secrets |
-| **Info Disclosure** | Onboarding state leaking across users/workspaces | `/api/onboarding` | N/A (new) | Scope `user_onboarding_states` to authenticated `req.userProfileId` + RLS `FORCE ROW LEVEL SECURITY` |
-| **DoS** | Oversized payloads or ad-hoc diagnosis flood | `app.ts`, `routes/diagnose.ts` | `1mb` JSON limit, `500KB` rawLog limit, 15/min IP limiter | Standardize error responses on `adhoc` |
-| **Elevation** | Unauthenticated checkout or arbitrary redirect URLs | `routes/billing.ts` | None on `/checkout` at baseline | **Remediate**: Require `requireAuth`, validate `orgId` membership, validate `successUrl`/`cancelUrl` origin |
+| **Spoofing** | Forged JWT, `alg: none`, or reused JWT after logout | `middleware/auth.ts`, `session-revocation.ts` | **PASS** | Strict `HS256`/`RS256`/`ES256` allowlist + timing-safe HMAC + `hopper_revoked_tokens` server-side revocation (`0018`) |
+| **Spoofing** | OAuth CSRF / replay of valid `state` parameter within 10m TTL | `routes/auth.ts`, `user-auth.ts` | **PASS** | Non-test `state` required + single-use claim (`oauth_state:<sha256>`) via `claimWebhookDelivery` |
+| **Tampering** | Cross-tenant IDOR / BOLA across orgs, repos, failures, billing, telemetry | `tenant-access.ts`, `routes/*`, Postgres RLS | **PASS** | Fail-closed workspace/org/repo authorization helpers + `FORCE ROW LEVEL SECURITY` + `hopper_app` role |
+| **Tampering** | Cross-site cookie mutation (CSRF) & prototype pollution (`__proto__`) | `request-hardening.ts`, `workspaces.ts` | **PASS** | `csrfOriginProtectionMiddleware` on cookie mutations + recursive `sanitizePrototypeMiddleware` + `.strict()` Zod schemas |
+| **Repudiation** | Webhook replay, missing audit trail on admin actions | `webhooks.ts`, `event-recorder.ts`, `0017` | **PASS** | HMAC constant-time check + durable dedup + `workspace_audit_logs` on workspace/member/profile/billing mutations |
+| **Info Disclosure** | Production SQL/stack trace leakage, secret leakage in telemetry/logs | `error-handler.ts`, `secret-scrubber.ts`, `event-recorder.ts` | **PASS** | Production `5xx` redaction, recursive credential key redaction, `scrubSecrets`, sanitized `/api/organizations` |
+| **Info Disclosure** | Outbound redirect / webhook SSRF (`169.254.169.254`, RFC1918, IPv6 loopback) | `ssrf-guard.ts`, `api-client.ts`, `slack-alert.processor.ts` | **PASS** | `assertSafeOutboundUrl` IPv4/IPv6 CIDR & DNS rebinding check before redirect/webhook calls |
+| **DoS** | Brute-force auth requests & oversized payloads | `routes/auth.ts`, `routes/diagnose.ts`, `app.ts` | **PASS** | Per-IP rate limits on auth routes (`429`), 15/min on `/diagnose/adhoc`, 1MB JSON / 500KB log ceiling |
+| **Elevation** | Developer/viewer updating workspace settings, reading audit logs, or billing | `rbac.ts`, `telemetry.ts`, `billing.ts` | **PASS** | `owner`/`admin` role gate on billing checkout, audit logs, workspace updates, and member mutations |
