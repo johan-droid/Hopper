@@ -49,7 +49,7 @@ const seedAuthenticatedShell = async (page: Page) => {
 
   await page.route('**/api/**', async (route) => {
     const url = route.request().url();
-    if (url.includes('/api/auth/me')) {
+    if (url.includes('/api/auth/me') || url.includes('/api/auth/session')) {
       return route.fulfill({
         status: 200,
         contentType: 'application/json',

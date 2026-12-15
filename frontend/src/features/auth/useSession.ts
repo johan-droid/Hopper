@@ -211,36 +211,40 @@ export function useSessionBootstrap(): void {
         }
       }
 
-      // 2. Authoritative check: verify session with backend via HttpOnly cookie or stored token
+      // 2. Authoritative check: verify session with backend via HttpOnly cookie or stored token.
+      // Uses non-throwing `/api/auth/session` so anonymous public visitors do not trigger console 401s.
       const storedToken = typeof window !== 'undefined' ? localStorage.getItem('hopper_auth_token') : null;
       try {
-        const authMe = await api.getAuthMe();
-        if (active && (authMe.success || authMe.authenticated)) {
-          const resolvedWorkspaceId = authMe.currentWorkspaceId ?? authMe.currentWorkspace?.id ?? null;
+        const authSession = await api.getAuthSession();
+        if (active && authSession.authenticated && authSession.user) {
+          const resolvedWorkspaceId = authSession.currentWorkspaceId ?? authSession.currentWorkspace?.id ?? null;
           const hopperSession = buildHopperSession(
             storedToken || 'cookie-session',
-            authMe.user,
-            authMe.profile,
+            authSession.user,
+            authSession.profile,
             resolvedWorkspaceId
           );
 
-          // Seed React Query cache from /api/auth/me so WorkspaceProvider renders immediately without extra roundtrips
-          if (authMe.workspaces && authMe.workspaces.length > 0) {
+          // Seed React Query cache from /api/auth/session so WorkspaceProvider renders immediately without extra roundtrips
+          if (authSession.workspaces && authSession.workspaces.length > 0) {
             queryClient.setQueryData(queryKeys.workspaces(hopperSession.user.id), {
               success: true,
-              count: authMe.workspaces.length,
-              workspaces: authMe.workspaces,
+              count: authSession.workspaces.length,
+              workspaces: authSession.workspaces,
             });
           }
-          if (authMe.profile) {
+          if (authSession.profile) {
             queryClient.setQueryData(queryKeys.profile(hopperSession.user.id), {
               success: true,
-              profile: authMe.profile,
+              profile: authSession.profile,
             });
           }
 
           setSession(hopperSession);
           return;
+        }
+        if (storedToken && typeof window !== 'undefined') {
+          localStorage.removeItem('hopper_auth_token');
         }
       } catch {
         // If server verification fails, clear any stale stored token unless still unexpired locally

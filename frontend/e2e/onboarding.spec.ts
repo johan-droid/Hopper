@@ -51,7 +51,7 @@ async function setupMockApi(page: Page, options: { userId?: string; trackAdhoc?:
     const url = req.url();
     const method = req.method();
 
-    if (url.includes('/api/auth/me')) {
+    if (url.includes('/api/auth/me') || url.includes('/api/auth/session')) {
       return route.fulfill({
         status: 200,
         contentType: 'application/json',

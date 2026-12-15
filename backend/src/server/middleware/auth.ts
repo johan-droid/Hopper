@@ -201,6 +201,60 @@ export function extractAuthToken(req: Request): string | null {
   return null;
 }
 
+async function authenticateRequest(req: Request, profileRepo: UserProfileRepository): Promise<boolean> {
+  const token = extractAuthToken(req);
+  if (!token) return false;
+
+  const payload = verifyJwtToken(token);
+
+  if (await isJwtTokenRevoked(token)) {
+    void recordTelemetryEvent({
+      eventName: 'security.revoked_token_rejected',
+      category: 'security',
+      status: 'rejected',
+      attributes: { sub: payload.sub },
+    });
+    throw ApiError.unauthorized('Session has been revoked');
+  }
+
+  req.user = {
+    id: payload.sub,
+    email: payload.email,
+    role: payload.role || 'authenticated',
+    login: payload.login || payload.user_metadata?.user_name || (payload.email ? payload.email.split('@')[0] : 'user'),
+    github_user_id: payload.github_user_id,
+    avatar_url: payload.avatar_url || payload.user_metadata?.avatar_url,
+    app_metadata: payload.app_metadata,
+    user_metadata: payload.user_metadata,
+  };
+
+  // Resolve linked UserProfile ID if available, or auto-upsert
+  try {
+    let profile = payload.profile_id ? await profileRepo.findById(payload.profile_id) : null;
+    if (!profile) {
+      profile = await profileRepo.findByUserId(payload.sub);
+    }
+    if (!profile && req.user.login) {
+      profile = await profileRepo.findByUsername(req.user.login);
+    }
+    if (!profile) {
+      profile = await profileRepo.upsert({
+        userId: payload.sub,
+        username: req.user.login,
+        fullName: payload.name || req.user.login,
+        avatarUrl: req.user.avatar_url,
+      });
+    }
+    if (profile) {
+      req.userProfileId = profile.id;
+    }
+  } catch (_dbErr) {
+    // Tolerant to offline/unseeded database
+  }
+
+  return true;
+}
+
 /**
  * Authentication Middleware.
  * Enforces valid Hopper / Supabase JWT token via Authorization Bearer header
@@ -212,59 +266,10 @@ export function requireAuth(userProfileRepo?: UserProfileRepository) {
 
   return async (req: Request, _res: Response, next: NextFunction) => {
     try {
-      const token = extractAuthToken(req);
-
-      if (!token) {
+      const authenticated = await authenticateRequest(req, profileRepo);
+      if (!authenticated) {
         throw ApiError.unauthorized('Missing or malformed Authorization header');
       }
-
-      const payload = verifyJwtToken(token);
-
-      if (await isJwtTokenRevoked(token)) {
-        void recordTelemetryEvent({
-          eventName: 'security.revoked_token_rejected',
-          category: 'security',
-          status: 'rejected',
-          attributes: { sub: payload.sub },
-        });
-        throw ApiError.unauthorized('Session has been revoked');
-      }
-
-      req.user = {
-        id: payload.sub,
-        email: payload.email,
-        role: payload.role || 'authenticated',
-        login: payload.login || payload.user_metadata?.user_name || (payload.email ? payload.email.split('@')[0] : 'user'),
-        github_user_id: payload.github_user_id,
-        avatar_url: payload.avatar_url || payload.user_metadata?.avatar_url,
-        app_metadata: payload.app_metadata,
-        user_metadata: payload.user_metadata,
-      };
-
-      // Resolve linked UserProfile ID if available, or auto-upsert
-      try {
-        let profile = payload.profile_id ? await profileRepo.findById(payload.profile_id) : null;
-        if (!profile) {
-          profile = await profileRepo.findByUserId(payload.sub);
-        }
-        if (!profile && req.user.login) {
-          profile = await profileRepo.findByUsername(req.user.login);
-        }
-        if (!profile) {
-          profile = await profileRepo.upsert({
-            userId: payload.sub,
-            username: req.user.login,
-            fullName: payload.name || req.user.login,
-            avatarUrl: req.user.avatar_url,
-          });
-        }
-        if (profile) {
-          req.userProfileId = profile.id;
-        }
-      } catch (_dbErr) {
-        // Tolerant to offline/unseeded database
-      }
-
       next();
     } catch (err) {
       next(err);
@@ -274,27 +279,18 @@ export function requireAuth(userProfileRepo?: UserProfileRepository) {
 
 /**
  * Optional Authentication Middleware.
- * Decodes user token if provided, but does not block if unauthenticated.
+ * Verifies JWT signature, claims, revocation, and profile when present,
+ * and clears identity cleanly when missing, invalid, expired, or revoked.
  */
-export function optionalAuth() {
+export function optionalAuth(userProfileRepo?: UserProfileRepository) {
+  const profileRepo = userProfileRepo || new UserProfileRepository();
+
   return async (req: Request, _res: Response, next: NextFunction) => {
-    const token = extractAuthToken(req);
-    if (token) {
-      try {
-        const payload = verifyJwtToken(token);
-        if (payload.sub) {
-          req.user = {
-            id: payload.sub,
-            email: payload.email,
-            role: payload.role || 'authenticated',
-            login: payload.login || (payload.email ? payload.email.split('@')[0] : 'user'),
-            github_user_id: payload.github_user_id,
-            avatar_url: payload.avatar_url,
-          };
-        }
-      } catch (_err) {
-        // Discard invalid token in optional mode
-      }
+    try {
+      await authenticateRequest(req, profileRepo);
+    } catch {
+      req.user = undefined;
+      req.userProfileId = undefined;
     }
     next();
   };

@@ -338,6 +338,29 @@ export const api = {
     );
   },
 
+  getAuthSession: (): Promise<{
+    success?: boolean;
+    authenticated: boolean;
+    user: Record<string, any> | null;
+    profile: UserProfile | null;
+    currentWorkspaceId?: string | null;
+    currentWorkspace?: Workspace | null;
+    workspaces: Workspace[];
+  }> =>
+    request(
+      '/api/auth/session',
+      { method: 'GET' },
+      z.object({
+        success: z.boolean().optional(),
+        authenticated: z.boolean(),
+        user: z.record(z.string(), z.any()).nullable().optional().default(null),
+        profile: UserProfileSchema.nullable().optional().default(null),
+        currentWorkspaceId: z.string().nullable().optional(),
+        currentWorkspace: WorkspaceSchema.nullable().optional(),
+        workspaces: z.array(WorkspaceSchema).optional().default([]),
+      })
+    ),
+
   getAuthMe: (): Promise<{
     success?: boolean;
     authenticated?: boolean;

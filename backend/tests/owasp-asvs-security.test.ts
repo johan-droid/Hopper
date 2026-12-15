@@ -85,6 +85,22 @@ describe('OWASP ASVS 5.0.0 Level 2 Security Hardening Suite', () => {
       expect(reusedRes.status).toBe(401);
       const reusedBody = (await reusedRes.json()) as any;
       expect(reusedBody.error?.message).toMatch(/revoked/i);
+
+      // Verify GET /api/auth/session fails closed to authenticated:false for revoked & anonymous callers
+      // with private no-store caching, while GET /api/auth/me stays strictly 401
+      const anonSession = await fetch(`${baseUrl}/api/auth/session`);
+      expect(anonSession.status).toBe(200);
+      expect(anonSession.headers.get('cache-control')).toContain('no-store');
+      expect(((await anonSession.json()) as any).authenticated).toBe(false);
+
+      const revokedSession = await fetch(`${baseUrl}/api/auth/session`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(revokedSession.status).toBe(200);
+      expect(((await revokedSession.json()) as any).authenticated).toBe(false);
+
+      const anonMe = await fetch(`${baseUrl}/api/auth/me`);
+      expect(anonMe.status).toBe(401);
     });
 
     it('rejects tampered OAuth state and blocks single-use state replay', async () => {

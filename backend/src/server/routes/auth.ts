@@ -22,7 +22,7 @@ import { UserProfileRepository } from '../../db/repositories/user-profile.reposi
 import { WorkspaceRepository } from '../../db/repositories/workspace.repository.js';
 import { OrganizationRepository } from '../../db/repositories/organization.repository.js';
 import { RepositoryRepository } from '../../db/repositories/repository.repository.js';
-import { extractAuthToken, requireAuth, verifyJwtToken } from '../middleware/auth.js';
+import { extractAuthToken, optionalAuth, requireAuth, verifyJwtToken } from '../middleware/auth.js';
 import { ApiError } from '../middleware/error-handler.js';
 import { checkTenantRateLimit, claimWebhookDelivery } from '../../queue/coordination.js';
 import { revokeJwtToken } from '../../lib/security/session-revocation.js';
@@ -425,37 +425,83 @@ export function createAuthRouter(
     }
   });
 
+  const buildSessionPayload = async (req: Request) => {
+    const [profile, workspaces] = req.userProfileId
+      ? await Promise.all([
+          userProfileRepo.findById(req.userProfileId),
+          workspaceRepo.listByUserId(req.userProfileId),
+        ])
+      : [null, []];
+
+    const preferredWorkspaceId = profile?.current_workspace_id ?? null;
+    const currentWorkspace =
+      (preferredWorkspaceId
+        ? workspaces.find((w) => w.id === preferredWorkspaceId) ??
+          (await workspaceRepo.findById(preferredWorkspaceId))
+        : null) ||
+      workspaces[0] ||
+      null;
+
+    return {
+      success: true,
+      authenticated: true,
+      user: req.user,
+      profile,
+      currentWorkspaceId: currentWorkspace?.id ?? preferredWorkspaceId,
+      currentWorkspace,
+      workspaces,
+    };
+  };
+
   /**
-   * GET /api/auth/me
-   * Inspect currently authenticated GitHub session.
+   * GET /api/auth/session
+   * Non-throwing session probe for browser bootstrap. Returns HTTP 200 with
+   * `authenticated: false` for anonymous, invalid, expired, or revoked sessions
+   * so public routes never emit console 401 noise while keeping `/api/auth/me` strict.
    */
-  router.get('/me', auth, async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/session', optionalAuth(userProfileRepo), async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Vary', 'Authorization, Cookie');
+
+    if (!req.user) {
+      res.json({
+        success: true,
+        authenticated: false,
+        user: null,
+        profile: null,
+        currentWorkspaceId: null,
+        currentWorkspace: null,
+        workspaces: [],
+      });
+      return;
+    }
+
     try {
-      const [profile, workspaces] = req.userProfileId
-        ? await Promise.all([
-            userProfileRepo.findById(req.userProfileId),
-            workspaceRepo.listByUserId(req.userProfileId),
-          ])
-        : [null, []];
-
-      const preferredWorkspaceId = profile?.current_workspace_id ?? null;
-      const currentWorkspace =
-        (preferredWorkspaceId
-          ? workspaces.find((w) => w.id === preferredWorkspaceId) ??
-            (await workspaceRepo.findById(preferredWorkspaceId))
-          : null) ||
-        workspaces[0] ||
-        null;
-
+      const payload = await buildSessionPayload(req);
+      res.json(payload);
+    } catch {
       res.json({
         success: true,
         authenticated: true,
         user: req.user,
-        profile,
-        currentWorkspaceId: currentWorkspace?.id ?? preferredWorkspaceId,
-        currentWorkspace,
-        workspaces,
+        profile: null,
+        currentWorkspaceId: null,
+        currentWorkspace: null,
+        workspaces: [],
       });
+    }
+  });
+
+  /**
+   * GET /api/auth/me
+   * Inspect currently authenticated GitHub session (fails closed with 401 when unauthenticated).
+   */
+  router.get('/me', auth, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Vary', 'Authorization, Cookie');
+      const payload = await buildSessionPayload(req);
+      res.json(payload);
     } catch (err) {
       next(err);
     }

@@ -154,7 +154,7 @@ async function seedApiEnvironment(page: Page) {
       });
     }
 
-    if (pathname === '/api/auth/me') {
+    if (pathname === '/api/auth/me' || pathname === '/api/auth/session') {
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
