@@ -35,11 +35,20 @@
     box-shadow: var(--lh-shadow-dark);
   }
 
+  /* The login specimen panel: forest ground in both themes. */
+  .lh-panel {
+    color: rgb(var(--lh-on-panel));
+    background-color: rgb(var(--lh-panel));
+    border: 1px solid rgb(var(--lh-on-panel) / 0.16);
+    border-radius: 3px;
+    box-shadow: var(--lh-shadow-dark);
+  }
+
   /* Pixel grid ground: 32px cells, fading from the top-left. */
   .lh-grid {
     background-image:
-      linear-gradient(to right, rgb(var(--lh-ink) / 0.055) 1px, transparent 1px),
-      linear-gradient(to bottom, rgb(var(--lh-ink) / 0.055) 1px, transparent 1px);
+      linear-gradient(to right, rgb(var(--lh-rule) / 0.055) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(var(--lh-rule) / 0.055) 1px, transparent 1px);
     background-size: 32px 32px;
     -webkit-mask-image: radial-gradient(78% 72% at 24% 12%, black 0%, transparent 78%);
     mask-image: radial-gradient(78% 72% at 24% 12%, black 0%, transparent 78%);
@@ -172,6 +181,46 @@
     );
     padding-inline: 0.08em;
     margin-inline: -0.08em;
+  }
+
+  .hop-landing[data-theme='dark'] .lh-highlight {
+    background-image: linear-gradient(
+      to top,
+      rgb(var(--lh-lime) / 0.22) 0%,
+      rgb(var(--lh-lime) / 0.22) 42%,
+      transparent 42%
+    );
+  }
+
+  /* Login theme toggle: the incoming theme unfurls as a circle from the
+     toggle button. The coordinates come from AuthScreen's click handler. */
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+
+  ::view-transition-old(root) {
+    z-index: 1;
+  }
+
+  ::view-transition-new(root) {
+    z-index: 2;
+    animation: lh-theme-reveal 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    clip-path: circle(var(--lh-reveal-r, 0px) at var(--lh-reveal-x, 50%) var(--lh-reveal-y, 50%));
+  }
+
+  @keyframes lh-theme-reveal {
+    from {
+      clip-path: circle(0px at var(--lh-reveal-x, 50%) var(--lh-reveal-y, 50%));
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+      animation: none;
+    }
   }
 
   /* The emphasised card: same body, a deeper offset shadow. */

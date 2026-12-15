@@ -52,6 +52,33 @@ test.describe('public routes', () => {
     await expect(page.locator('input[type="email"]')).toHaveCount(0);
   });
 
+  test('sign-in page toggles between white and black themes and remembers the choice', async ({
+    page,
+  }) => {
+    await page.goto('/login');
+    const root = page.locator('[data-auth-state]');
+    await expect(root).toHaveAttribute('data-theme', 'light');
+    const surface = () =>
+      root.evaluate((el) => getComputedStyle(el).backgroundColor);
+
+    await page.getByRole('button', { name: /switch to black theme/i }).click();
+    await expect(root).toHaveAttribute('data-theme', 'dark');
+    await expect.poll(surface).not.toBe('rgb(246, 243, 232)');
+
+    await page.reload();
+    await expect(root).toHaveAttribute('data-theme', 'dark');
+
+    await page.getByRole('button', { name: /switch to white theme/i }).click();
+    await expect(root).toHaveAttribute('data-theme', 'light');
+  });
+
+  test('theme toggle switches instantly under reduced motion', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/login');
+    await page.getByRole('button', { name: /switch to black theme/i }).click();
+    await expect(page.locator('[data-auth-state]')).toHaveAttribute('data-theme', 'dark');
+  });
+
   test('/signup routes directly to the unified GitHub sign-in experience', async ({ page }) => {
     await page.goto('/signup');
     await expect(page.getByRole('heading', { name: /create your hopper account/i })).toBeVisible();

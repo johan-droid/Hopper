@@ -36,4 +36,35 @@
     --lh-shadow: 4px 4px 0 rgb(21 33 25 / 0.14);
     --lh-shadow-lift: 6px 6px 0 rgb(21 33 25 / 0.18);
     --lh-shadow-dark: 4px 4px 0 rgb(0 0 0 / 0.38);
+
+    /* Login surface: semantic pairs that swap between the paper (white) and
+       forest-black themes. The specimen panel stays dark in both. */
+    --lh-surface: var(--lh-paper);
+    --lh-surface-2: var(--lh-paper-2);
+    --lh-rule: var(--lh-ink);
+    --lh-on-surface: var(--lh-ink);
+    --lh-on-surface-2: var(--lh-ink-2);
+    --lh-on-surface-3: var(--lh-ink-3);
+    --lh-panel: var(--lh-fern);
+    --lh-panel-2: var(--lh-fern-2);
+    --lh-on-panel: var(--lh-paper);
+    --lh-on-panel-2: var(--lh-paper-dim);
+    --lh-on-lime: var(--lh-ink);
+    --lh-alert: var(--lh-rust);
+  }
+
+  .hop-landing[data-theme='dark'] {
+    color-scheme: dark;
+    --lh-surface: 10 20 15;
+    --lh-surface-2: 20 38 28;
+    --lh-rule: 246 243 232;
+    --lh-on-surface: 246 243 232;
+    --lh-on-surface-2: 206 216 200;
+    --lh-on-surface-3: 146 164 146;
+    --lh-panel: 18 38 27;
+    --lh-panel-2: 27 56 38;
+    --lh-on-panel: 246 243 232;
+    --lh-on-panel-2: 178 196 172;
+    --lh-alert: 232 146 122;
+    --lh-focus: 198 222 92;
   }

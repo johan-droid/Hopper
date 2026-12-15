@@ -40,6 +40,14 @@ The local development environment is 100% self-contained (requiring only Postgre
 > `#security` section; nav, hero specimen plate, capabilities bento, pricing,
 > FAQ, CTA and footer restyled; favicon/Apple icon/OG image replaced. Copy facts,
 > anchors, demo `data-*` hooks and pricing numbers are unchanged.
+>
+> **Login on the brand surface (December 15, 2026):** `/login` and `/signup`
+> (`AuthScreen.tsx`) now use the same `.hop-landing` tokens, with semantic
+> surface/panel pairs in `tokens.css` so a **white ↔ black theme toggle** can flip
+> the page while keeping the specimen panel dark. The toggle persists in
+> `localStorage` (`hopper_auth_theme`) and, where the View Transitions API is
+> available and motion is allowed, reveals the new theme as a circle growing from
+> the button; reduced motion switches instantly. `:root --accent` is untouched.
 
 > **Layered UI transformation (December 5, 2026):** the frontend was rebuilt on
 > an explicit depth ladder (ambient → structure → surfaces → focus → floating →
@@ -76,7 +84,7 @@ The local development environment is 100% self-contained (requiring only Postgre
 | **Next.js 16 App Router** | **WORKING** | `frontend/app/` (20 build routes) | `next build` compilation check (0 errors) |
 | **Marketing Landing Page** | **WORKING** | `frontend/src/features/marketing/` (sections in `landing/`, `tokens.css`, `landing.css`, `brand.tsx`) | Own brand surface: paper/forest/lime tokens scoped to `.hop-landing`, pixel grasshopper mark + wordmark + favicon/OG assets in `frontend/public/brand/`, hero specimen plate with the live `DiagnosisDemo`, `#security` section, pricing/FAQ/CTA/footer restyled; `sloplint --kept` 0 FAIL (1 pre-existing WARN), lint + vitest (58) + backend (375) + `next build` + Playwright (79) pass |
 | **Overview Dashboard (health-led)** | **WORKING** | `frontend/src/features/overview/OverviewPage.tsx`, `overview/health.ts`, `frontend/src/components/ui/Chart.tsx` | Graph-first redesign: health verdict + ring, area trend chart with 7/14/30-day window, stacked category band, repeat-signature meters; dependency-free SVG charts with sr-only data tables; verdict logic unit-tested in `health.test.ts`; tsc + vitest (43) + `next build` + Playwright app-shell/visual suites pass |
-| **Login Page (GitHub OAuth)** | **WORKING** | `frontend/app/login/page.tsx` (Next-native) | "Sign in with GitHub" over `/api/auth/github`, code exchange, sanitized redirect; Hallmark gateway layout (one action tile + a handshake panel of grant/private notes); tsc + vitest + Playwright pass |
+| **Login Page (GitHub OAuth)** | **WORKING** | `frontend/app/login/page.tsx`, `frontend/src/features/auth/AuthScreen.tsx` (Next-native) | "Sign in with GitHub" over `/api/auth/github`, code exchange, sanitized redirect; public brand surface (paper/forest/lime, pixel grasshopper specimen panel) with a persisted white ↔ black theme toggle (View Transition circle reveal, reduced-motion fallback); tsc + vitest + Playwright pass |
 | **HttpOnly Cookie Sessions** | **WORKING** | `backend/src/server/routes/auth.ts`, `frontend/src/features/auth/useSession.ts` | Eliminates tokens in URL; verified cookie extraction |
 | **Adaptive Onboarding & Tours** | **WORKING** | `backend/src/server/routes/onboarding.ts`, `backend/supabase/migrations/0015_onboarding_guidance_state.sql`, `frontend/src/features/onboarding/` | Welcome modal, 10-stage cross-route spotlight tour + completion screen, keyboard nav (`ArrowRight`/`ArrowLeft`/`Escape`/`Tab`), contextual first-visit banners (`ContextualGuideBanner`), real-state checklist, 14d/30d UTC suppression/expiry, user-isolated persistence (`onboarding-api.test.ts`, `lifecycle.test.ts`, `onboarding.spec.ts`) |
 | **Billing Checkout Hardening** | **WORKING** | `backend/src/server/routes/billing.ts` | Auth + org membership + redirect origin validation (`billing-security.test.ts`) |
