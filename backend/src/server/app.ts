@@ -43,7 +43,15 @@ import { createOnboardingRouter } from './routes/onboarding.js';
 import { createFailuresRouter } from './routes/failures.js';
 import { createOrganizationsRouter } from './routes/organizations.js';
 import { createTelemetryRouter } from './routes/telemetry.js';
+import { createFeedbackRouter } from './routes/feedback.js';
+import { createSecurityReportsRouter } from './routes/security-reports.js';
+import { createAdminFeedbackRouter } from './routes/admin-feedback.js';
+import { createAdminSecurityReportsRouter } from './routes/admin-security-reports.js';
+import { createNotificationsRouter } from './routes/notifications.js';
 import { OnboardingRepository } from '../db/repositories/onboarding.repository.js';
+import { FeedbackRepository } from '../db/repositories/feedback.repository.js';
+import { SecurityReportRepository } from '../db/repositories/security-report.repository.js';
+import { NotificationsRepository } from '../db/repositories/notifications.repository.js';
 
 export interface RuntimeConfig {
   isProduction: boolean;
@@ -200,14 +208,22 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   // Bounded request bodies; the raw buffer is retained for HMAC verification.
-  app.use(
-    express.json({
-      limit: process.env.MAX_REQUEST_BODY || '1mb',
-      verify: (req: any, _res, buf) => {
-        req.rawBody = buf;
-      },
-    })
-  );
+  // Attachment upload endpoints apply their own auth-gated 3 MB parser so 2 MB base64 images are accepted cleanly.
+  const globalJsonParser = express.json({
+    limit: process.env.MAX_REQUEST_BODY || '1mb',
+    verify: (req: any, _res, buf) => {
+      req.rawBody = buf;
+    },
+  });
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (
+      req.method === 'POST' &&
+      /^\/api\/(feedback|security-reports)\/[^/]+\/attachments\/?$/.test(req.path)
+    ) {
+      return next();
+    }
+    return globalJsonParser(req, res, next);
+  });
   app.use(express.urlencoded({ extended: false, limit: '256kb' }));
   app.use(sanitizePrototypeMiddleware);
   app.use(csrfOriginProtectionMiddleware);
@@ -221,6 +237,9 @@ export function createApp(options: CreateAppOptions = {}) {
   const workspaceRepo = new WorkspaceRepository();
   const userProfileRepo = new UserProfileRepository();
   const onboardingRepo = new OnboardingRepository();
+  const feedbackRepo = new FeedbackRepository();
+  const secReportRepo = new SecurityReportRepository();
+  const notifRepo = new NotificationsRepository();
 
   // ---------------------------------------------------------------------------
   // Health
@@ -323,6 +342,11 @@ export function createApp(options: CreateAppOptions = {}) {
   );
   app.use('/api/organizations', createOrganizationsRouter(orgRepo, workspaceRepo, userProfileRepo));
   app.use('/api/telemetry', createTelemetryRouter(workspaceRepo, userProfileRepo));
+  app.use('/api/feedback', createFeedbackRouter(feedbackRepo, notifRepo, workspaceRepo, userProfileRepo));
+  app.use('/api/security-reports', createSecurityReportsRouter(secReportRepo, notifRepo, userProfileRepo));
+  app.use('/api/admin/feedback', createAdminFeedbackRouter(feedbackRepo, notifRepo, userProfileRepo));
+  app.use('/api/admin/security-reports', createAdminSecurityReportsRouter(secReportRepo, notifRepo, userProfileRepo));
+  app.use('/api/notifications', createNotificationsRouter(notifRepo, userProfileRepo));
 
   // OAuth fallback: handle /auth redirects and forward to the authoritative callback
   app.get('/auth', (req: Request, res: Response) => {

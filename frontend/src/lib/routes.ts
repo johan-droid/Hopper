@@ -5,6 +5,7 @@ import {
   CreditCard,
   GitBranch,
   LayoutDashboard,
+  MessageSquarePlus,
   Plug,
   Search,
   ShieldCheck,
@@ -32,6 +33,8 @@ export const ROUTES = {
   members: '/app/settings/members',
   security: '/app/settings/security',
   billing: '/app/settings/billing',
+  feedback: '/dashboard/feedback',
+  adminFeedback: '/admin/feedback',
 } as const;
 
 export interface NavItem {
@@ -63,6 +66,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Manage',
     items: [
       { to: ROUTES.integrations, label: 'Integrations', icon: Plug, description: 'Connections and service status' },
+      { to: ROUTES.feedback, label: 'Feedback & Support', icon: MessageSquarePlus, description: 'Submit bugs, requests, and track responses' },
       { to: ROUTES.members, label: 'Members', icon: Users, description: 'Workspace membership and roles' },
       { to: ROUTES.settingsGeneral, label: 'Settings', icon: Cog, description: 'Profile and workspace settings' },
       { to: ROUTES.billing, label: 'Billing & Usage', icon: CreditCard, description: 'Plan and usage' },

@@ -4,11 +4,11 @@ import { cn } from '../../lib/cn';
 import { NAV_GROUPS, ROUTES } from '../../lib/routes';
 import { useUiStore } from '../../store/useAppStore';
 import { useWorkspace } from '../../features/workspace/WorkspaceProvider';
-import { useCreateWorkspaceMutation } from '../../api/hooks';
+import { useCreateWorkspaceMutation, useFeedbackCapabilitiesQuery } from '../../api/hooks';
 import { Button, IconButton, Input, Spinner } from '../ui/primitives';
 import { NativeModal } from '../ui/NativeModal';
 import { MotionDropdown } from '../ui/motion';
-import { Check, ChevronDown, Layers, PanelLeftClose, PanelLeftOpen, Plus, X, Zap } from 'lucide-react';
+import { Check, ChevronDown, Layers, MessageSquarePlus, PanelLeftClose, PanelLeftOpen, Plus, ShieldAlert, X, Zap } from 'lucide-react';
 
 export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void }> = ({
   mobileOpen,
@@ -16,7 +16,12 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
 }) => {
   const collapsed = useUiStore((state) => state.sidebarCollapsed);
   const toggleSidebar = useUiStore((state) => state.toggleSidebar);
+  const openFeedbackModal = useUiStore((state) => state.openFeedbackModal);
   const { workspace, workspaces, setWorkspaceId, loading } = useWorkspace();
+  const capabilitiesQuery = useFeedbackCapabilitiesQuery(true);
+  const showAdminTriage =
+    capabilitiesQuery.data?.capabilities?.isFeedbackAdmin ||
+    capabilitiesQuery.data?.capabilities?.isSecurityReviewer;
   const [isDesktop, setIsDesktop] = useState(false);
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -442,6 +447,38 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
             </div>
           ))}
         </nav>
+
+        <div className="border-t border-hairline px-2 py-2 space-y-1">
+          <button
+            type="button"
+            onClick={() => {
+              onCloseMobile();
+              openFeedbackModal('bug_report');
+            }}
+            className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-xs text-ink-secondary transition-colors hover:bg-overlay/60 hover:text-ink"
+          >
+            <MessageSquarePlus className="h-4 w-4 shrink-0 text-accent" aria-hidden />
+            <span className={cn('truncate', collapsed && 'md:sr-only')}>Send Feedback</span>
+          </button>
+
+          {showAdminTriage ? (
+            <NavLink
+              to={ROUTES.adminFeedback}
+              onClick={onCloseMobile}
+              className={({ isActive }) =>
+                cn(
+                  'flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-xs transition-colors',
+                  isActive
+                    ? 'bg-accent/10 font-medium text-ink ring-1 ring-inset ring-accent/20'
+                    : 'text-ink-secondary hover:bg-overlay/60 hover:text-ink'
+                )
+              }
+            >
+              <ShieldAlert className="h-4 w-4 shrink-0 text-warning" aria-hidden />
+              <span className={cn('truncate', collapsed && 'md:sr-only')}>Admin Triage</span>
+            </NavLink>
+          ) : null}
+        </div>
 
         <div
           className={cn(

@@ -199,6 +199,8 @@ export interface UserProfile {
   avatar_url: string | null;
   bio: string | null;
   role: UserRole;
+  is_feedback_admin?: boolean;
+  is_security_reviewer?: boolean;
   current_workspace_id: string | null;
   created_at: Date;
   updated_at: Date;

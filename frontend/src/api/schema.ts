@@ -482,3 +482,251 @@ export const WorkspaceAuditLogsResponseSchema = z.object({
   }),
 });
 export type WorkspaceAuditLogsResponse = z.infer<typeof WorkspaceAuditLogsResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// 13. Feedback, Security Disclosures & In-App Notifications
+// ---------------------------------------------------------------------------
+
+export const FeedbackCategoryEnum = z.enum([
+  'bug_report',
+  'feature_request',
+  'general_feedback',
+  'improvement',
+  'performance',
+]);
+export type FeedbackCategory = z.infer<typeof FeedbackCategoryEnum>;
+
+export const FeedbackStatusEnum = z.enum([
+  'submitted',
+  'under_review',
+  'planned',
+  'in_progress',
+  'awaiting_user',
+  'resolved',
+  'closed',
+  'declined',
+]);
+export type FeedbackStatus = z.infer<typeof FeedbackStatusEnum>;
+
+export const FeedbackPriorityEnum = z.enum(['low', 'medium', 'high', 'critical']);
+export type FeedbackPriority = z.infer<typeof FeedbackPriorityEnum>;
+
+export const SecurityCategoryEnum = z.enum([
+  'broken_access_control',
+  'authentication',
+  'authorization_idor',
+  'sql_injection',
+  'xss',
+  'ssrf',
+  'information_disclosure',
+  'cryptographic_weakness',
+  'business_logic',
+  'other',
+]);
+export type SecurityCategory = z.infer<typeof SecurityCategoryEnum>;
+
+export const SecuritySeverityEnum = z.enum(['low', 'medium', 'high', 'critical']);
+export type SecuritySeverity = z.infer<typeof SecuritySeverityEnum>;
+
+export const SecurityReportStatusEnum = z.enum([
+  'submitted',
+  'triaging',
+  'confirmed',
+  'remediating',
+  'resolved',
+  'closed',
+  'invalid',
+]);
+export type SecurityReportStatus = z.infer<typeof SecurityReportStatusEnum>;
+
+export const FeedbackCapabilitiesSchema = z.object({
+  success: z.boolean(),
+  capabilities: z.object({
+    isFeedbackAdmin: z.boolean(),
+    isSecurityReviewer: z.boolean(),
+    securityStorageConfigured: z.boolean(),
+  }),
+});
+export type FeedbackCapabilities = z.infer<typeof FeedbackCapabilitiesSchema>;
+
+export const FeedbackSubmissionSchema = z.object({
+  id: z.string(),
+  reference_id: z.string(),
+  user_profile_id: z.string(),
+  workspace_id: z.string().nullable().optional(),
+  category: FeedbackCategoryEnum,
+  title: z.string(),
+  description: z.string(),
+  status: FeedbackStatusEnum,
+  priority: FeedbackPriorityEnum,
+  affected_route: z.string().nullable().optional(),
+  steps_to_reproduce: z.string().nullable().optional(),
+  expected_behavior: z.string().nullable().optional(),
+  actual_behavior: z.string().nullable().optional(),
+  problem_statement: z.string().nullable().optional(),
+  diagnostic_context: z.record(z.string(), z.unknown()).default({}),
+  assigned_admin_id: z.string().nullable().optional(),
+  assigned_admin_username: z.string().nullable().optional(),
+  duplicate_of_id: z.string().nullable().optional(),
+  related_submission_ids: z.array(z.string()).default([]),
+  created_at: z.string(),
+  updated_at: z.string(),
+  resolved_at: z.string().nullable().optional(),
+  submitter_username: z.string().nullable().optional(),
+  submitter_email: z.string().nullable().optional(),
+  public_message_count: z.number().optional(),
+  total_message_count: z.number().optional(),
+  attachment_count: z.number().optional(),
+  has_admin_response: z.boolean().optional(),
+});
+export type FeedbackSubmission = z.infer<typeof FeedbackSubmissionSchema>;
+
+export const FeedbackMessageSchema = z.object({
+  id: z.string(),
+  submission_id: z.string(),
+  author_profile_id: z.string().nullable().optional(),
+  author_username: z.string().nullable().optional(),
+  message: z.string(),
+  visibility: z.enum(['public', 'internal_note']),
+  created_at: z.string(),
+});
+export type FeedbackMessage = z.infer<typeof FeedbackMessageSchema>;
+
+export const FeedbackAttachmentSchema = z.object({
+  id: z.string(),
+  submission_id: z.string().optional(),
+  report_id: z.string().optional(),
+  uploader_profile_id: z.string().nullable().optional(),
+  original_filename: z.string(),
+  detected_content_type: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+  file_size: z.number(),
+  created_at: z.string(),
+});
+export type FeedbackAttachment = z.infer<typeof FeedbackAttachmentSchema>;
+
+export const FeedbackStatusHistorySchema = z.object({
+  id: z.string(),
+  submission_id: z.string(),
+  previous_status: z.string().nullable().optional(),
+  new_status: z.string(),
+  changed_by_profile_id: z.string().nullable().optional(),
+  changed_by_username: z.string().nullable().optional(),
+  created_at: z.string(),
+});
+export type FeedbackStatusHistory = z.infer<typeof FeedbackStatusHistorySchema>;
+
+export const FeedbackDetailResponseSchema = z.object({
+  success: z.boolean(),
+  submission: FeedbackSubmissionSchema,
+  messages: z.array(FeedbackMessageSchema),
+  attachments: z.array(FeedbackAttachmentSchema),
+  statusHistory: z.array(FeedbackStatusHistorySchema),
+  auditEvents: z
+    .array(
+      z.object({
+        id: z.string(),
+        actor_profile_id: z.string().nullable().optional(),
+        actor_username: z.string().nullable().optional(),
+        action: z.string(),
+        safe_metadata: z.record(z.string(), z.unknown()).default({}),
+        created_at: z.string(),
+      })
+    )
+    .optional(),
+});
+export type FeedbackDetailResponse = z.infer<typeof FeedbackDetailResponseSchema>;
+
+export const FeedbackAnalyticsResponseSchema = z.object({
+  success: z.boolean(),
+  analytics: z.object({
+    totalSubmissions: z.number(),
+    newSubmissions: z.number(),
+    underReviewSubmissions: z.number(),
+    openBugReports: z.number(),
+    featureRequests: z.number(),
+    resolvedSubmissions: z.number(),
+    avgResolutionHours: z.number().nullable(),
+    byCategory: z.array(z.object({ category: z.string(), count: z.number() })),
+    byStatus: z.array(z.object({ status: z.string(), count: z.number() })),
+    volumeLast14Days: z.array(z.object({ day: z.string(), count: z.number() })),
+  }),
+});
+export type FeedbackAnalyticsResponse = z.infer<typeof FeedbackAnalyticsResponseSchema>;
+
+export const SecurityReportSummarySchema = z.object({
+  id: z.string(),
+  reference_id: z.string(),
+  reporter_profile_id: z.string(),
+  reporter_username: z.string().nullable().optional(),
+  title: z.string(),
+  vulnerability_category: SecurityCategoryEnum,
+  affected_component: z.string(),
+  severity: SecuritySeverityEnum,
+  status: SecurityReportStatusEnum,
+  assigned_reviewer_id: z.string().nullable().optional(),
+  assigned_reviewer_username: z.string().nullable().optional(),
+  remediation_notes: z.string().nullable().optional(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  resolved_at: z.string().nullable().optional(),
+  message_count: z.number().optional(),
+  attachment_count: z.number().optional(),
+});
+export type SecurityReportSummary = z.infer<typeof SecurityReportSummarySchema>;
+
+export const SecurityReportMessageSchema = z.object({
+  id: z.string(),
+  report_id: z.string(),
+  author_profile_id: z.string().nullable().optional(),
+  author_username: z.string().nullable().optional(),
+  message: z.string(),
+  visibility: z.enum(['reporter_and_reviewers', 'reviewer_internal']),
+  created_at: z.string(),
+});
+export type SecurityReportMessage = z.infer<typeof SecurityReportMessageSchema>;
+
+export const SecurityReportDetailResponseSchema = z.object({
+  success: z.boolean(),
+  report: SecurityReportSummarySchema,
+  details: z.object({
+    description: z.string(),
+    reproductionSteps: z.string(),
+    potentialImpact: z.string(),
+    pocDescription: z.string().nullable().optional(),
+  }),
+  messages: z.array(SecurityReportMessageSchema),
+  attachments: z.array(FeedbackAttachmentSchema),
+  auditEvents: z
+    .array(
+      z.object({
+        id: z.string(),
+        actor_profile_id: z.string().nullable().optional(),
+        actor_username: z.string().nullable().optional(),
+        action: z.string(),
+        safe_metadata: z.record(z.string(), z.unknown()).default({}),
+        created_at: z.string(),
+      })
+    )
+    .optional(),
+});
+export type SecurityReportDetailResponse = z.infer<typeof SecurityReportDetailResponseSchema>;
+
+export const NotificationRecordSchema = z.object({
+  id: z.string(),
+  recipient_profile_id: z.string(),
+  kind: z.string(),
+  title: z.string(),
+  body: z.string(),
+  link_route: z.string().nullable().optional(),
+  is_read: z.boolean(),
+  read_at: z.string().nullable().optional(),
+  created_at: z.string(),
+});
+export type NotificationRecord = z.infer<typeof NotificationRecordSchema>;
+
+export const NotificationsListResponseSchema = z.object({
+  success: z.boolean(),
+  notifications: z.array(NotificationRecordSchema),
+  unreadCount: z.number(),
+});
+export type NotificationsListResponse = z.infer<typeof NotificationsListResponseSchema>;

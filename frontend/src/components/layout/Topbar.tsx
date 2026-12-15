@@ -9,8 +9,9 @@ import { Button, IconButton, Kbd, StatusDot, GithubIcon } from '../ui/primitives
 import { Tooltip, useToast } from '../ui/feedback';
 import { MotionDropdown } from '../ui/motion';
 import { NAV_GROUPS, ROUTES } from '../../lib/routes';
-import { Command, HelpCircle, LogOut, Menu, Moon, Search, Sun, User, RefreshCw } from 'lucide-react';
+import { Command, HelpCircle, LogOut, Menu, MessageSquarePlus, Moon, Search, Sun, User, RefreshCw } from 'lucide-react';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
+import { NotificationsMenu } from '../../features/feedback/NotificationsMenu';
 
 export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobileNav }) => {
   const navigate = useNavigate();
@@ -133,6 +134,17 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
           <HelpCircle className="h-4 w-4" aria-hidden />
         </IconButton>
       </Tooltip>
+
+      <Tooltip label="Send feedback or report a bug">
+        <IconButton
+          label="Send feedback"
+          onClick={() => useUiStore.getState().openFeedbackModal('bug_report')}
+        >
+          <MessageSquarePlus className="h-4 w-4" aria-hidden />
+        </IconButton>
+      </Tooltip>
+
+      <NotificationsMenu enabled={isAuthenticated} />
 
       {isAuthenticated ? (
         <div className="relative" data-tour="user-menu">

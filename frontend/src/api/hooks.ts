@@ -1,6 +1,15 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
-import { AdhocDiagnoseRequest, BillingCheckoutRequest } from './schema';
+import {
+  AdhocDiagnoseRequest,
+  BillingCheckoutRequest,
+  FeedbackCategory,
+  FeedbackPriority,
+  FeedbackStatus,
+  SecurityCategory,
+  SecurityReportStatus,
+  SecuritySeverity,
+} from './schema';
 
 /**
  * Query keys always carry the tenant/user scope. Signing out clears the whole
@@ -8,6 +17,17 @@ import { AdhocDiagnoseRequest, BillingCheckoutRequest } from './schema';
  * the first account's cached pages.
  */
 export const queryKeys = {
+  feedbackCapabilities: ['feedback', 'capabilities'] as const,
+  feedbackList: (params: Record<string, unknown>) => ['feedback', 'list', params] as const,
+  feedbackDetail: (id: string) => ['feedback', 'detail', id] as const,
+  securityReportsList: (params: Record<string, unknown>) => ['security-reports', 'list', params] as const,
+  securityReportDetail: (id: string) => ['security-reports', 'detail', id] as const,
+  adminFeedbackList: (params: Record<string, unknown>) => ['admin-feedback', 'list', params] as const,
+  adminFeedbackAnalytics: ['admin-feedback', 'analytics'] as const,
+  adminFeedbackDetail: (id: string) => ['admin-feedback', 'detail', id] as const,
+  adminSecurityList: (params: Record<string, unknown>) => ['admin-security', 'list', params] as const,
+  adminSecurityDetail: (id: string) => ['admin-security', 'detail', id] as const,
+  notifications: ['notifications'] as const,
   health: ['health'] as const,
   dashboard: (orgSlug: string) => ['dashboard', orgSlug] as const,
   signature: (signatureId: string) => ['signature', signatureId] as const,
@@ -233,6 +253,184 @@ export function useRemoveMemberMutation() {
       api.removeWorkspaceMember(input.workspaceId, input.userId),
     onSuccess: (_data, vars) => {
       void qc.invalidateQueries({ queryKey: queryKeys.members(vars.workspaceId) });
+    },
+  });
+}
+
+export function useFeedbackCapabilitiesQuery(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.feedbackCapabilities,
+    queryFn: () => api.getFeedbackCapabilities(),
+    enabled,
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+export function useFeedbackListQuery(
+  params: { status?: FeedbackStatus; category?: FeedbackCategory; limit?: number; offset?: number } = {},
+  enabled = true
+) {
+  return useQuery({
+    queryKey: queryKeys.feedbackList(params),
+    queryFn: () => api.listFeedback(params),
+    enabled,
+    staleTime: 15_000,
+    retry: false,
+  });
+}
+
+export function useFeedbackDetailQuery(id: string | null, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.feedbackDetail(id || ''),
+    queryFn: () => api.getFeedbackDetail(id!),
+    enabled: enabled && Boolean(id),
+    staleTime: 10_000,
+    retry: false,
+  });
+}
+
+export function useSecurityReportsQuery(params: { limit?: number; offset?: number } = {}, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.securityReportsList(params),
+    queryFn: () => api.listSecurityReports(params),
+    enabled,
+    staleTime: 15_000,
+    retry: false,
+  });
+}
+
+export function useSecurityReportDetailQuery(id: string | null, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.securityReportDetail(id || ''),
+    queryFn: () => api.getSecurityReportDetail(id!),
+    enabled: enabled && Boolean(id),
+    staleTime: 10_000,
+    retry: false,
+  });
+}
+
+export function useAdminFeedbackInboxQuery(
+  params: {
+    search?: string;
+    category?: FeedbackCategory;
+    status?: FeedbackStatus;
+    priority?: FeedbackPriority;
+    sort?: 'newest' | 'oldest' | 'priority' | 'updated';
+    limit?: number;
+    offset?: number;
+  } = {},
+  enabled = true
+) {
+  return useQuery({
+    queryKey: queryKeys.adminFeedbackList(params),
+    queryFn: () => api.listAdminFeedback(params),
+    enabled,
+    staleTime: 15_000,
+    retry: false,
+  });
+}
+
+export function useAdminFeedbackAnalyticsQuery(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.adminFeedbackAnalytics,
+    queryFn: () => api.getAdminFeedbackAnalytics(),
+    enabled,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+export function useAdminFeedbackDetailQuery(id: string | null, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.adminFeedbackDetail(id || ''),
+    queryFn: () => api.getAdminFeedbackDetail(id!),
+    enabled: enabled && Boolean(id),
+    staleTime: 10_000,
+    retry: false,
+  });
+}
+
+export function useAdminSecurityInboxQuery(
+  params: {
+    status?: SecurityReportStatus;
+    severity?: SecuritySeverity;
+    search?: string;
+    limit?: number;
+    offset?: number;
+  } = {},
+  enabled = true
+) {
+  return useQuery({
+    queryKey: queryKeys.adminSecurityList(params),
+    queryFn: () => api.listAdminSecurityReports(params),
+    enabled,
+    staleTime: 15_000,
+    retry: false,
+  });
+}
+
+export function useAdminSecurityDetailQuery(id: string | null, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.adminSecurityDetail(id || ''),
+    queryFn: () => api.getAdminSecurityReportDetail(id!),
+    enabled: enabled && Boolean(id),
+    staleTime: 10_000,
+    retry: false,
+  });
+}
+
+export function useNotificationsQuery(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.notifications,
+    queryFn: () => api.listNotifications(25),
+    enabled,
+    staleTime: 15_000,
+    retry: false,
+  });
+}
+
+export function useSubmitFeedbackMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      category: FeedbackCategory;
+      title: string;
+      description: string;
+      priority?: FeedbackPriority;
+      workspaceId?: string | null;
+      affectedRoute?: string | null;
+      stepsToReproduce?: string | null;
+      expectedBehavior?: string | null;
+      actualBehavior?: string | null;
+      problemStatement?: string | null;
+      diagnosticContext?: Record<string, unknown>;
+      idempotencyKey?: string;
+    }) => api.submitFeedback(input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['feedback'] });
+      void qc.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+}
+
+export function useSubmitSecurityReportMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      title: string;
+      vulnerabilityCategory: SecurityCategory;
+      affectedComponent: string;
+      severity: SecuritySeverity;
+      description: string;
+      reproductionSteps: string;
+      potentialImpact: string;
+      pocDescription?: string | null;
+      idempotencyKey?: string;
+    }) => api.submitSecurityReport(input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['security-reports'] });
+      void qc.invalidateQueries({ queryKey: ['notifications'] });
     },
   });
 }

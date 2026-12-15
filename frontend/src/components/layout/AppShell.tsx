@@ -8,6 +8,7 @@ import { OnboardingProvider } from '../../features/onboarding/OnboardingProvider
 import { WelcomeModal } from '../../features/onboarding/WelcomeModal';
 import { TourSpotlightOverlay } from '../../features/onboarding/TourSpotlightOverlay';
 import { HelpHubModal } from '../../features/onboarding/HelpHubModal';
+import { FeedbackWidget } from '../../features/feedback/FeedbackWidget';
 
 export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -58,6 +59,7 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
         <WelcomeModal />
         <TourSpotlightOverlay />
         <HelpHubModal />
+        <FeedbackWidget />
       </div>
     </OnboardingProvider>
   );

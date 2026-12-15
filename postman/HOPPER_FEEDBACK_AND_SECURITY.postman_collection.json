@@ -1,0 +1,358 @@
+{
+  "info": {
+    "name": "Hopper Feedback, Security Disclosures & Notifications API",
+    "_postman_id": "9b6f0c10-6c1b-4b7b-92a1-7e5c3d991201",
+    "description": "End-to-end API verification collection covering Hopper feedback submission, private screenshot attachments, admin triage/analytics isolation, AES-256-GCM confidential security disclosures, and in-app notifications.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Capabilities & Health",
+      "item": [
+        {
+          "name": "GET Health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 200 OK', () => pm.response.to.have.status(200));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/health"
+          }
+        },
+        {
+          "name": "GET Feedback Capabilities",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Has capabilities booleans', () => {",
+                  "  pm.expect(body.capabilities).to.include.all.keys('isFeedbackAdmin', 'isSecurityReviewer', 'securityStorageConfigured');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{userToken}}" }],
+            "url": "{{baseUrl}}/api/feedback/capabilities"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 User Feedback & Attachments",
+      "item": [
+        {
+          "name": "POST Reject security_report on Ordinary Endpoint",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Must reject security_report category cleanly with 400', () => pm.response.to.have.status(400));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{userToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"category\":\"security_report\",\"title\":\"Should fail\",\"description\":\"Security disclosures must use /api/security-reports\"}"
+            },
+            "url": "{{baseUrl}}/api/feedback"
+          }
+        },
+        {
+          "name": "POST Create Bug Report",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Created 201', () => pm.response.to.have.status(201));",
+                  "const json = pm.response.json();",
+                  "pm.collectionVariables.set('feedbackId', json.submission.id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{userToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"category\":\"bug_report\",\"title\":\"Timeline scroll jump on mobile\",\"description\":\"Opening failure log jumps scroll offset unexpectedly.\",\"priority\":\"high\",\"affectedRoute\":\"/app/activity\",\"diagnosticContext\":{\"appVersion\":\"1.0.0\",\"browser\":\"Chrome\",\"os\":\"Linux\",\"route\":\"/app/activity\",\"timestamp\":\"2026-12-15T12:00:00.000Z\"}}"
+            },
+            "url": "{{baseUrl}}/api/feedback"
+          }
+        },
+        {
+          "name": "POST Clarification Reply",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Reply created 201', () => pm.response.to.have.status(201));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{userToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"message\":\"Reproduced consistently on Chromium 131.\"}"
+            },
+            "url": "{{baseUrl}}/api/feedback/{{feedbackId}}/messages"
+          }
+        },
+        {
+          "name": "GET Own Feedback Detail",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('Never exposes internal_note messages', () => {",
+                  "  pm.expect(json.messages.every(m => m.visibility === 'public')).to.be.true;",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{userToken}}" }],
+            "url": "{{baseUrl}}/api/feedback/{{feedbackId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Admin Triage & Role Isolation",
+      "item": [
+        {
+          "name": "GET Admin Inbox Forbidden for Regular User",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Ordinary user denied with 403', () => pm.response.to.have.status(403));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{userToken}}" }],
+            "url": "{{baseUrl}}/api/admin/feedback"
+          }
+        },
+        {
+          "name": "GET Admin Analytics",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Feedback admin 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.expect(json.analytics).to.have.property('totalSubmissions');"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{feedbackAdminToken}}" }],
+            "url": "{{baseUrl}}/api/admin/feedback/analytics"
+          }
+        },
+        {
+          "name": "POST Admin Private Internal Note",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Internal note saved 201', () => pm.response.to.have.status(201));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{feedbackAdminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"message\":\"Internal reproduction note hidden from user\",\"visibility\":\"internal_note\"}"
+            },
+            "url": "{{baseUrl}}/api/admin/feedback/{{feedbackId}}/messages"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Confidential Security Disclosures",
+      "item": [
+        {
+          "name": "POST Create Confidential Security Report",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Created 201 (or 503 if encryption unconfigured)', () => {",
+                  "  pm.expect([201, 503]).to.include(pm.response.code);",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "  pm.collectionVariables.set('securityReportId', pm.response.json().report.id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{userToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"title\":\"Example confidential disclosure test\",\"vulnerabilityCategory\":\"authorization_idor\",\"affectedComponent\":\"/api/workspaces/:id\",\"severity\":\"high\",\"description\":\"Detailed encrypted security vulnerability finding exceeding twenty chars.\",\"reproductionSteps\":\"1. Use token A on workspace B\",\"potentialImpact\":\"Cross-tenant metadata exposure\"}"
+            },
+            "url": "{{baseUrl}}/api/security-reports"
+          }
+        },
+        {
+          "name": "GET Security Inbox Denied to Feedback Admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('General feedback admin receives 403 on security inbox', () => pm.response.to.have.status(403));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{feedbackAdminToken}}" }],
+            "url": "{{baseUrl}}/api/admin/security-reports"
+          }
+        },
+        {
+          "name": "GET Security Inbox Authorized for Security Reviewer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Security reviewer 200', () => pm.response.to.have.status(200));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{securityReviewerToken}}" }],
+            "url": "{{baseUrl}}/api/admin/security-reports"
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 In-App Notifications",
+      "item": [
+        {
+          "name": "GET User Notifications",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Notifications 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.expect(json).to.have.property('unreadCount');"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{userToken}}" }],
+            "url": "{{baseUrl}}/api/notifications"
+          }
+        },
+        {
+          "name": "POST Mark All Notifications Read",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Mark all read 200', () => pm.response.to.have.status(200));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{userToken}}" }],
+            "url": "{{baseUrl}}/api/notifications/read-all"
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    { "key": "feedbackId", "value": "" },
+    { "key": "securityReportId", "value": "" }
+  ]
+}
