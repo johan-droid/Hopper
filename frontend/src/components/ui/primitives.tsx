@@ -16,12 +16,12 @@ type ButtonSize = 'sm' | 'md';
  */
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    'bg-accent text-accent-contrast shadow-[inset_0_1px_0_rgb(255_255_255/0.22),0_1px_2px_rgb(0_0_0/0.45)] hover:bg-accent-bright disabled:bg-accent/40 disabled:shadow-none',
+    'border border-accent/70 bg-accent text-accent-contrast hover:bg-accent-bright disabled:border-accent/30 disabled:bg-accent/40',
   secondary:
-    'border border-hairline bg-overlay/80 text-ink hover:border-ink-muted/40 hover:bg-overlay disabled:text-ink-muted',
-  ghost: 'text-ink-secondary hover:text-ink hover:bg-overlay/70 disabled:text-ink-muted',
+    'border border-hairline bg-raised/80 text-ink hover:border-ink-muted/50 hover:bg-overlay disabled:text-ink-muted',
+  ghost: 'text-ink-secondary hover:bg-overlay/70 hover:text-ink disabled:text-ink-muted',
   danger:
-    'bg-danger text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.18)] hover:bg-danger/90 disabled:bg-danger/50 disabled:shadow-none',
+    'border border-danger/70 bg-danger text-canvas hover:bg-danger/90 disabled:border-danger/30 disabled:bg-danger/50',
 };
 
 const BUTTON_SIZES: Record<ButtonSize, string> = {
@@ -110,7 +110,7 @@ export const Badge: React.FC<{
 }> = ({ tone = 'neutral', children, className, mono }) => (
   <span
     className={cn(
-      'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5',
+      'inline-flex items-center gap-1.5 whitespace-nowrap rounded-sm border px-2 py-0.5 text-[11px] font-medium leading-5',
       mono && 'font-mono',
       TONE_CLASSES[tone],
       className
@@ -184,7 +184,7 @@ export const CardHeader: React.FC<{
   actions?: React.ReactNode;
   className?: string;
 }> = ({ title, description, actions, className }) => (
-  <div className={cn('flex flex-wrap items-start justify-between gap-3 px-5 pt-4 pb-3', className)}>
+  <div className={cn('flex flex-wrap items-start justify-between gap-3 border-b border-hairline px-5 pt-4 pb-3', className)}>
     <div className="min-w-0">
       <h2 className="text-sm font-semibold tracking-[-0.01em] text-ink">{title}</h2>
       {description ? <p className="mt-0.5 text-xs leading-relaxed text-ink-secondary">{description}</p> : null}
@@ -201,11 +201,12 @@ export const PageHeader: React.FC<{
   breadcrumbs?: React.ReactNode;
   actions?: React.ReactNode;
 }> = ({ title, description, breadcrumbs, actions }) => (
-  <header className="mb-6">
+  <header className="mb-6 border-b border-hairline pb-5">
     {breadcrumbs ? <div className="mb-2 text-xs text-ink-muted">{breadcrumbs}</div> : null}
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="text-[26px] font-semibold leading-tight tracking-display text-ink sm:text-3xl">
+        <span aria-hidden className="mb-2.5 block h-1 w-8 rounded-sm bg-accent" />
+        <h1 className="text-[27px] font-semibold leading-tight tracking-display text-ink sm:text-[32px]">
           {title}
         </h1>
         {description ? (
@@ -224,7 +225,7 @@ export const Divider: React.FC<{ className?: string }> = ({ className }) => (
 );
 
 export const Kbd: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <kbd className="rounded border border-hairline bg-overlay px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
+  <kbd className="rounded-sm border border-hairline bg-overlay px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
     {children}
   </kbd>
 );
@@ -235,7 +236,7 @@ export const Kbd: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 
 const CONTROL_CLASSES =
   'w-full rounded-md border border-hairline bg-inset px-3 text-sm text-ink placeholder:text-ink-muted ' +
-  'transition-colors focus:border-accent focus:outline-none focus-visible:outline-none disabled:opacity-60';
+  'transition-[border-color,box-shadow] focus:border-accent focus:outline-none focus-visible:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60';
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
   function Input({ className, ...props }, ref) {

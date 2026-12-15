@@ -1,0 +1,215 @@
+/*
+ * Hopper field-guide tokens for the authenticated application.
+ * Imported after globals.css so the console shares the landing's paper /
+ * forest / lime identity while keeping the brand contract --accent = 16 185 129.
+ */
+:root {
+  /* Raw field-guide palette. Theme-independent so the pixel grasshopper marks
+     render identically on paper and forest surfaces. */
+  --lh-paper: 246 243 232;
+  --lh-paper-2: 237 231 214;
+  --lh-paper-3: 226 219 199;
+  --lh-paper-dim: 206 216 200;
+  --lh-ink: 21 33 25;
+  --lh-ink-2: 61 78 66;
+  --lh-ink-3: 95 108 91;
+  --lh-fern: 16 32 24;
+  --lh-fern-2: 27 56 38;
+  --lh-fern-3: 39 78 53;
+  --lh-moss: 60 122 76;
+  --lh-lime: 198 222 92;
+  --lh-lime-2: 221 236 166;
+  --lh-rust: 161 68 46;
+  --lh-rust-2: 232 146 122;
+  --lh-focus: 47 107 67;
+
+  --lh-dur: 200ms;
+  --lh-shadow: 4px 4px 0 rgb(var(--lh-ink) / 0.14);
+  --lh-shadow-lift: 6px 6px 0 rgb(var(--lh-ink) / 0.18);
+  --lh-shadow-dark: 4px 4px 0 rgb(0 0 0 / 0.38);
+}
+
+/* Dark console: forest ink ground, warm paper text, lime/emerald accents. */
+:root {
+  color-scheme: dark;
+
+  --surface-canvas: 8 17 12;
+  --surface-base: 12 24 17;
+  --surface-raised: 17 32 23;
+  --surface-overlay: 26 45 34;
+  --surface-inset: 5 11 8;
+  --surface-glass: 14 28 20;
+  --surface-glass-alpha: 0.84;
+  --surface-sheen-alpha: 0.04;
+
+  --text-primary: 243 241 229;
+  --text-secondary: 196 207 193;
+  --text-muted: 149 165 151;
+  --text-faint: 120 136 123;
+
+  --border-subtle: 236 232 213;
+  --border-subtle-alpha: 0.11;
+  --border-strong-alpha: 0.22;
+  --border-glow-alpha: 0.36;
+
+  --accent: 16 185 129;
+  --accent-bright: 110 231 183;
+  --accent-deep: 13 148 110;
+  --accent-2: 198 222 92;
+  --accent-contrast: 5 14 10;
+  --success: 16 185 129;
+  --warning: 250 189 60;
+  --danger: 251 133 142;
+  --info: 125 166 255;
+  --scrim: 4 10 7;
+  --shadow-ink: 0 0 0;
+
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --radius-lg: 7px;
+  --radius-xl: 11px;
+
+  --shadow-e1: 0 1px 0 rgb(var(--border-subtle) / 0.04), 0 1px 2px rgb(var(--shadow-ink) / 0.5);
+  --shadow-e2: 0 1px 2px rgb(var(--shadow-ink) / 0.55), 0 12px 26px -16px rgb(var(--shadow-ink) / 0.85);
+  --shadow-e3: 0 2px 4px rgb(var(--shadow-ink) / 0.55), 0 18px 44px -18px rgb(var(--shadow-ink) / 0.9);
+  --shadow-e4: 0 2px 6px rgb(var(--shadow-ink) / 0.55), 0 32px 80px -24px rgb(var(--shadow-ink) / 0.95);
+  --shadow-glow-accent: 0 0 0 1px rgb(var(--accent) / 0.3), 0 14px 42px -18px rgb(var(--accent) / 0.48);
+  --shadow-raised: var(--shadow-e2);
+
+  --gradient-surface: linear-gradient(
+    180deg,
+    rgb(var(--lh-paper) / var(--surface-sheen-alpha)) 0%,
+    rgb(var(--lh-paper) / 0) 58%
+  );
+  --gradient-brand: linear-gradient(135deg, rgb(var(--accent)) 0%, rgb(var(--accent-2)) 100%);
+  --gradient-edge: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(var(--lh-paper) / 0.16) 50%,
+    transparent 100%
+  );
+}
+
+/* Light console: warm paper ground, forest ink text, moss accents. */
+.light {
+  color-scheme: light;
+
+  --surface-canvas: 246 243 232;
+  --surface-base: 250 247 238;
+  --surface-raised: 255 253 245;
+  --surface-overlay: 237 231 213;
+  --surface-inset: 228 223 205;
+  --surface-glass: 255 253 245;
+  --surface-glass-alpha: 0.88;
+  --surface-sheen-alpha: 0;
+
+  --text-primary: 21 33 25;
+  --text-secondary: 61 78 66;
+  --text-muted: 88 103 91;
+  --text-faint: 112 126 114;
+
+  --border-subtle: 21 33 25;
+  --border-subtle-alpha: 0.14;
+  --border-strong-alpha: 0.26;
+  --border-glow-alpha: 0.36;
+
+  --accent: 5 150 105;
+  --accent-bright: 4 120 86;
+  --accent-deep: 3 95 68;
+  --accent-2: 60 122 76;
+  --accent-contrast: 250 248 240;
+  --success: 5 137 99;
+  --warning: 146 64 14;
+  --danger: 170 30 52;
+  --info: 29 78 216;
+  --scrim: 21 33 25;
+  --shadow-ink: 21 33 25;
+
+  --shadow-e1: 0 1px 0 rgb(var(--shadow-ink) / 0.08);
+  --shadow-e2: 0 1px 2px rgb(var(--shadow-ink) / 0.08), 2px 2px 0 rgb(var(--shadow-ink) / 0.08);
+  --shadow-e3: 0 2px 4px rgb(var(--shadow-ink) / 0.08), 4px 4px 0 rgb(var(--shadow-ink) / 0.1);
+  --shadow-e4: 0 3px 8px rgb(var(--shadow-ink) / 0.1), 6px 6px 0 rgb(var(--shadow-ink) / 0.12);
+  --shadow-glow-accent: 0 0 0 1px rgb(var(--accent) / 0.32), 0 10px 28px -18px rgb(var(--accent) / 0.55);
+  --shadow-raised: var(--shadow-e2);
+
+  --gradient-surface: linear-gradient(
+    180deg,
+    rgb(var(--shadow-ink) / 0.015) 0%,
+    rgb(var(--shadow-ink) / 0) 58%
+  );
+  --gradient-brand: linear-gradient(135deg, rgb(var(--accent)) 0%, rgb(var(--accent-2)) 100%);
+  --gradient-edge: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(var(--shadow-ink) / 0.14) 50%,
+    transparent 100%
+  );
+}
+
+/* Pixel brand marks swap with the active console theme. */
+.hop-mark-light {
+  display: none;
+}
+.hop-mark-dark {
+  display: block;
+}
+[data-theme='light'] .hop-mark-light {
+  display: block;
+}
+[data-theme='light'] .hop-mark-dark {
+  display: none;
+}
+
+/* Field-guide shell surfaces and printed-panel details. */
+.hop-app-grid {
+  background-image:
+    linear-gradient(to right, rgb(var(--border-subtle) / 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(var(--border-subtle) / 0.04) 1px, transparent 1px);
+  background-size: 32px 32px;
+  -webkit-mask-image: radial-gradient(76% 68% at 50% 0%, black 0%, transparent 82%);
+  mask-image: radial-gradient(76% 68% at 50% 0%, black 0%, transparent 82%);
+}
+
+.hop-app-glow {
+  background-image:
+    radial-gradient(52% 42% at 12% -4%, rgb(var(--accent-2) / 0.08) 0%, transparent 64%),
+    radial-gradient(46% 38% at 92% 2%, rgb(var(--accent) / 0.09) 0%, transparent 62%);
+}
+
+.hop-sidebar {
+  background-image: linear-gradient(
+    180deg,
+    rgb(var(--surface-raised) / 0.85) 0%,
+    rgb(var(--surface-base)) 42%
+  );
+}
+
+.hop-topbar {
+  background-color: rgb(var(--surface-base) / 0.9);
+}
+
+.hop-brand-tile {
+  border: 1px solid rgb(var(--border-subtle) / var(--border-strong-alpha));
+  background-color: rgb(var(--surface-inset) / 0.85);
+  box-shadow: 2px 2px 0 rgb(var(--shadow-ink) / 0.28);
+}
+
+.hop-nav-active {
+  background-color: rgb(var(--accent) / 0.13);
+  box-shadow: inset 2px 0 0 rgb(var(--accent-2));
+}
+
+.hop-field-rule {
+  background-image: var(--gradient-edge);
+}
+
+.hop-card-stamp {
+  border-bottom: 1px dashed rgb(var(--border-subtle) / var(--border-subtle-alpha));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hop-app-glow,
+  .hop-app-grid {
+    animation: none;
+  }
+}

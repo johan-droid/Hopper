@@ -1,7 +1,8 @@
 import React from 'react';
 import { Dialog } from '../../components/ui/Dialog';
-import { Button } from '../../components/ui/primitives';
-import { Activity, GitBranch, Search, Sparkles } from 'lucide-react';
+import { Badge, Button } from '../../components/ui/primitives';
+import { HopperMark } from '../marketing/brand';
+import { Activity, Clock, GitBranch, Search, Sparkles } from 'lucide-react';
 import { useOnboarding } from './OnboardingProvider';
 
 export const WelcomeModal: React.FC = () => {
@@ -27,6 +28,23 @@ export const WelcomeModal: React.FC = () => {
       }
     >
       <div className="space-y-3" data-testid="welcome-modal">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-hairline bg-inset/60 px-3.5 py-2.5">
+          <div className="flex items-center gap-2.5">
+            <span className="hop-brand-tile flex h-8 w-8 shrink-0 items-center justify-center rounded-md">
+              <HopperMark variant="dark" className="hidden h-4 w-5 dark:block" />
+              <HopperMark variant="light" className="block h-4 w-5 dark:hidden" />
+            </span>
+            <div>
+              <p className="text-xs font-medium text-ink">Interactive Field Tour</p>
+              <p className="text-[11px] text-ink-muted">13 stages covering navigation, failures, AI diagnosis &amp; settings</p>
+            </div>
+          </div>
+          <Badge tone="accent">
+            <Clock className="h-3 w-3" aria-hidden />
+            ~4 min
+          </Badge>
+        </div>
+
         <div className="grid gap-2.5">
           {[
             {

@@ -1,0 +1,36 @@
+# Hopper Dashboard Transformation & System Tour — Test Report (`REDESIGN_TEST_REPORT.md`)
+
+**Date:** December 15, 2026  
+**Branch:** `main`  
+**Verification Scope:** TypeScript lint/typecheck, Vitest unit & integration suites (frontend + backend), Next.js production build, and Playwright multi-viewport E2E suite.
+
+---
+
+## 1. Automated Verification Summary
+
+| Check | Command | Result | Scope / Counts |
+|---|---|---|---|
+| TypeScript Lint & Typecheck | `npm run lint` | Passed | Backend + Frontend strict TypeScript check |
+| Frontend Unit Tests | `npm run test:frontend` | Passed | `7` test files, `60` tests (includes `lifecycle.test.ts` 13-stage tour & `320px` positioning assertions) |
+| Backend Unit & Integration Tests | `npm test` | Passed | `52` test files, `378` tests (Postgres `pgvector`, RLS, auth, onboarding API, feedback/security, AI gateway, queues) |
+| Production Build | `npm run build` | Passed | Backend `tsup` ESM/DTS + Frontend Next.js 16.5.0 (`25/25` routes) |
+| Full Playwright E2E Suite | `npm --prefix frontend run test:e2e` | Passed | `87 passed, 1 skipped` across `desktop` (`1440x900`) and `mobile` (`390x844`). The `1 skipped` case is the mobile-only nav test when executed under the `desktop` project; it executes and passes in `mobile`. |
+
+---
+
+## 2. Multi-Viewport & Tour Checks (`e2e/dashboard-transformation-and-tour.spec.ts` & `e2e/onboarding.spec.ts`)
+
+- **Welcome Modal (`WelcomeModal.tsx`):** Verified `<HopperMark>` pixel-art grasshopper badge, `Interactive Field Tour`, `~4 min` duration badge, `Skip for now`, and `Start guided tour`.
+- **13-Stage Interactive System Tour (`TourSpotlightOverlay.tsx` + `tourDefinitions.ts`):** Verified cross-route stepping across all 13 stages (`Step 1 of 13` through `Step 13 of 13`), `Previous`/`Next` buttons, `ArrowLeft`/`ArrowRight`/`Escape` keyboard navigation, skip persistence (`14`-day suppression), zero automatic AI diagnosis calls during tour, and Stage 12 completion actions (`Explore dashboard`, `Go to repositories`, `Finish tour`).
+- **Settings Entry Point (`SettingsPage.tsx`):** Verified `Settings → General → System Tour & Guidance` (`settings-restart-tour`) restarts the 13-stage tour cleanly.
+- **Responsive Overflow Sweep (`1440x900`, `768x1024`, `320x568`):** Verified zero horizontal overflow (`document.documentElement.scrollWidth <= window.innerWidth + 1`) and zero `pageerror` exceptions across `/app/overview`, `/app/repositories`, `/app/activity`, `/app/investigations`, `/app/diagnoses`, `/app/trends`, `/app/integrations`, `/app/settings/general`, `/app/settings/members`, `/app/settings/security`, `/app/settings/billing`, and `/dashboard/feedback`.
+
+---
+
+## 3. Captured Screenshots (`docs/screenshots/dashboard-redesign/`)
+
+- `overview-desktop.png` (`1440x900`)
+- `overview-mobile.png` (`375x812`)
+- `repositories-desktop.png` (`1440x900`)
+- `investigations-desktop.png` (`1440x900`)
+- `settings-desktop.png` (`1440x900`)

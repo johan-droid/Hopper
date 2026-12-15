@@ -1,8 +1,15 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, FolderGit2, LayoutDashboard, X } from 'lucide-react';
 import { Button, IconButton } from '../../components/ui/primitives';
+import { HopperMark } from '../marketing/brand';
 import { ROUTES } from '../../lib/routes';
 import { useOnboarding } from './OnboardingProvider';
+
+export function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
 
 interface TargetRect {
   top: number;
@@ -113,7 +120,13 @@ export const TourSpotlightOverlay: React.FC = () => {
       const el = document.querySelector(`[data-tour="${activeStep.target}"]`) as HTMLElement | null;
       if (el) {
         const r = el.getBoundingClientRect();
-        if (r.width > 0 || r.height > 0) {
+        const isVisibleInViewport =
+          (r.width > 0 || r.height > 0) &&
+          r.right > 0 &&
+          r.left < window.innerWidth &&
+          r.bottom > 0 &&
+          r.top < window.innerHeight;
+        if (isVisibleInViewport) {
           setTargetRect({
             top: Math.max(0, r.top - PADDING),
             left: Math.max(0, r.left - PADDING),
@@ -202,11 +215,6 @@ export const TourSpotlightOverlay: React.FC = () => {
   // Keyboard handling (Escape closes tour, ArrowRight/ArrowLeft navigates when not typing)
   useEffect(() => {
     if (!activeTour || !activeStep) return;
-    const isTypingTarget = (target: EventTarget | null) => {
-      if (!(target instanceof HTMLElement)) return false;
-      const tag = target.tagName;
-      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
-    };
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -345,13 +353,21 @@ export const TourSpotlightOverlay: React.FC = () => {
       >
         {/* Header & Progress */}
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-accent">
-              {activeTour.title}
-            </p>
-            <h3 id="tour-step-title" className="mt-0.5 text-sm font-semibold text-ink">
-              {activeStep.title}
-            </h3>
+          <div className="flex min-w-0 items-start gap-2.5">
+            {isCompletion ? (
+              <span className="hop-brand-tile mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md">
+                <HopperMark variant="dark" className="hidden h-3.5 w-4.5 dark:block" />
+                <HopperMark variant="light" className="block h-3.5 w-4.5 dark:hidden" />
+              </span>
+            ) : null}
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-accent">
+                {activeTour.title}
+              </p>
+              <h3 id="tour-step-title" className="mt-0.5 text-sm font-semibold text-ink">
+                {activeStep.title}
+              </h3>
+            </div>
           </div>
           <IconButton label="Close tour" size="sm" onClick={closeTour}>
             <X className="h-3.5 w-3.5" aria-hidden />
@@ -392,7 +408,7 @@ export const TourSpotlightOverlay: React.FC = () => {
         {/* Progress Bar */}
         <div className="mt-3">
           <div className="flex items-center justify-between text-xs text-ink-muted" aria-live="polite">
-            <span>
+            <span data-testid="tour-step-counter">
               Step {activeStepIndex + 1} of {totalSteps}
             </span>
             <span className="tabular-nums">{progressPct}%</span>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { signOut, useSession, syncGitHub } from '../../features/auth/useSession';
 import { useHealthQuery, queryKeys } from '../../api/hooks';
@@ -8,10 +8,36 @@ import { useWorkspace } from '../../features/workspace/WorkspaceProvider';
 import { Button, IconButton, Kbd, StatusDot, GithubIcon } from '../ui/primitives';
 import { Tooltip, useToast } from '../ui/feedback';
 import { MotionDropdown } from '../ui/motion';
-import { NAV_GROUPS, ROUTES } from '../../lib/routes';
+import { NAV_GROUPS, ROUTES, SETTINGS_TABS } from '../../lib/routes';
 import { Command, HelpCircle, LogOut, Menu, MessageSquarePlus, Moon, Search, Sun, User, RefreshCw } from 'lucide-react';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
 import { NotificationsMenu } from '../../features/feedback/NotificationsMenu';
+
+function resolveSectionLabel(pathname: string): string {
+  if (pathname.startsWith('/app/settings')) return 'Settings';
+  if (pathname.startsWith('/app/repositories/')) return 'Repositories';
+  if (pathname.startsWith('/app/failures/')) return 'Pipeline Activity';
+  if (pathname.startsWith('/app/investigations/')) return 'Investigations';
+  const match = NAV_GROUPS.flatMap((group) => group.items).find((item) =>
+    pathname === item.to || (item.to !== ROUTES.overview && pathname.startsWith(`${item.to}/`))
+  );
+  return match?.label ?? 'Console';
+}
+
+function resolveDetailLabel(pathname: string): string | null {
+  if (pathname.startsWith('/app/settings')) {
+    return SETTINGS_TABS.find((tab) => tab.to === pathname)?.label ?? null;
+  }
+  const nested = pathname.match(/^\/app\/(repositories|failures|investigations)\/(.+)$/);
+  if (nested) {
+    try {
+      return decodeURIComponent(nested[2]);
+    } catch {
+      return nested[2];
+    }
+  }
+  return null;
+}
 
 export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobileNav }) => {
   const navigate = useNavigate();
@@ -67,50 +93,64 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
     navigate(ROUTES.landing, { replace: true });
   };
 
-  const currentNavLabel =
-    NAV_GROUPS.flatMap((g) => g.items).find((item) => location.pathname.startsWith(item.to))?.label ??
-    'Console';
+  const currentNavLabel = resolveSectionLabel(location.pathname);
+  const detailLabel = resolveDetailLabel(location.pathname);
 
   return (
-    <header className="sticky top-0 z-layer-shell flex h-14 items-center gap-3 border-b border-hairline bg-base/80 px-3 backdrop-blur-xl md:px-5">
+    <header className="hop-topbar sticky top-0 z-layer-shell flex h-14 items-center gap-2 border-b border-hairline px-3 backdrop-blur-xl md:gap-3 md:px-5">
       <IconButton label="Open navigation" className="md:hidden" onClick={onOpenMobileNav}>
         <Menu className="h-4 w-4" aria-hidden />
       </IconButton>
 
       {/*
-       * Context trail: workspace → page. Every route repeats its own title in
-       * PageHeader, so this stays a quiet orientation cue, not a second heading.
+       * Field-guide breadcrumb: workspace → section → detail. Every page
+       * repeats its own h1 in PageHeader, so this stays an orientation cue.
        */}
-      <div className="hidden min-w-0 items-center gap-2 lg:flex">
+      <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 lg:flex">
         {workspace?.name ? (
           <>
-            <span className="truncate text-xs text-ink-muted">{workspace.name}</span>
+            <Link
+              to={ROUTES.overview}
+              className="truncate text-xs font-medium text-ink-muted transition-colors hover:text-ink"
+            >
+              {workspace.name}
+            </Link>
             <span aria-hidden className="text-xs text-ink-faint">
               /
             </span>
           </>
         ) : null}
         <span className="truncate text-xs font-medium text-ink-secondary">{currentNavLabel}</span>
-      </div>
+        {detailLabel ? (
+          <>
+            <span aria-hidden className="text-xs text-ink-faint">
+              /
+            </span>
+            <span className="max-w-[18ch] truncate font-mono text-[11px] text-ink-muted">
+              {detailLabel}
+            </span>
+          </>
+        ) : null}
+      </nav>
 
       <div className="flex-1" />
 
       <button
         type="button"
         onClick={() => setCommandPaletteOpen(true)}
-        className="flex h-8 items-center gap-2 rounded-md border border-hairline bg-inset px-2.5 text-xs text-ink-muted transition-[color,border-color,background-color] duration-fast ease-standard hover:border-ink-muted/40 hover:bg-overlay/60 hover:text-ink"
+        className="flex h-8 items-center gap-2 rounded-md border border-hairline bg-inset px-2.5 text-xs text-ink-muted transition-[color,border-color,background-color] duration-fast ease-standard hover:border-ink-muted/50 hover:bg-overlay/60 hover:text-ink"
         aria-label="Open command palette"
       >
         <Search className="h-3.5 w-3.5" aria-hidden />
-        <span className="hidden lg:inline">Search or jump to…</span>
-        <span className="ml-1 hidden items-center gap-0.5 lg:flex">
+        <span className="hidden xl:inline">Search routes, actions…</span>
+        <span className="hidden items-center gap-0.5 xl:flex">
           <Kbd>⌘</Kbd>
           <Kbd>K</Kbd>
         </span>
       </button>
 
       <Tooltip label={statusLabel}>
-        <div className="flex items-center gap-1.5 rounded-md border border-hairline bg-base/50 px-2.5 py-1 text-xs text-ink-secondary">
+        <div className="hidden items-center gap-1.5 rounded-md border border-hairline bg-raised/70 px-2.5 py-1 text-xs text-ink-secondary sm:flex">
           <StatusDot tone={statusTone} pulse={healthLoading} />
           <span className="hidden lg:inline">{statusLabel}</span>
         </div>
@@ -144,7 +184,9 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
         </IconButton>
       </Tooltip>
 
-      <NotificationsMenu enabled={isAuthenticated} />
+      <div data-tour="notifications-menu" className="relative">
+        <NotificationsMenu enabled={isAuthenticated} />
+      </div>
 
       {isAuthenticated ? (
         <div className="relative" data-tour="user-menu">
@@ -154,7 +196,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
             onClick={() => setUserMenuOpen((open) => !open)}
             aria-haspopup="menu"
             aria-expanded={userMenuOpen}
-            className="flex h-8 items-center gap-2 rounded-md border border-hairline px-2 text-xs text-ink-secondary transition-colors duration-fast hover:text-ink"
+            className="flex h-8 items-center gap-2 rounded-md border border-hairline bg-raised/60 px-2 text-xs text-ink-secondary transition-colors duration-fast hover:border-ink-muted/50 hover:text-ink"
           >
             {user?.avatar_url || user?.avatarUrl ? (
               <img
@@ -179,7 +221,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
             origin="top-right"
             role="menu"
             ariaLabel="Account menu"
-            className="w-56 overflow-hidden py-1"
+            className="w-60 overflow-hidden py-1"
           >
             <div className="border-b border-hairline px-3 py-2">
               <p className="truncate text-xs font-medium text-ink">
@@ -196,7 +238,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
             <button
               type="button"
               role="menuitem"
-              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
               onClick={() => {
                 setUserMenuOpen(false);
                 void handleSyncGitHub();
@@ -208,7 +250,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
             <button
               type="button"
               role="menuitem"
-              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
               onClick={() => {
                 setUserMenuOpen(false);
                 navigate(ROUTES.settings);
@@ -220,7 +262,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
             <button
               type="button"
               role="menuitem"
-              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
               onClick={() => {
                 setUserMenuOpen(false);
                 setCommandPaletteOpen(true);
@@ -232,7 +274,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
             <button
               type="button"
               role="menuitem"
-              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
               onClick={() => {
                 setUserMenuOpen(false);
                 setHelpOpen(true);
@@ -244,7 +286,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
             <button
               type="button"
               role="menuitem"
-              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-danger transition-colors duration-instant hover:bg-overlay"
+              className="flex w-full items-center gap-2 border-t border-hairline px-3 py-2 text-left text-xs text-danger transition-colors duration-instant hover:bg-overlay"
               onClick={handleSignOut}
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden />

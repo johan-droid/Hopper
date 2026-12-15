@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import localFont from 'next/font/local';
 import { SpeedInsights } from '@vercel/speed-insights/next';
 import '../src/styles/globals.css';
+import '../src/styles/tokens.css';
 import '../src/features/marketing/tokens.css';
 import '../src/features/marketing/landing.css';
 import { Providers } from './providers';
@@ -68,9 +69,10 @@ export default function RootLayout({
   return (
     <html lang="en" className={`dark ${sans.variable} ${mono.variable}`}>
       <head />
-      <body className="bg-neutral-950 text-neutral-100 antialiased font-sans">
+      <body className="bg-canvas font-sans text-ink antialiased">
         <Providers>{children}</Providers>
-        <SpeedInsights />
+        {/* Vercel injects the insights script at the edge; skip elsewhere so local/self-hosted runs do not request a 404. */}
+        {process.env.VERCEL === '1' || process.env.NEXT_PUBLIC_VERCEL_ENV ? <SpeedInsights /> : null}
       </body>
     </html>
   );

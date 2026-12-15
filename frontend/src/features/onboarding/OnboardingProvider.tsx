@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../../api/client';
 import type { GuidanceLifecycleStatus, OnboardingStateRecord } from '../../api/schema';
@@ -7,11 +7,15 @@ import { useWorkspace } from '../workspace/WorkspaceProvider';
 import {
   buildTransitionRecord,
   clearLocalOnboardingRecords,
+  clearTourCheckpoint,
   evaluateGuidanceEligibility,
   loadLocalOnboardingRecords,
+  loadTourCheckpoint,
   saveLocalOnboardingRecord,
+  saveTourCheckpoint,
   SESSION_CAP_STORAGE_KEY,
   type GuidanceType,
+  type TourCheckpoint,
 } from './lifecycle';
 import { GUIDANCE_IDS, TOUR_DEFINITIONS, type TourDefinition, type TourStep } from './tourDefinitions';
 
@@ -25,8 +29,10 @@ interface OnboardingContextValue {
   activeStep: TourStep | null;
   checklistDismissed: boolean;
   autoTipsDisabled: boolean;
+  checkpoint: TourCheckpoint | null;
   setHelpOpen: (open: boolean) => void;
-  startTour: (tourId: string, options?: { isManual?: boolean }) => void;
+  startTour: (tourId: string, options?: { isManual?: boolean; startAt?: number }) => void;
+  goToStep: (stepIndex: number) => void;
   nextStep: () => void;
   prevStep: () => void;
   skipTour: () => void;
@@ -86,6 +92,8 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [helpOpen, setHelpOpen] = useState(false);
   const [activeTourId, setActiveTourId] = useState<string | null>(null);
   const [activeStepIndex, setActiveStepIndex] = useState(0);
+  const [checkpoint, setCheckpoint] = useState<TourCheckpoint | null>(() => loadTourCheckpoint());
+  const checkpointRestoredRef = useRef(false);
   const [sessionPrompts, setSessionPrompts] = useState<number>(() => readSessionPromptCount());
 
   const userId = user?.id ?? null;
@@ -228,6 +236,44 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const activeTour = activeTourId ? TOUR_DEFINITIONS[activeTourId] ?? null : null;
   const activeStep = activeTour ? activeTour.steps[activeStepIndex] ?? null : null;
 
+  // Resume an unfinished tour from its last checkpoint, unless the guidance
+  // record shows the tour was already completed, skipped, or dismissed.
+  useEffect(() => {
+    if (checkpointRestoredRef.current) return;
+    if (loading || workspaceLoading || !isAuthenticated || sessionStatus !== 'authenticated') return;
+    checkpointRestoredRef.current = true;
+    const saved = loadTourCheckpoint();
+    if (!saved) return;
+    const tour = TOUR_DEFINITIONS[saved.tourId];
+    if (!tour || saved.stepIndex >= tour.steps.length) {
+      clearTourCheckpoint();
+      setCheckpoint(null);
+      return;
+    }
+    const record = records.find((r) => r.guidance_id === tour.guidanceId);
+    if (
+      record &&
+      (record.lifecycle_status === 'completed' ||
+        record.lifecycle_status === 'skipped' ||
+        record.lifecycle_status === 'dismissed')
+    ) {
+      clearTourCheckpoint();
+      setCheckpoint(null);
+      return;
+    }
+    setActiveTourId(saved.tourId);
+    setActiveStepIndex(saved.stepIndex);
+    setCheckpoint(saved);
+  }, [loading, workspaceLoading, isAuthenticated, sessionStatus, records]);
+
+  // Persist the active tour checkpoint on every step change.
+  useEffect(() => {
+    if (!activeTour || !activeStep) return;
+    setCheckpoint(
+      saveTourCheckpoint({ tourId: activeTour.id, stepIndex: activeStepIndex })
+    );
+  }, [activeTour, activeStep, activeStepIndex]);
+
   // Navigate to step's route if needed when tour step changes
   useEffect(() => {
     if (!activeStep) return;
@@ -237,13 +283,19 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, [activeStep, location.pathname, navigate]);
 
   const startTour = useCallback(
-    (tourId: string, _options?: { isManual?: boolean }) => {
+    (tourId: string, options?: { isManual?: boolean; startAt?: number }) => {
       const tour = TOUR_DEFINITIONS[tourId];
       if (!tour) return;
       setWelcomeOpen(false);
       setHelpOpen(false);
+      clearTourCheckpoint();
+      setCheckpoint(null);
+      const startAt = Math.min(
+        Math.max(0, options?.startAt ?? 0),
+        Math.max(0, tour.steps.length - 1)
+      );
       setActiveTourId(tourId);
-      setActiveStepIndex(0);
+      setActiveStepIndex(startAt);
       persistTransition({
         guidanceId: tour.guidanceId,
         guidanceVersion: tour.guidanceVersion,
@@ -251,8 +303,9 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         scope: tour.scope,
         status: 'shown',
       });
-      if (tour.steps[0] && location.pathname !== tour.steps[0].route) {
-        navigate(tour.steps[0].route);
+      const firstStep = tour.steps[startAt];
+      if (firstStep && location.pathname !== firstStep.route) {
+        navigate(firstStep.route);
       }
     },
     [location.pathname, navigate, persistTransition]
@@ -268,6 +321,8 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         scope: activeTour.scope,
         status: 'completed',
       });
+      clearTourCheckpoint();
+      setCheckpoint(null);
       setActiveTourId(null);
       setActiveStepIndex(0);
       if (navigateTo && location.pathname !== navigateTo) {
@@ -275,6 +330,15 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
     },
     [activeTour, location.pathname, navigate, persistTransition]
+  );
+
+  const goToStep = useCallback(
+    (stepIndex: number) => {
+      if (!activeTour) return;
+      const clamped = Math.min(Math.max(0, stepIndex), activeTour.steps.length - 1);
+      setActiveStepIndex(clamped);
+    },
+    [activeTour]
   );
 
   const nextStep = useCallback(() => {
@@ -299,6 +363,8 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       scope: activeTour.scope,
       status: 'skipped',
     });
+    clearTourCheckpoint();
+    setCheckpoint(null);
     setActiveTourId(null);
     setActiveStepIndex(0);
   }, [activeTour, persistTransition]);
@@ -312,6 +378,8 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       scope: activeTour.scope,
       status: 'dismissed',
     });
+    clearTourCheckpoint();
+    setCheckpoint(null);
     setActiveTourId(null);
     setActiveStepIndex(0);
   }, [activeTour, persistTransition]);
@@ -410,6 +478,8 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setActiveTourId(null);
     setActiveStepIndex(0);
     setWelcomeOpen(false);
+    clearTourCheckpoint();
+    setCheckpoint(null);
     setRecords([]);
     clearLocalOnboardingRecords(userId, workspaceId);
     if (typeof window !== 'undefined') {
@@ -451,8 +521,10 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       activeStep,
       checklistDismissed,
       autoTipsDisabled,
+      checkpoint,
       setHelpOpen,
       startTour,
+      goToStep,
       nextStep,
       prevStep,
       skipTour,
@@ -477,7 +549,9 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       activeStep,
       checklistDismissed,
       autoTipsDisabled,
+      checkpoint,
       startTour,
+      goToStep,
       nextStep,
       prevStep,
       skipTour,

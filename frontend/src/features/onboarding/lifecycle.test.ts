@@ -2,8 +2,11 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   buildTransitionRecord,
   clearLocalOnboardingRecords,
+  clearTourCheckpoint,
   evaluateGuidanceEligibility,
   loadLocalOnboardingRecords,
+  loadTourCheckpoint,
+  saveTourCheckpoint,
   ONBOARDING_EXPIRY_DEFAULTS,
   saveLocalOnboardingRecord,
   type GuidanceCatalogEntry,
@@ -265,12 +268,44 @@ describe('Adaptive Onboarding Lifecycle Engine', () => {
     expect(loadLocalOnboardingRecords('user-2', null).length).toBe(0);
   });
 
-  it('defines all 10 stages for the main Hopper product tour ending in completion', () => {
+  it('defines all 13 stages for the main Hopper product tour ending in completion', () => {
     const mainTour = TOUR_DEFINITIONS[GUIDANCE_IDS.workspaceTour];
     expect(mainTour).toBeDefined();
-    expect(mainTour.steps.length).toBe(10);
+    expect(mainTour.steps.length).toBe(13);
     expect(mainTour.steps[0].route).toBe('/app/overview');
-    expect(mainTour.steps[9].kind).toBe('completion');
-    expect(mainTour.steps[9].title).toContain('ready to use Hopper');
+    expect(mainTour.steps[12].kind).toBe('completion');
+    expect(mainTour.steps[12].title).toContain('ready to use Hopper');
+  });
+
+  it('persists and clears an in-progress tour checkpoint', () => {
+    if (typeof window === 'undefined') return;
+    expect(loadTourCheckpoint()).toBeNull();
+    saveTourCheckpoint({ tourId: GUIDANCE_IDS.workspaceTour, stepIndex: 4 });
+    const loaded = loadTourCheckpoint();
+    expect(loaded?.tourId).toBe(GUIDANCE_IDS.workspaceTour);
+    expect(loaded?.stepIndex).toBe(4);
+    clearTourCheckpoint();
+    expect(loadTourCheckpoint()).toBeNull();
+  });
+
+  it('keeps unique stage IDs and valid 320px mobile popover coordinates', () => {
+    const mainTour = TOUR_DEFINITIONS[GUIDANCE_IDS.workspaceTour];
+    const ids = new Set(mainTour.steps.map((s) => s.id));
+    expect(ids.size).toBe(13);
+    for (const step of mainTour.steps) {
+      expect(step.title.trim().length).toBeGreaterThan(0);
+      expect(step.body.trim().length).toBeGreaterThan(0);
+      expect(step.route.startsWith('/app/')).toBe(true);
+    }
+
+    const tinyMobile = computePopoverPosition(
+      { top: 120, left: 10, width: 280, height: 60 },
+      { width: 320, height: 568 },
+      240,
+      'bottom'
+    );
+    expect(tinyMobile.isMobile).toBe(true);
+    expect(tinyMobile.left).toBeGreaterThanOrEqual(16);
+    expect(tinyMobile.top).toBeGreaterThanOrEqual(16);
   });
 });

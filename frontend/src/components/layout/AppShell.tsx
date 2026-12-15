@@ -21,16 +21,16 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
        * environment can sit at -z-10: above the canvas fill it is painted on,
        * below every piece of real content, and never intercepting a click.
        */}
-      <div className="relative isolate flex min-h-screen bg-canvas">
+      <div className="relative isolate flex min-h-screen bg-canvas text-ink">
         <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-          <div className="absolute inset-0 ambient-aurora" />
-          <div className="absolute inset-x-0 top-0 h-[34rem] ambient-grid" />
-          <div className="absolute inset-0 bg-radial-vignette" />
+          <div className="absolute inset-0 hop-app-glow" />
+          <div className="absolute inset-x-0 top-0 h-[32rem] hop-app-grid" />
+          <div className="absolute inset-0 bg-radial-vignette opacity-60" />
         </div>
 
         <a
           href="#main-content"
-          className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-layer-modal focus:rounded-md focus:bg-raised focus:px-3 focus:py-2 focus:text-xs focus:text-ink"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-layer-modal focus:rounded-md focus:border focus:border-accent focus:bg-raised focus:px-3 focus:py-2 focus:text-xs focus:text-ink"
         >
           Skip to content
         </a>
@@ -49,8 +49,13 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
           </main>
           <footer className="mt-auto border-t border-hairline px-4 py-3.5 md:px-6">
             <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
-              <span>Hopper CI/CD failure diagnosis</span>
-              <span className="text-ink-faint">Supabase PostgreSQL, Vercel Functions</span>
+              <span className="inline-flex items-center gap-2">
+                <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />
+                Hopper field guide: CI failure diagnosis
+              </span>
+              <span className="text-ink-faint">
+                Signed webhooks · Scrubbed logs · SHA-256 signatures
+              </span>
             </div>
           </footer>
         </div>

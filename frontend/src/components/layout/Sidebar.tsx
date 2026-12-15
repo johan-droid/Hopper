@@ -8,7 +8,18 @@ import { useCreateWorkspaceMutation, useFeedbackCapabilitiesQuery } from '../../
 import { Button, IconButton, Input, Spinner } from '../ui/primitives';
 import { NativeModal } from '../ui/NativeModal';
 import { MotionDropdown } from '../ui/motion';
-import { Check, ChevronDown, Layers, MessageSquarePlus, PanelLeftClose, PanelLeftOpen, Plus, ShieldAlert, X, Zap } from 'lucide-react';
+import { HopperMark } from '../../features/marketing/brand';
+import {
+  Check,
+  ChevronDown,
+  Layers,
+  MessageSquarePlus,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  ShieldAlert,
+  X,
+} from 'lucide-react';
 
 export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void }> = ({
   mobileOpen,
@@ -90,7 +101,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
       {/* Mobile scrim */}
       <div
         className={cn(
-          'fixed inset-0 z-layer-scrim bg-canvas/80 transition-opacity duration-sidebar ease-standard md:hidden',
+          'fixed inset-0 z-layer-scrim bg-scrim/70 backdrop-blur-sm transition-opacity duration-sidebar ease-standard md:hidden',
           mobileOpen ? 'opacity-100' : 'pointer-events-none opacity-0'
         )}
         aria-hidden
@@ -102,8 +113,8 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
         aria-hidden={!isDesktop && !mobileOpen ? true : undefined}
         inert={!isDesktop && !mobileOpen ? true : undefined}
         className={cn(
-          'fixed inset-y-0 left-0 z-layer-modal flex flex-col border-r border-hairline bg-base md:z-layer-shell',
-          'transition-transform duration-sidebar ease-standard md:static md:translate-x-0',
+          'hop-sidebar fixed inset-y-0 left-0 z-layer-modal flex flex-col border-r border-hairline bg-base md:z-layer-shell',
+          'transition-[width,transform] duration-sidebar ease-standard md:static md:translate-x-0',
           collapsed ? 'md:w-[72px]' : 'md:w-60',
           'w-64',
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
@@ -118,22 +129,29 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
           <NavLink
             to={ROUTES.overview}
             data-tour="hopper-logo"
+            aria-label="Hopper overview"
             className={cn(
-              'flex min-w-0 items-center gap-2 rounded-md px-1 py-1 transition-colors duration-fast hover:bg-overlay/60',
+              'group flex min-w-0 items-center gap-2.5 rounded-md px-1 py-1 transition-colors duration-fast hover:bg-overlay/60',
               collapsed && 'md:gap-1 md:px-0'
             )}
             onClick={onCloseMobile}
           >
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg brand-surface text-accent-contrast shadow-[0_0_0_1px_rgb(var(--accent)/0.22),0_6px_18px_-8px_rgb(var(--accent)/0.7)] transition-transform duration-instant motion-safe:group-hover:scale-105">
-              <Zap className="h-4 w-4" aria-hidden />
+            <span className="hop-brand-tile flex h-8 w-8 shrink-0 items-center justify-center rounded-md">
+              <HopperMark variant="dark" className="hop-mark-dark h-[18px] w-[18px]" />
+              <HopperMark variant="light" className="hop-mark-light h-[18px] w-[18px]" />
             </span>
             <span
               className={cn(
-                'truncate text-sm font-semibold tracking-display text-ink transition-[opacity,transform] duration-fast ease-standard',
+                'min-w-0 transition-[opacity,transform] duration-fast ease-standard',
                 collapsed && 'md:w-0 md:overflow-hidden md:opacity-0'
               )}
             >
-              Hopper
+              <span className="block truncate text-sm font-semibold leading-tight tracking-display text-ink">
+                Hopper
+              </span>
+              <span className="block truncate text-[10px] font-medium leading-tight text-ink-muted">
+                Field console
+              </span>
             </span>
           </NavLink>
 
@@ -164,7 +182,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
         <div className="border-b border-hairline px-3 py-3" data-tour="workspace-selector">
           <span
             className={cn(
-              'mb-1.5 block text-xs font-medium text-ink-muted transition-opacity duration-fast ease-standard',
+              'mb-1.5 block text-[11px] font-medium text-ink-muted transition-opacity duration-fast ease-standard',
               collapsed && 'md:h-0 md:mb-0 md:overflow-hidden md:opacity-0'
             )}
           >
@@ -195,7 +213,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                 onClick={() => setWorkspaceMenuOpen((open) => !open)}
                 className={cn(
                   'flex w-full items-center justify-between gap-2 rounded-md border border-hairline bg-inset px-2 py-1.5 text-left text-xs text-ink',
-                  'transition-[border-color,background-color] duration-fast ease-standard hover:border-ink-muted/40 hover:bg-overlay/40',
+                  'transition-[border-color,background-color] duration-fast ease-standard hover:border-ink-muted/50 hover:bg-overlay/60',
                   'focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
                   collapsed && 'md:justify-center md:px-0'
                 )}
@@ -204,7 +222,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                   <Layers className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
                   <span
                     className={cn(
-                      'truncate transition-[opacity,transform] duration-fast ease-standard',
+                      'truncate font-medium transition-[opacity,transform] duration-fast ease-standard',
                       collapsed && 'md:w-0 md:overflow-hidden md:opacity-0'
                     )}
                   >
@@ -228,8 +246,11 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                 origin="top-left"
                 role="listbox"
                 ariaLabel="Workspaces"
-                className="w-56 py-1"
+                className="w-60 py-1"
               >
+                <div className="border-b border-hairline px-3 pb-1.5 pt-1 text-[10px] font-medium text-ink-muted">
+                  Switch workspace
+                </div>
                 {workspaces.length === 0 ? (
                   <div className="px-3 py-2 text-xs text-ink-muted">No workspace available</div>
                 ) : (
@@ -247,12 +268,16 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                           workspaceTriggerRef.current?.focus();
                         }}
                         className={cn(
-                          'flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition-colors duration-instant',
-                          selected ? 'bg-accent/10 font-medium text-ink' : 'text-ink-secondary hover:bg-overlay hover:text-ink'
+                          'flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors duration-instant',
+                          selected
+                            ? 'bg-accent/10 font-medium text-ink'
+                            : 'text-ink-secondary hover:bg-overlay hover:text-ink'
                         )}
                       >
                         <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                        <span className="text-[11px] text-ink-muted">{item.type}</span>
+                        <span className="rounded-sm border border-hairline px-1 py-0.5 text-[10px] text-ink-muted">
+                          {item.type}
+                        </span>
                         {selected ? <Check className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden /> : null}
                       </button>
                     );
@@ -267,7 +292,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                       setWsNameTouched(false);
                       setCreateOpen(true);
                     }}
-                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-accent transition-colors duration-instant hover:bg-overlay"
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-accent transition-colors duration-instant hover:bg-overlay"
                   >
                     <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden />
                     <span>New workspace</span>
@@ -379,14 +404,12 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
               {/* Section label doubles as a rule so groups separate structurally. */}
               <div
                 className={cn(
-                  'mb-1 flex items-center gap-2 px-2 transition-opacity duration-fast ease-standard',
+                  'mb-1.5 flex items-center gap-2 px-2 transition-opacity duration-fast ease-standard',
                   collapsed && 'md:h-0 md:mb-0 md:overflow-hidden md:opacity-0'
                 )}
               >
-                <span className="text-xs font-medium text-ink-muted">
-                  {group.label}
-                </span>
-                <span aria-hidden className="edge-highlight h-px flex-1 opacity-60" />
+                <span className="text-[11px] font-medium text-ink-muted">{group.label}</span>
+                <span aria-hidden className="hop-field-rule h-px flex-1 opacity-70" />
               </div>
               <ul className="space-y-0.5">
                 {group.items.map((item) => {
@@ -401,25 +424,16 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                         title={collapsed ? item.label : undefined}
                         className={({ isActive }) =>
                           cn(
-                            'group relative flex items-center gap-2.5 rounded-md px-2 py-1.5 text-xs transition-[color,background-color] duration-fast ease-standard',
+                            'group relative flex items-center gap-2.5 rounded-md px-2.5 py-2 text-xs transition-[color,background-color] duration-fast ease-standard',
                             'focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
                             isActive
-                              ? 'bg-accent/10 font-medium text-ink ring-1 ring-inset ring-accent/20'
+                              ? 'hop-nav-active font-semibold text-ink'
                               : 'text-ink-secondary hover:bg-overlay/60 hover:text-ink'
                           )
                         }
                       >
                         {({ isActive }) => (
                           <>
-                            <span
-                              aria-hidden
-                              className={cn(
-                                'absolute inset-y-1 left-0 w-[3px] rounded-full bg-accent transition-[opacity,transform] duration-fast ease-standard',
-                                isActive
-                                  ? 'scale-y-100 opacity-100 [box-shadow:0_0_12px_rgb(var(--accent)/0.5)]'
-                                  : 'scale-y-50 opacity-0'
-                              )}
-                            />
                             <Icon
                               className={cn(
                                 'h-4 w-4 shrink-0 transition-[color,transform] duration-fast ease-standard',
@@ -431,8 +445,10 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                             />
                             <span
                               className={cn(
-                                'whitespace-nowrap truncate transition-[opacity,transform] duration-fast ease-standard',
-                                collapsed ? 'md:pointer-events-none md:w-0 md:overflow-hidden md:opacity-0 md:-translate-x-1' : 'opacity-100 translate-x-0'
+                                'truncate whitespace-nowrap transition-[opacity,transform] duration-fast ease-standard',
+                                collapsed
+                                  ? 'md:pointer-events-none md:w-0 md:-translate-x-1 md:overflow-hidden md:opacity-0'
+                                  : 'translate-x-0 opacity-100'
                               )}
                             >
                               {item.label}
@@ -448,14 +464,14 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
           ))}
         </nav>
 
-        <div className="border-t border-hairline px-2 py-2 space-y-1">
+        <div className="space-y-1 border-t border-hairline px-2 py-2">
           <button
             type="button"
             onClick={() => {
               onCloseMobile();
               openFeedbackModal('bug_report');
             }}
-            className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-xs text-ink-secondary transition-colors hover:bg-overlay/60 hover:text-ink"
+            className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-xs text-ink-secondary transition-colors hover:bg-overlay/60 hover:text-ink"
           >
             <MessageSquarePlus className="h-4 w-4 shrink-0 text-accent" aria-hidden />
             <span className={cn('truncate', collapsed && 'md:sr-only')}>Send Feedback</span>
@@ -467,9 +483,9 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
               onClick={onCloseMobile}
               className={({ isActive }) =>
                 cn(
-                  'flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-xs transition-colors',
+                  'flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-xs transition-colors',
                   isActive
-                    ? 'bg-accent/10 font-medium text-ink ring-1 ring-inset ring-accent/20'
+                    ? 'hop-nav-active font-semibold text-ink'
                     : 'text-ink-secondary hover:bg-overlay/60 hover:text-ink'
                 )
               }
@@ -487,10 +503,10 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
           )}
         >
           <span className="flex items-center gap-1.5">
-            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent/80" />
-            Hopper Engine
+            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent-2" />
+            Hopper Field Console
           </span>
-          <span className="rounded border border-hairline bg-overlay/60 px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
+          <span className="rounded-sm border border-hairline bg-overlay/60 px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
             ⌘K
           </span>
         </div>

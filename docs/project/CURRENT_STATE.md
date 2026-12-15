@@ -86,7 +86,7 @@ The local development environment is 100% self-contained (requiring only Postgre
 | **Overview Dashboard (health-led)** | **WORKING** | `frontend/src/features/overview/OverviewPage.tsx`, `overview/health.ts`, `frontend/src/components/ui/Chart.tsx` | Graph-first redesign: health verdict + ring, area trend chart with 7/14/30-day window, stacked category band, repeat-signature meters; dependency-free SVG charts with sr-only data tables; verdict logic unit-tested in `health.test.ts`; tsc + vitest (43) + `next build` + Playwright app-shell/visual suites pass |
 | **Login Page (GitHub OAuth)** | **WORKING** | `frontend/app/login/page.tsx`, `frontend/src/features/auth/AuthScreen.tsx` (Next-native) | "Sign in with GitHub" over `/api/auth/github`, code exchange, sanitized redirect; public brand surface (paper/forest/lime, pixel grasshopper specimen panel) with a persisted white ↔ black theme toggle (View Transition circle reveal, reduced-motion fallback); tsc + vitest + Playwright pass |
 | **HttpOnly Cookie Sessions** | **WORKING** | `backend/src/server/routes/auth.ts`, `frontend/src/features/auth/useSession.ts` | Eliminates tokens in URL; verified cookie extraction |
-| **Adaptive Onboarding & Tours** | **WORKING** | `backend/src/server/routes/onboarding.ts`, `backend/supabase/migrations/0015_onboarding_guidance_state.sql`, `frontend/src/features/onboarding/` | Welcome modal, 10-stage cross-route spotlight tour + completion screen, keyboard nav (`ArrowRight`/`ArrowLeft`/`Escape`/`Tab`), contextual first-visit banners (`ContextualGuideBanner`), real-state checklist, 14d/30d UTC suppression/expiry, user-isolated persistence (`onboarding-api.test.ts`, `lifecycle.test.ts`, `onboarding.spec.ts`) |
+| **Adaptive Onboarding & Tours** | **WORKING** | `backend/src/server/routes/onboarding.ts`, `backend/supabase/migrations/0015_onboarding_guidance_state.sql`, `frontend/src/features/onboarding/` | Welcome modal with pixel-art `HopperMark` & `~4 min` badge, 13-stage cross-route spotlight tour + completion screen, Settings → General tour restart card, keyboard nav (`ArrowRight`/`ArrowLeft`/`Escape`/`Tab`) with input guard, contextual first-visit banners (`ContextualGuideBanner`), real-state checklist, 14d/30d UTC suppression/expiry, user-isolated persistence (`onboarding-api.test.ts`, `lifecycle.test.ts`, `onboarding.spec.ts`, `dashboard-transformation-and-tour.spec.ts`) |
 | **Billing Checkout Hardening** | **WORKING** | `backend/src/server/routes/billing.ts` | Auth + org membership + redirect origin validation (`billing-security.test.ts`) |
 | **Feedback & Security Disclosures** | **WORKING** | `backend/supabase/migrations/0019_feedback_and_security_disclosures.sql`, `backend/src/db/repositories/{feedback,security-report,notifications}.repository.ts`, `backend/src/server/routes/{feedback,security-reports,admin-feedback,admin-security-reports,notifications}.ts`, `frontend/src/features/feedback/*`, `frontend/app/{dashboard,admin}/feedback/page.tsx` | Magic-byte raster validation, idempotent submission, strict role separation (`is_feedback_admin` vs `is_security_reviewer` vs workspace admin), AES-256-GCM encrypted disclosures, internal note isolation, notifications & E2E (`feedback-and-security-disclosures.test.ts`, `diagnostics.test.ts`, `feedback-system.spec.ts`) |
 | **Minimal OAuth Identity** | **WORKING** | `backend/src/lib/github/user-auth.ts` | Scoped strictly to `read:user,user:email`; tested in `github-auth-sync.test.ts` |
@@ -111,24 +111,24 @@ The local development environment is 100% self-contained (requiring only Postgre
   - Result: **Clean build, 0 errors**
 - **Frontend Build (`npm run build:frontend`):**
   - Compiler: Next.js 16.5.0 App Router (`next build`, Turbopack)
-  - Output: 24/24 prerendered static & dynamic routes (`.next`)
+  - Output: 25/25 prerendered static & dynamic routes (`.next`)
   - Build Warnings: **0 warnings** (resolved `cache-dir`, `allowScripts` for `esbuild`, and Rollup Zod annotations)
   - Result: **Clean build, 0 errors**
 
 ### 3.3 Automated Test Execution
 - **Backend Test Suite (`npm test`):**
   - Test runner: Vitest v2.1.9
-  - Result: **51 passed (51 test files)**
-  - Test count: **375 passed (375 tests)**
-  - Duration: ~28.5s
+  - Result: **52 passed (52 test files)**
+  - Test count: **378 passed (378 tests)**
+  - Duration: ~34.0s
 - **Frontend Test Suite (`npm run test:frontend`):**
   - Test runner: Vitest v2.1.9
   - Result: **7 passed (7 test files)**
-  - Test count: **58 passed (58 tests)**
-  - Duration: ~1.1s
+  - Test count: **60 passed (60 tests)**
+  - Duration: ~1.5s
 - **End-to-End Suite (`npm --prefix frontend run test:e2e`):**
   - Runner: Playwright (desktop 1440×900 + mobile 390×844 projects, production build via `next start`)
-  - Result: **79 passed, 1 skipped** (desktop-only skip) — public routes, auth, marketing motion, app shell, onboarding tours, feedback widget/center/admin triage/notifications, full-stack integrated settings/billing/members/failure/telemetry flows, motion suite, visual baselines (`feedback-system.spec.ts` + 7 existing specs)
+  - Result: **87 passed, 1 skipped** (desktop-only skip) — public routes, auth, marketing motion, app shell, 13-stage onboarding tours, multi-viewport dashboard sweep (`1440px`/`768px`/`320px`), feedback widget/center/admin triage/notifications, full-stack integrated settings/billing/members/failure/telemetry flows, motion suite, visual baselines (`dashboard-transformation-and-tour.spec.ts` + `feedback-system.spec.ts` + 8 existing specs)
   - Baseline stability: Inter and JetBrains Mono are self-hosted through `next/font/local`, so screenshot metrics no longer depend on host fontconfig. Earlier CI runs failed only because the uninstalled `Inter` fell back to a wider host font.
 
 ### 3.3 Environment Preflight (`npm run doctor`)

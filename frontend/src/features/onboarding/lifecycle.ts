@@ -261,6 +261,60 @@ export function saveLocalOnboardingRecord(
   }
 }
 
+export const TOUR_CHECKPOINT_STORAGE_KEY = `${ONBOARDING_STORAGE_PREFIX}.tour_checkpoint`;
+
+export interface TourCheckpoint {
+  tourId: string;
+  stepIndex: number;
+  updatedAt: string;
+}
+
+/** Reads the in-progress tour checkpoint; malformed values fail closed. */
+export function loadTourCheckpoint(): TourCheckpoint | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(TOUR_CHECKPOINT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<TourCheckpoint>;
+    if (
+      typeof parsed.tourId !== 'string' ||
+      typeof parsed.stepIndex !== 'number' ||
+      !Number.isInteger(parsed.stepIndex) ||
+      parsed.stepIndex < 0
+    ) {
+      return null;
+    }
+    return {
+      tourId: parsed.tourId,
+      stepIndex: parsed.stepIndex,
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveTourCheckpoint(checkpoint: Omit<TourCheckpoint, 'updatedAt'>): TourCheckpoint {
+  const next: TourCheckpoint = { ...checkpoint, updatedAt: new Date().toISOString() };
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(TOUR_CHECKPOINT_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return next;
+}
+
+export function clearTourCheckpoint(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(TOUR_CHECKPOINT_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function clearLocalOnboardingRecords(
   userId: string | null | undefined,
   workspaceId: string | null | undefined

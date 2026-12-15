@@ -17,10 +17,15 @@ import {
   Skeleton,
 } from '../../components/ui/primitives';
 import { formatDate } from '../../lib/format';
+import { useOnboarding } from '../onboarding/OnboardingProvider';
+import { GUIDANCE_IDS } from '../onboarding/tourDefinitions';
+import { Compass, HelpCircle } from 'lucide-react';
 
 const SettingsPage: React.FC = () => {
   const { profile, workspace, workspaceId, loading } = useWorkspace();
   const { user } = useSession();
+  const { startTour, setHelpOpen, getRecord, autoTipsDisabled, toggleAutoTips } = useOnboarding();
+  const workspaceTourRecord = getRecord(GUIDANCE_IDS.workspaceTour);
   const membersQuery = useWorkspaceMembersQuery(workspaceId);
   const updateProfileMutation = useUpdateUserProfileMutation();
   const updateWorkspaceMutation = useUpdateWorkspaceMutation();
@@ -330,6 +335,69 @@ const SettingsPage: React.FC = () => {
               )}
             </form>
           )}
+        </Card>
+      </div>
+
+      <div className="mt-4">
+        <Card data-tour="settings-tour-card">
+          <CardHeader
+            title="System Tour & Guidance"
+            description="Restart the 13-stage interactive Hopper console tour or adjust contextual tips."
+            actions={
+              <Badge
+                tone={
+                  workspaceTourRecord?.lifecycle_status === 'completed'
+                    ? 'success'
+                    : workspaceTourRecord?.lifecycle_status === 'skipped'
+                      ? 'warning'
+                      : 'neutral'
+                }
+              >
+                {workspaceTourRecord?.lifecycle_status === 'completed'
+                  ? 'Completed'
+                  : workspaceTourRecord?.lifecycle_status === 'skipped'
+                    ? 'Skipped'
+                    : 'Not started'}
+              </Badge>
+            }
+          />
+          <div className="flex flex-wrap items-center justify-between gap-4 px-5 pb-5">
+            <div className="space-y-2">
+              <p className="text-xs text-ink-secondary">
+                Walk through workspace switching, repository syncing, failure signatures, AI diagnosis, and settings.
+              </p>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-muted">
+                <input
+                  type="checkbox"
+                  checked={autoTipsDisabled}
+                  onChange={(e) => toggleAutoTips(e.target.checked)}
+                  className="h-4 w-4 accent-[rgb(var(--accent))]"
+                />
+                <span>Disable automatic feature tips (manual tours stay available)</span>
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setHelpOpen(true)}
+              >
+                <HelpCircle className="h-3.5 w-3.5" aria-hidden />
+                Help &amp; onboarding
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                data-testid="settings-restart-tour"
+                onClick={() => startTour(GUIDANCE_IDS.workspaceTour, { isManual: true, startAt: 0 })}
+              >
+                <Compass className="h-3.5 w-3.5" aria-hidden />
+                Restart system tour
+              </Button>
+            </div>
+          </div>
         </Card>
       </div>
 
