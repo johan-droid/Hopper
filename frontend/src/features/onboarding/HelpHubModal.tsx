@@ -113,7 +113,7 @@ export const HelpHubModal: React.FC = () => {
               type="checkbox"
               checked={autoTipsDisabled}
               onChange={(e) => toggleAutoTips(e.target.checked)}
-              className="h-4 w-4 accent-cyan-500"
+              className="h-4 w-4 accent-accent"
             />
           </label>
 

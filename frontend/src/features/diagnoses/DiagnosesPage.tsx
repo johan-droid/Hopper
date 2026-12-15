@@ -19,6 +19,8 @@ import { formatRelativeTime, shortSha } from '../../lib/format';
 import type { DiagnosisHistoryItem } from '../../api/schema';
 import { History, ChevronRight, Terminal } from 'lucide-react';
 import { MotionCollapsible } from '../../components/ui/motion';
+import { ContextualGuideBanner } from '../onboarding/ContextualGuideBanner';
+import { GUIDANCE_IDS } from '../onboarding/tourDefinitions';
 
 const PAGE_SIZE = 12;
 
@@ -63,6 +65,12 @@ const DiagnosesPage: React.FC = () => {
         }
       />
 
+      <ContextualGuideBanner
+        guidanceId={GUIDANCE_IDS.guideDiagnoses}
+        title="Failure fingerprints & categorization"
+        body="Each row summarizes a failure grouped by its SHA-256 fingerprint. Expand a diagnosis to inspect normalized stack clues, flakiness scores, and local reproduction commands."
+      />
+
       {diagnosesQuery.isError ? (
         <ErrorState
           title="Could not load diagnoses"
@@ -70,7 +78,7 @@ const DiagnosesPage: React.FC = () => {
           onRetry={() => void diagnosesQuery.refetch()}
         />
       ) : (
-        <Card>
+        <Card data-tour="diagnoses-history">
           <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-4 py-3">
             <SearchInput
               id="diagnosis-search"

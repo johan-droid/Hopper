@@ -79,7 +79,7 @@ const TrendsPage: React.FC = () => {
         description="Derived from stored events in this workspace. Charts only include buckets that have data, so an empty chart means no failures were recorded, not zero activity."
       />
 
-      <Card className="px-5 py-3.5">
+      <Card className="px-5 py-3.5" data-tour="trends-overview">
         <dl className="flex flex-wrap items-center gap-x-8 gap-y-2 text-xs">
           <div>
             <dt className="text-xs font-medium text-ink-muted">Sampled events</dt>

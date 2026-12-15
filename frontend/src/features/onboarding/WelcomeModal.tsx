@@ -11,13 +11,13 @@ export const WelcomeModal: React.FC = () => {
     <Dialog
       open={welcomeOpen}
       onClose={() => dismissWelcome(false)}
-      title="Welcome to Hopper."
-      description="Your engineering intelligence workspace for understanding CI failures, discovering recurring problems, and finding actionable diagnoses."
+      title="Welcome to Hopper"
+      description="Your engineering intelligence workspace. Monitor repository health, understand pipeline failures, identify flaky tests and investigate issues with AI-powered diagnostics."
       className="max-w-xl"
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <Button variant="ghost" size="sm" onClick={() => dismissWelcome(false)}>
-            Explore Hopper yourself
+            Skip for now
           </Button>
           <Button variant="primary" size="sm" onClick={() => dismissWelcome(true)}>
             <Sparkles className="h-3.5 w-3.5" aria-hidden />

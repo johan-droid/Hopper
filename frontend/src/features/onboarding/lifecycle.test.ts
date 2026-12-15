@@ -9,6 +9,7 @@ import {
   type GuidanceCatalogEntry,
 } from './lifecycle';
 import { computePopoverPosition } from './TourSpotlightOverlay';
+import { GUIDANCE_IDS, TOUR_DEFINITIONS } from './tourDefinitions';
 
 const welcomeEntry: GuidanceCatalogEntry = {
   guidanceId: 'welcome.v1',
@@ -242,5 +243,34 @@ describe('Adaptive Onboarding Lifecycle Engine', () => {
       'bottom'
     );
     expect(mobile.isMobile).toBe(true);
+
+    const missingTarget = computePopoverPosition(null, { width: 1280, height: 800 }, 220, 'bottom');
+    expect(missingTarget.top).toBeGreaterThanOrEqual(16);
+    expect(missingTarget.left).toBeGreaterThanOrEqual(16);
+  });
+
+  it('isolates local fallback records between distinct users', () => {
+    if (typeof window === 'undefined') return;
+    const completedForUser1 = buildTransitionRecord({
+      guidanceId: tourEntry.guidanceId,
+      guidanceVersion: 2,
+      type: 'tour',
+      workspaceId: null,
+      status: 'completed',
+      now: baseTime,
+    });
+    saveLocalOnboardingRecord('user-1', completedForUser1);
+
+    expect(loadLocalOnboardingRecords('user-1', null).length).toBe(1);
+    expect(loadLocalOnboardingRecords('user-2', null).length).toBe(0);
+  });
+
+  it('defines all 10 stages for the main Hopper product tour ending in completion', () => {
+    const mainTour = TOUR_DEFINITIONS[GUIDANCE_IDS.workspaceTour];
+    expect(mainTour).toBeDefined();
+    expect(mainTour.steps.length).toBe(10);
+    expect(mainTour.steps[0].route).toBe('/app/overview');
+    expect(mainTour.steps[9].kind).toBe('completion');
+    expect(mainTour.steps[9].title).toContain('ready to use Hopper');
   });
 });

@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, FolderGit2, LayoutDashboard, X } from 'lucide-react';
 import { Button, IconButton } from '../../components/ui/primitives';
+import { ROUTES } from '../../lib/routes';
 import { useOnboarding } from './OnboardingProvider';
 
 interface TargetRect {
@@ -96,14 +97,16 @@ export const TourSpotlightOverlay: React.FC = () => {
 
   // Measure target element whenever step changes, viewport resizes, or page scrolls
   useEffect(() => {
-    if (!activeTour || !activeStep) {
+    if (!activeTour || !activeStep || activeStep.kind === 'completion') {
       setTargetRect(null);
       return;
     }
 
     let rafId = 0;
     let retryTimer: number | null = null;
+    const settleTimers: number[] = [];
     let attempts = 0;
+    let resizeObserver: ResizeObserver | null = null;
 
     const measure = () => {
       setViewport({ width: window.innerWidth, height: window.innerHeight });
@@ -135,7 +138,15 @@ export const TourSpotlightOverlay: React.FC = () => {
           });
         }
         measure();
-      } else if (attempts < 10) {
+        if (!reducedMotion) {
+          settleTimers.push(window.setTimeout(measure, 180));
+          settleTimers.push(window.setTimeout(measure, 360));
+        }
+        if (typeof ResizeObserver === 'function' && !resizeObserver) {
+          resizeObserver = new ResizeObserver(() => measure());
+          resizeObserver.observe(el);
+        }
+      } else if (attempts < 12) {
         attempts += 1;
         retryTimer = window.setTimeout(locateAndScroll, 120);
       } else {
@@ -158,10 +169,26 @@ export const TourSpotlightOverlay: React.FC = () => {
     return () => {
       cancelAnimationFrame(rafId);
       if (retryTimer !== null) window.clearTimeout(retryTimer);
+      for (const timer of settleTimers) window.clearTimeout(timer);
+      resizeObserver?.disconnect();
       window.removeEventListener('resize', onViewportChange);
       window.removeEventListener('scroll', onViewportChange, { capture: true });
     };
   }, [activeTour, activeStep, reducedMotion]);
+
+  // Move focus into the tour popover when it opens and restore on close
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!activeTour) return;
+    previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
+    const timer = window.setTimeout(() => {
+      popoverRef.current?.focus();
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      previouslyFocusedRef.current?.focus();
+    };
+  }, [activeTour]);
 
   // Measure popover height after render to prevent bottom clipping
   useLayoutEffect(() => {
@@ -174,24 +201,61 @@ export const TourSpotlightOverlay: React.FC = () => {
 
   // Keyboard handling (Escape closes tour, ArrowRight/ArrowLeft navigates when not typing)
   useEffect(() => {
-    if (!activeTour) return;
+    if (!activeTour || !activeStep) return;
+    const isTypingTarget = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+    };
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
         closeTour();
+        return;
+      }
+      if (isTypingTarget(event.target)) return;
+      if (event.key === 'ArrowRight' && activeStep.kind !== 'completion') {
+        event.preventDefault();
+        nextStep();
+      } else if (event.key === 'ArrowLeft' && activeStepIndex > 0) {
+        event.preventDefault();
+        prevStep();
+      } else if (event.key === 'Tab' && popoverRef.current) {
+        const focusables = Array.from(
+          popoverRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+          )
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (event.shiftKey && (document.activeElement === first || document.activeElement === popoverRef.current)) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [activeTour, closeTour]);
+  }, [activeTour, activeStep, activeStepIndex, closeTour, nextStep, prevStep]);
 
   if (!activeTour || !activeStep) return null;
 
   const totalSteps = activeTour.steps.length;
   const isFirst = activeStepIndex === 0;
   const isLast = activeStepIndex + 1 >= totalSteps;
+  const isCompletion = activeStep.kind === 'completion';
   const progressPct = Math.round(((activeStepIndex + 1) / totalSteps) * 100);
-  const pos = computePopoverPosition(targetRect, viewport, popoverHeight, activeStep.placement ?? 'auto');
+  const pos = computePopoverPosition(
+    isCompletion ? null : targetRect,
+    viewport,
+    popoverHeight,
+    activeStep.placement ?? 'auto'
+  );
 
   const transitionClass = reducedMotion
     ? 'transition-opacity duration-fast ease-standard'
@@ -200,16 +264,16 @@ export const TourSpotlightOverlay: React.FC = () => {
   return (
     <div className="pointer-events-none fixed inset-0 z-layer-modal" data-testid="tour-overlay">
       {/* 4-pane dim backdrop leaving the target element unobstructed & clickable */}
-      {targetRect ? (
+      {targetRect && !isCompletion ? (
         <>
           <div
-            className={`pointer-events-auto fixed inset-x-0 top-0 bg-black/55 ${transitionClass}`}
+            className={`pointer-events-auto fixed inset-x-0 top-0 bg-canvas/75 ${transitionClass}`}
             style={{ height: Math.max(0, targetRect.top) }}
             onClick={closeTour}
             aria-hidden
           />
           <div
-            className={`pointer-events-auto fixed left-0 bg-black/55 ${transitionClass}`}
+            className={`pointer-events-auto fixed left-0 bg-canvas/75 ${transitionClass}`}
             style={{
               top: targetRect.top,
               height: targetRect.height,
@@ -219,7 +283,7 @@ export const TourSpotlightOverlay: React.FC = () => {
             aria-hidden
           />
           <div
-            className={`pointer-events-auto fixed right-0 bg-black/55 ${transitionClass}`}
+            className={`pointer-events-auto fixed right-0 bg-canvas/75 ${transitionClass}`}
             style={{
               top: targetRect.top,
               height: targetRect.height,
@@ -229,7 +293,7 @@ export const TourSpotlightOverlay: React.FC = () => {
             aria-hidden
           />
           <div
-            className={`pointer-events-auto fixed inset-x-0 bottom-0 bg-black/55 ${transitionClass}`}
+            className={`pointer-events-auto fixed inset-x-0 bottom-0 bg-canvas/75 ${transitionClass}`}
             style={{ top: targetRect.top + targetRect.height }}
             onClick={closeTour}
             aria-hidden
@@ -249,7 +313,7 @@ export const TourSpotlightOverlay: React.FC = () => {
         </>
       ) : (
         <div
-          className="pointer-events-auto fixed inset-0 bg-black/55"
+          className="pointer-events-auto fixed inset-0 bg-canvas/75"
           onClick={closeTour}
           aria-hidden
         />
@@ -258,11 +322,12 @@ export const TourSpotlightOverlay: React.FC = () => {
       {/* Floating Tour Callout (Desktop/Tablet) or Bottom Sheet (Mobile) */}
       <div
         ref={popoverRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="tour-step-title"
         aria-describedby="tour-step-body"
-        data-testid="tour-popover"
+        data-testid={isCompletion ? 'tour-completion-card' : 'tour-popover'}
         style={
           pos.isMobile
             ? undefined
@@ -297,10 +362,31 @@ export const TourSpotlightOverlay: React.FC = () => {
           {activeStep.body}
         </p>
 
-        {!targetRect && activeStep.missingTargetHint ? (
-          <p className="mt-2 rounded border border-hairline bg-inset px-2.5 py-1.5 text-[11px] text-ink-muted">
+        {!targetRect && !isCompletion && activeStep.missingTargetHint ? (
+          <p className="mt-2 rounded border border-hairline bg-inset px-2.5 py-1.5 text-xs text-ink-muted">
             {activeStep.missingTargetHint}
           </p>
+        ) : null}
+
+        {isCompletion ? (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => finishTour(ROUTES.overview)}
+            >
+              <LayoutDashboard className="h-3.5 w-3.5" aria-hidden />
+              Explore dashboard
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => finishTour(ROUTES.repositories)}
+            >
+              <FolderGit2 className="h-3.5 w-3.5" aria-hidden />
+              Go to repositories
+            </Button>
+          </div>
         ) : null}
 
         {/* Progress Bar */}
@@ -325,20 +411,25 @@ export const TourSpotlightOverlay: React.FC = () => {
 
         {/* Navigation Controls */}
         <div className="mt-4 flex items-center justify-between gap-2">
-          <Button variant="ghost" size="sm" onClick={skipTour}>
-            Skip
-          </Button>
+          {!isCompletion ? (
+            <Button variant="ghost" size="sm" onClick={skipTour}>
+              Skip tour
+            </Button>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 text-xs text-success">
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+              Tour complete
+            </span>
+          )}
           <div className="flex items-center gap-1.5">
-            {!isFirst ? (
-              <Button variant="secondary" size="sm" onClick={prevStep}>
-                <ArrowLeft className="h-3 w-3" aria-hidden />
-                Back
-              </Button>
-            ) : null}
+            <Button variant="secondary" size="sm" onClick={prevStep} disabled={isFirst}>
+              <ArrowLeft className="h-3 w-3" aria-hidden />
+              Previous
+            </Button>
             {isLast ? (
-              <Button variant="primary" size="sm" onClick={finishTour}>
+              <Button variant="primary" size="sm" onClick={() => finishTour()}>
                 <Check className="h-3 w-3" aria-hidden />
-                Finish
+                Finish tour
               </Button>
             ) : (
               <Button variant="primary" size="sm" onClick={nextStep}>

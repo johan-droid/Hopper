@@ -64,7 +64,7 @@ The local development environment is 100% self-contained (requiring only Postgre
 | **Overview Dashboard (health-led)** | **WORKING** | `frontend/src/features/overview/OverviewPage.tsx`, `overview/health.ts`, `frontend/src/components/ui/Chart.tsx` | Graph-first redesign: health verdict + ring, area trend chart with 7/14/30-day window, stacked category band, repeat-signature meters; dependency-free SVG charts with sr-only data tables; verdict logic unit-tested in `health.test.ts`; tsc + vitest (43) + `next build` + Playwright app-shell/visual suites pass |
 | **Login Page (GitHub OAuth)** | **WORKING** | `frontend/app/login/page.tsx` (Next-native) | "Sign in with GitHub" over `/api/auth/github`, code exchange, sanitized redirect; Hallmark gateway layout (one action tile + a handshake panel of grant/private notes); tsc + vitest + Playwright pass |
 | **HttpOnly Cookie Sessions** | **WORKING** | `backend/src/server/routes/auth.ts`, `frontend/src/features/auth/useSession.ts` | Eliminates tokens in URL; verified cookie extraction |
-| **Adaptive Onboarding & Tours** | **WORKING** | `backend/src/server/routes/onboarding.ts`, `backend/supabase/migrations/0015_onboarding_guidance_state.sql`, `frontend/src/features/onboarding/` | Welcome modal, 5 spotlight tours, real-state checklist, contextual help, UTC suppression/expiry, RLS (`onboarding-api.test.ts`, `lifecycle.test.ts`, `onboarding.spec.ts`) |
+| **Adaptive Onboarding & Tours** | **WORKING** | `backend/src/server/routes/onboarding.ts`, `backend/supabase/migrations/0015_onboarding_guidance_state.sql`, `frontend/src/features/onboarding/` | Welcome modal, 10-stage cross-route spotlight tour + completion screen, keyboard nav (`ArrowRight`/`ArrowLeft`/`Escape`/`Tab`), contextual first-visit banners (`ContextualGuideBanner`), real-state checklist, 14d/30d UTC suppression/expiry, user-isolated persistence (`onboarding-api.test.ts`, `lifecycle.test.ts`, `onboarding.spec.ts`) |
 | **Billing Checkout Hardening** | **WORKING** | `backend/src/server/routes/billing.ts` | Auth + org membership + redirect origin validation (`billing-security.test.ts`) |
 | **Minimal OAuth Identity** | **WORKING** | `backend/src/lib/github/user-auth.ts` | Scoped strictly to `read:user,user:email`; tested in `github-auth-sync.test.ts` |
 | **Single-Agent Governance** | **ENFORCED** | `AGENTS.md` | Single primary agent policy documented and enforced |
@@ -101,11 +101,11 @@ The local development environment is 100% self-contained (requiring only Postgre
 - **Frontend Test Suite (`npm run test:frontend`):**
   - Test runner: Vitest v2.1.9
   - Result: **6 passed (6 test files)**
-  - Test count: **52 passed (52 tests)**
+  - Test count: **54 passed (54 tests)**
   - Duration: ~1.0s
 - **End-to-End Suite (`npx playwright test`, `frontend/`):**
   - Runner: Playwright (desktop 1440×900 + mobile 390×844 projects, production build via `next start`)
-  - Result: **59 passed, 1 skipped** (desktop-only skip) — public routes, auth (including the URL-token rejection guard), marketing motion, app shell, onboarding tours, motion suite, visual baselines
+  - Result: **63 passed, 1 skipped** (desktop-only skip) — public routes, auth (including the URL-token rejection guard), marketing motion, app shell, 10-stage onboarding tours & contextual banners, motion suite, visual baselines
   - Baseline stability: Inter and JetBrains Mono are self-hosted through `next/font/local`, so screenshot metrics no longer depend on host fontconfig. Earlier CI runs failed only because the uninstalled `Inter` fell back to a wider host font.
 
 ### 3.3 Environment Preflight (`npm run doctor`)

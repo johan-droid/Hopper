@@ -31,10 +31,11 @@ interface OnboardingContextValue {
   prevStep: () => void;
   skipTour: () => void;
   closeTour: () => void;
-  finishTour: () => void;
+  finishTour: (navigateTo?: string) => void;
   dismissWelcome: (startTourAfter?: boolean) => void;
   dismissChecklist: () => void;
   reopenChecklist: () => void;
+  dismissContextualNote: (guidanceId: string) => void;
   toggleAutoTips: (disabled: boolean) => void;
   recordMilestone: (guidanceId: string) => void;
   resetAllOnboarding: () => Promise<void>;
@@ -51,21 +52,21 @@ export const useOnboarding = (): OnboardingContextValue => {
   return ctx;
 };
 
-function readSessionPromptCount(): number {
+function readSessionPromptCount(userId?: string | null): number {
   if (typeof window === 'undefined') return 0;
   try {
-    const raw = window.sessionStorage.getItem(SESSION_CAP_STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(`${SESSION_CAP_STORAGE_KEY}.${userId || 'anon'}`);
     return raw ? Number.parseInt(raw, 10) || 0 : 0;
   } catch {
     return 0;
   }
 }
 
-function incrementSessionPromptCount(): number {
-  const next = readSessionPromptCount() + 1;
+function incrementSessionPromptCount(userId?: string | null): number {
+  const next = readSessionPromptCount(userId) + 1;
   if (typeof window !== 'undefined') {
     try {
-      window.sessionStorage.setItem(SESSION_CAP_STORAGE_KEY, String(next));
+      window.sessionStorage.setItem(`${SESSION_CAP_STORAGE_KEY}.${userId || 'anon'}`, String(next));
     } catch {
       // Ignore storage errors
     }
@@ -88,6 +89,10 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [sessionPrompts, setSessionPrompts] = useState<number>(() => readSessionPromptCount());
 
   const userId = user?.id ?? null;
+
+  useEffect(() => {
+    setSessionPrompts(readSessionPromptCount(userId));
+  }, [userId]);
 
   // Load persisted onboarding records (API first, versioned localStorage fallback)
   useEffect(() => {
@@ -198,7 +203,7 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
     if (result.eligible) {
       setWelcomeOpen(true);
-      setSessionPrompts(incrementSessionPromptCount());
+      setSessionPrompts(incrementSessionPromptCount(userId));
       persistTransition({
         guidanceId: GUIDANCE_IDS.welcome,
         guidanceVersion: 1,
@@ -253,18 +258,24 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     [location.pathname, navigate, persistTransition]
   );
 
-  const finishTour = useCallback(() => {
-    if (!activeTour) return;
-    persistTransition({
-      guidanceId: activeTour.guidanceId,
-      guidanceVersion: activeTour.guidanceVersion,
-      type: 'tour',
-      scope: activeTour.scope,
-      status: 'completed',
-    });
-    setActiveTourId(null);
-    setActiveStepIndex(0);
-  }, [activeTour, persistTransition]);
+  const finishTour = useCallback(
+    (navigateTo?: string) => {
+      if (!activeTour) return;
+      persistTransition({
+        guidanceId: activeTour.guidanceId,
+        guidanceVersion: activeTour.guidanceVersion,
+        type: 'tour',
+        scope: activeTour.scope,
+        status: 'completed',
+      });
+      setActiveTourId(null);
+      setActiveStepIndex(0);
+      if (navigateTo && location.pathname !== navigateTo) {
+        navigate(navigateTo);
+      }
+    },
+    [activeTour, location.pathname, navigate, persistTransition]
+  );
 
   const nextStep = useCallback(() => {
     if (!activeTour) return;
@@ -313,10 +324,21 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         guidanceVersion: 1,
         type: 'welcome',
         scope: 'user',
-        status: 'completed',
+        status: startTourAfter ? 'completed' : 'dismissed',
       });
       if (startTourAfter) {
         startTour(GUIDANCE_IDS.workspaceTour, { isManual: true });
+      } else {
+        const mainTour = TOUR_DEFINITIONS[GUIDANCE_IDS.workspaceTour];
+        if (mainTour) {
+          persistTransition({
+            guidanceId: mainTour.guidanceId,
+            guidanceVersion: mainTour.guidanceVersion,
+            type: 'tour',
+            scope: mainTour.scope,
+            status: 'skipped',
+          });
+        }
       }
     },
     [persistTransition, startTour]
@@ -342,6 +364,19 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     });
     setHelpOpen(false);
   }, [persistTransition]);
+
+  const dismissContextualNote = useCallback(
+    (guidanceId: string) => {
+      persistTransition({
+        guidanceId,
+        guidanceVersion: 1,
+        type: 'contextual_note',
+        scope: 'user',
+        status: 'dismissed',
+      });
+    },
+    [persistTransition]
+  );
 
   const toggleAutoTips = useCallback(
     (disabled: boolean) => {
@@ -379,7 +414,7 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     clearLocalOnboardingRecords(userId, workspaceId);
     if (typeof window !== 'undefined') {
       try {
-        window.sessionStorage.removeItem(SESSION_CAP_STORAGE_KEY);
+        window.sessionStorage.removeItem(`${SESSION_CAP_STORAGE_KEY}.${userId || 'anon'}`);
       } catch {
         // Ignore
       }
@@ -426,6 +461,7 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       dismissWelcome,
       dismissChecklist,
       reopenChecklist,
+      dismissContextualNote,
       toggleAutoTips,
       recordMilestone,
       resetAllOnboarding,
@@ -450,6 +486,7 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       dismissWelcome,
       dismissChecklist,
       reopenChecklist,
+      dismissContextualNote,
       toggleAutoTips,
       recordMilestone,
       resetAllOnboarding,

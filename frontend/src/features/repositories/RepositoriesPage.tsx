@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useOnboarding } from '../onboarding/OnboardingProvider';
 import { GUIDANCE_IDS } from '../onboarding/tourDefinitions';
+import { ContextualGuideBanner } from '../onboarding/ContextualGuideBanner';
 import { useRepositoriesQuery, queryKeys } from '../../api/hooks';
 import { api, ApiError } from '../../api/client';
 import {
@@ -174,6 +175,12 @@ const RepositoriesPage: React.FC = () => {
             </Button>
           </div>
         }
+      />
+
+      <ContextualGuideBanner
+        guidanceId={GUIDANCE_IDS.guideRepositories}
+        title="Synchronizing GitHub repositories"
+        body="Click Sync with GitHub to refresh organizations and repositories accessible to your account, then link repositories to the active workspace."
       />
 
       <Card data-tour="repository-list" className="relative overflow-hidden">

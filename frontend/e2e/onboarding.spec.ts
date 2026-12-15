@@ -23,7 +23,8 @@ const SESSION = {
   },
 };
 
-async function setupMockApi(page: Page) {
+async function setupMockApi(page: Page, options: { userId?: string; trackAdhoc?: { count: number } } = {}) {
+  const activeUserId = options.userId ?? SESSION.user.id;
   let onboardingRecords: any[] = [];
   let diagnoses: any[] = [];
   let repositories = [
@@ -38,9 +39,12 @@ async function setupMockApi(page: Page) {
     },
   ];
 
-  await page.addInitScript((session) => {
-    window.localStorage.setItem('hopper.auth', JSON.stringify(session));
-  }, SESSION);
+  await page.addInitScript(
+    ({ session, userId }) => {
+      window.localStorage.setItem('hopper.auth', JSON.stringify({ ...session, user: { ...session.user, id: userId } }));
+    },
+    { session: SESSION, userId: activeUserId }
+  );
 
   await page.route('**/api/**', async (route) => {
     const req = route.request();
@@ -54,8 +58,8 @@ async function setupMockApi(page: Page) {
         body: JSON.stringify({
           success: true,
           authenticated: true,
-          user: { id: SESSION.user.id, email: SESSION.user.email, login: 'octocat' },
-          profile: { id: 'prof-1', user_id: SESSION.user.id, username: 'octocat', role: 'owner', current_workspace_id: 'ws-1' },
+          user: { id: activeUserId, email: SESSION.user.email, login: 'octocat' },
+          profile: { id: `prof-${activeUserId}`, user_id: activeUserId, username: 'octocat', role: 'owner', current_workspace_id: 'ws-1' },
           workspaces: [{ id: 'ws-1', name: 'Personal Workspace', type: 'personal', is_public: false }],
         }),
       });
@@ -116,6 +120,7 @@ async function setupMockApi(page: Page) {
     }
 
     if (url.includes('/api/diagnose/adhoc') && method === 'POST') {
+      if (options.trackAdhoc) options.trackAdhoc.count += 1;
       const result = {
         success: true,
         signatureHash: 'sha256-test-signature-001',
@@ -223,17 +228,23 @@ test.describe('interactive onboarding & product tours', () => {
     await page.getByRole('button', { name: /start guided tour/i }).click();
     const popover = page.getByTestId('tour-popover');
     await expect(popover).toBeVisible();
-    await expect(popover).toContainText('Step 1 of 6');
+    await expect(popover).toContainText('Step 1 of 10');
     await page.screenshot({ path: 'test-results/onboarding-spotlight.png' });
 
-    // Advance & go back
+    // Advance & go back via buttons
     await page.getByRole('button', { name: /^next$/i }).click();
-    await expect(popover).toContainText('Step 2 of 6');
-    await page.getByRole('button', { name: /^back$/i }).click();
-    await expect(popover).toContainText('Step 1 of 6');
+    await expect(popover).toContainText('Step 2 of 10');
+    await page.getByRole('button', { name: /^previous$/i }).click();
+    await expect(popover).toContainText('Step 1 of 10');
 
-    // Skip tour and verify clean overlay removal
-    await page.getByRole('button', { name: /^skip$/i }).click();
+    // Keyboard navigation: ArrowRight and ArrowLeft
+    await page.keyboard.press('ArrowRight');
+    await expect(popover).toContainText('Step 2 of 10');
+    await page.keyboard.press('ArrowLeft');
+    await expect(popover).toContainText('Step 1 of 10');
+
+    // Skip tour and verify clean overlay removal + persistence across reload
+    await page.getByRole('button', { name: /skip tour/i }).click();
     await expect(popover).toBeHidden();
 
     // Reload: welcome must not reappear automatically
@@ -263,14 +274,92 @@ test.describe('interactive onboarding & product tours', () => {
     await expect(popover).toBeHidden();
   });
 
+  test('walks through all 10 cross-route stages to completion without firing AI requests and persists completion', async ({ page }) => {
+    const adhocTracker = { count: 0 };
+    await setupMockApi(page, { trackAdhoc: adhocTracker });
+    await page.goto('/app/overview');
+
+    await expect(page.getByTestId('welcome-modal')).toBeVisible();
+    await page.getByRole('button', { name: /start guided tour/i }).click();
+
+    const expectedRoutes = [
+      /\/app\/overview$/,
+      /\/app\/overview$/,
+      /\/app\/repositories$/,
+      /\/app\/activity$/,
+      /\/app\/diagnoses$/,
+      /\/app\/investigations$/,
+      /\/app\/trends$/,
+      /\/app\/integrations$/,
+      /\/app\/settings\/general$/,
+    ];
+
+    for (let i = 0; i < expectedRoutes.length; i += 1) {
+      const popover = page.getByTestId('tour-popover');
+      await expect(popover).toBeVisible();
+      await expect(popover).toContainText(`Step ${i + 1} of 10`);
+      await expect(page).toHaveURL(expectedRoutes[i]);
+      await page.getByRole('button', { name: /^next$/i }).click();
+    }
+
+    // Step 10 Completion screen
+    const completion = page.getByTestId('tour-completion-card');
+    await expect(completion).toBeVisible();
+    await expect(completion).toContainText('Step 10 of 10');
+    await expect(completion).toContainText(/ready to use hopper/i);
+    await expect(completion.getByRole('button', { name: /explore dashboard/i })).toBeVisible();
+    await expect(completion.getByRole('button', { name: /go to repositories/i })).toBeVisible();
+    await page.screenshot({ path: 'test-results/onboarding-completion.png' });
+
+    // Never fired AI diagnosis requests during the tour
+    expect(adhocTracker.count).toBe(0);
+
+    await completion.getByRole('button', { name: /finish tour/i }).click();
+    await expect(completion).toBeHidden();
+
+    // Reload: completed onboarding must not reappear automatically
+    await page.reload();
+    await expect(page.getByTestId('welcome-modal')).toBeHidden();
+    await expect(page.getByTestId('tour-completion-card')).toBeHidden();
+  });
+
+  test('contextual first-visit banner dismisses cleanly and persists across reloads, isolated per user', async ({ page, browser }) => {
+    await setupMockApi(page, { userId: 'user-alpha' });
+    await page.goto('/app/repositories');
+
+    // Skip welcome banner first
+    await page.getByRole('button', { name: /skip for now/i }).click();
+    const banner = page.getByTestId('contextual-guide-note.repositories.v1');
+    await expect(banner).toBeVisible();
+
+    await page.getByRole('button', { name: /dismiss synchronizing github repositories guide/i }).click();
+    await expect(banner).toBeHidden();
+
+    // Stays suppressed after reload for user-alpha
+    await page.reload();
+    await expect(page.getByTestId('welcome-modal')).toBeHidden();
+    await expect(banner).toBeHidden();
+
+    // A separate user session sees welcome & contextual guidance independently
+    const betaContext = await browser.newContext();
+    const betaPage = await betaContext.newPage();
+    try {
+      await setupMockApi(betaPage, { userId: 'user-beta' });
+      await betaPage.goto('/app/overview');
+      await expect(betaPage.getByTestId('welcome-modal')).toBeVisible();
+    } finally {
+      await betaContext.close();
+    }
+  });
+
   test('user completes diagnosis milestone and updates checklist', async ({ page }) => {
     await setupMockApi(page);
     await page.goto('/app/investigations');
 
     // Wait for welcome modal to appear and dismiss it
-    const exploreBtn = page.getByRole('button', { name: /explore hopper yourself/i });
-    await expect(exploreBtn).toBeVisible();
-    await exploreBtn.click();
+    const skipBtn = page.getByRole('button', { name: /skip for now/i });
+    await expect(skipBtn).toBeVisible();
+    await skipBtn.click();
 
     await page.getByRole('button', { name: /run diagnosis/i }).click();
     await expect(page.getByText('Diagnosis result')).toBeVisible();
@@ -293,6 +382,10 @@ test.describe('interactive onboarding & product tours', () => {
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(390);
     }
+    const overflows = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(overflows).toBe(false);
     await page.screenshot({ path: 'test-results/onboarding-mobile-sheet.png' });
   });
 });

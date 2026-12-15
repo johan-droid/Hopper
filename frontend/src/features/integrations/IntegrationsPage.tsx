@@ -15,7 +15,8 @@ import { formatNumber } from '../../lib/format';
 import { CircleDashed, Sparkles, CreditCard, Database } from 'lucide-react';
 import { GithubIcon } from '../../components/ui/primitives';
 import { ContextualHelp } from '../onboarding/ContextualHelp';
-import { CONTEXTUAL_HELP_COPY } from '../onboarding/tourDefinitions';
+import { ContextualGuideBanner } from '../onboarding/ContextualGuideBanner';
+import { CONTEXTUAL_HELP_COPY, GUIDANCE_IDS } from '../onboarding/tourDefinitions';
 
 type IntegrationState = 'verified' | 'unverified' | 'unavailable';
 
@@ -100,6 +101,12 @@ const IntegrationsPage: React.FC = () => {
         eyebrow="Connections"
         title="Integrations"
         description="Service status as reported by the API. Anything the browser cannot verify is labelled as such: no integration is shown as connected on assumption."
+      />
+
+      <ContextualGuideBanner
+        guidanceId={GUIDANCE_IDS.guideIntegrations}
+        title="How integrations verify status"
+        body="Browser-checked signals show Verified from this browser, while private keys and AI provider secrets stay strictly server-side and never leave the API."
       />
 
       <Card data-tour="api-runtime-health">

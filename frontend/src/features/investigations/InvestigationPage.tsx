@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useOnboarding } from '../onboarding/OnboardingProvider';
 import { ContextualHelp } from '../onboarding/ContextualHelp';
+import { ContextualGuideBanner } from '../onboarding/ContextualGuideBanner';
 import { CONTEXTUAL_HELP_COPY, GUIDANCE_IDS } from '../onboarding/tourDefinitions';
 import {
   useAdhocDiagnoseMutation,
@@ -133,6 +134,12 @@ const InvestigationPage: React.FC = () => {
             </Link>
           ) : undefined
         }
+      />
+
+      <ContextualGuideBanner
+        guidanceId={GUIDANCE_IDS.guideInvestigations}
+        title="Starting an investigation"
+        body="Load a sample or paste up to 300 KB of CI output, then click Run diagnosis. Credentials are scrubbed automatically, and AI hypotheses stay clearly separate from verified log lines."
       />
 
       {signatureId ? (
