@@ -13,7 +13,7 @@
 | Client UI state | Zustand (`useUiStore`) | theme, sidebar collapsed, command palette open, feedback modal, selected workspace id | Hold API response objects or become a second server cache |
 | Session state | Zustand (`useSessionStore`) + HttpOnly cookie | authenticated user, profile, current workspace, session status | Persist a bearer token in `localStorage`/`sessionStorage` |
 | Form state | Local component state | settings forms, feedback form, investigation log input, member role draft | Be lifted into a global store unless multiple routes genuinely share it |
-| URL state | Route/search params | currently route path and detail ids; filters/search are local state | Be treated as server truth |
+| URL state | Route/search params | route paths, detail ids, Overview `window`, Activity/Diagnoses/Repositories/RepositoryDetail filters, search, sort & pagination (`url-state.ts`) | Be treated as server truth |
 
 The application deliberately keeps one authoritative server cache. `useUiStore` is persisted under `hopper.ui` for theme/sidebar/selected workspace only.
 
@@ -79,11 +79,9 @@ Optimistic updates are used only where rollback is safe. Security-sensitive or i
 
 ---
 
-## 6. URL State — Current Status and Gap
+## 6. URL State
 
-Route paths and detail ids are URL-driven. Search, filters, sorting, pagination, and time ranges on Activity, Diagnoses, Repositories, and Trends are currently local component state. They are not shareable across reloads or browser back/forward.
-
-This is a known P2 gap, not a hidden feature. The router compatibility layer exposes `useSearchParams`; adopting it for these lists is the next state-management task. Until then, the UI does not claim that filters are URL-persisted.
+Route paths, detail ids, Overview time window (`window`), and list filters/search/sorting/pagination on `ActivityPage`, `DiagnosesPage`, `RepositoriesPage`, and `RepositoryDetailPage` are URL-driven via `useSearchParams` and `src/lib/url-state.ts`. They survive reloads and browser back/forward navigation.
 
 ---
 
@@ -99,7 +97,6 @@ This is a known P2 gap, not a hidden feature. The router compatibility layer exp
 
 ## 8. Known Gaps
 
-1. URL-persisted filters/search/pagination (P2).
-2. `notifications` and feedback list keys are global rather than user-scoped; they are cleared on sign-out, but a same-tab identity switch without sign-out relies on the bootstrap identity-change cache clear.
-3. `dashboard(orgSlug)` is keyed by org slug rather than workspace id; the dashboard route is org-scoped by contract, but future multi-workspace orgs should include the workspace id.
-4. Native `<dialog>` has an enter transition and scroll lock; it closes immediately (no exit animation) because the browser removes it from the top layer synchronously. The application `Dialog` primitive retains enter/exit presence.
+1. `notifications` and feedback list keys are global rather than user-scoped; they are cleared on sign-out, but a same-tab identity switch without sign-out relies on the bootstrap identity-change cache clear.
+2. `dashboard(orgSlug)` is keyed by org slug rather than workspace id; the dashboard route is org-scoped by contract, but future multi-workspace orgs should include the workspace id.
+3. Native `<dialog>` has an enter transition and scroll lock; it closes immediately (no exit animation) because the browser removes it from the top layer synchronously. The application `Dialog` primitive retains enter/exit presence.

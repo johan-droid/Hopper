@@ -41,7 +41,7 @@
 | **LIMIT-004** | LOW | Deployment Docs | `docs/deployment/` Describes Retired Vite/Serverless Setup | **ACTIVE** | Rewrite to multi-service `vercel.json` architecture pending |
 | **LIMIT-005** | MEDIUM | Database / Ops | Production backup/PITR not verified; local restore drill and extended retention completed | **PARTIALLY RESOLVED** | `0017`/`0021` add bounded 90-day pruning; local `pg_dump`/`pg_restore` drill recorded in `docs/operations/OPERATIONAL_RUNBOOK.md` §5 (202 ms / 531 ms, 38 tables, 38 RLS). Production Supabase PITR/RTO remains blocked on credentials |
 | **LIMIT-006** | MEDIUM | Security / Database | Pooled API queries do not set a JWT claim, so PostgreSQL RLS is not the API authorization boundary | **ACCEPTED RISK (documented)** | API routes enforce workspace membership; RLS blocks cross-tenant assigned rows when a claim is present. Do not claim kernel-level RLS for API queries. See `docs/security/SECURITY_OVERVIEW.md` §3 |
-| **LIMIT-007** | LOW | Frontend | List filters/search/pagination are local state, not URL state | **ACTIVE** | P2 task; `useSearchParams` exists but is not yet adopted for Activity/Diagnoses/Repositories/Trends |
+| **LIMIT-007** | LOW | Frontend | List filters/search/pagination are local state, not URL state | **RESOLVED** | `useSearchParams` + `url-state.ts` adopted across Overview, Activity, Diagnoses, Repositories, and RepositoryDetail |
 | **LIMIT-008** | LOW | Operations | Metrics alerts have no delivery channel (email/Slack/PagerDuty) | **ACTIVE** | `/api/metrics` computes alerts; production alert routing is a P1 task |
 
 ---

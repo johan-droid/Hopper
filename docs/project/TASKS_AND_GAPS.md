@@ -16,7 +16,7 @@ This document tracks all actionable remaining engineering tasks and operational 
 | **TASK-004** | **P0** | Billing | Configure Production Stripe Products & Webhooks | **BLOCKED** | Stripe Account |
 | **TASK-005** | **P0** | Hosting | Authenticate Vercel & Deploy Production Preview | **BLOCKED** | Vercel Auth |
 | **TASK-101** | **P1** | Verification | Live End-to-End Diagnostic Run on Real GitHub PR | **BLOCKED** | TASK-003 |
-| **TASK-102** | **P1** | Workers | Wire Worker Slack/Discord Dispatcher to Webhooks | **READY** | None |
+| **TASK-102** | **P1** | Workers | Wire Worker Slack/Discord Dispatcher to Webhooks | **DONE** — `workflow-job.processor.ts` enqueues `process-slack-alert`; `slack-alert.processor.ts` dispatches real Slack & Discord payloads (`slack-alert.test.ts`, `workflow-processor.test.ts`) | None |
 | **TASK-103** | **P1** | Operations | Validate Automated Daily Queue-Drain Cron on Vercel | **BLOCKED** | TASK-005 |
 | **TASK-201** | **P2** | GitHub App | Automated Branching & Code Fix PR Creation | **PLANNED** | TASK-101 |
 | **TASK-202** | **P2** | QA / CI | Incorporate Playwright E2E Suite into GitHub Actions CI | **DONE** (green run 47489981989) | None |
@@ -30,7 +30,7 @@ This document tracks all actionable remaining engineering tasks and operational 
 | **TASK-307** | **P1** | Security / DB | Prove and document the API-vs-RLS tenant boundary | **DONE** — runtime-role cross-tenant tests + honest limitation in `SECURITY_OVERVIEW.md` §3 | None |
 | **TASK-308** | **P1** | Operations | Production Supabase PITR + credential recovery drill | **BLOCKED** | TASK-002 |
 | **TASK-309** | **P1** | Operations | Route `/api/metrics` alerts to a production channel | **BLOCKED** | TASK-005 |
-| **TASK-310** | **P2** | Frontend | Adopt URL state for list filters/search/pagination | **DONE** — `useSearchParams` + `url-state.ts` wired into `RepositoriesPage`, `ActivityPage`, `DiagnosesPage` (`url-state.test.ts`, `url-state-and-motion.spec.ts`) | None |
+| **TASK-310** | **P2** | Frontend | Adopt URL state for list filters/search/pagination | **DONE** — `useSearchParams` + `url-state.ts` wired into `OverviewPage`, `RepositoriesPage`, `RepositoryDetailPage`, `ActivityPage`, `DiagnosesPage` (`url-state.test.ts`, `url-state-and-motion.spec.ts`) | None |
 | **TASK-311** | **P2** | AI | Build a sanitized evaluation dataset and measure root-cause/evidence accuracy | **READY** | Live provider key |
 
 ---

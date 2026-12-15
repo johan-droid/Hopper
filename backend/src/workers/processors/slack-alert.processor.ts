@@ -24,6 +24,7 @@ export interface SlackAlertProcessorDependencies {
   repoRepo?: RepositoryRepository;
   failureSigRepo?: FailureSignatureRepository;
   workflowFailureRepo?: WorkflowFailureRepository;
+  fetcher?: typeof fetch;
 }
 
 /**
@@ -47,65 +48,121 @@ export interface ErrorSignature {
  */
 export const HIGH_FLAKINESS_THRESHOLD = Number(process.env.SLACK_ALERT_THRESHOLD || 80);
 
-async function sendSlackAlert(
+async function sendWebhookAlerts(
   flakinessScore: number,
   testIdentifier: string,
   repoFullName: string,
   runUrl: string,
   signatureHash: string,
-  organization: any
+  organization: any,
+  fetcher?: typeof fetch
 ): Promise<void> {
   const slackWebhookUrl = organization.slack_webhook_url;
+  const discordWebhookUrl = organization.discord_webhook_url;
 
-  if (!slackWebhookUrl) {
+  if (!slackWebhookUrl && !discordWebhookUrl) {
     console.log(`[Slack Alert] No Slack webhook configured for organization ${organization.github_account_login}`);
     return;
   }
 
-  const validatedUrl = await assertSafeOutboundUrl(slackWebhookUrl, {
-    allowedHosts: ['hooks.slack.com'],
-    skipDnsLookup: process.env.NODE_ENV === 'test',
-  });
-
   const severity = flakinessScore >= 90 ? 'critical' : 'warning';
+  const activeFetcher = fetcher ?? (process.env.NODE_ENV !== 'test' ? globalThis.fetch : undefined);
 
-  const message = {
-    text: `*Hopper CI Alert: High Flakiness Detected*`,
-    attachments: [
-      {
-        color: severity === 'critical' ? 'danger' : 'warning',
-        title: `Flaky Test: ${testIdentifier}`,
-        title_link: runUrl,
-        fields: [
-          {
-            title: 'Flakiness Score',
-            value: `${flakinessScore}%`,
-            short: true,
-          },
-          {
-            title: 'Repository',
-            value: repoFullName,
-            short: true,
-          },
-          {
-            title: 'Signature',
-            value: signatureHash.substring(0, 8) + '...',
-            short: true,
-          },
-          {
-            title: 'Occurrences (30d)',
-            value: 'See dashboard for details',
-            short: true,
-          },
-        ],
-        footer: 'Hopper CI Failure Diagnosis',
-        ts: Math.floor(Date.now() / 1000),
-      },
-    ],
-  };
+  if (slackWebhookUrl) {
+    const validatedUrl = await assertSafeOutboundUrl(slackWebhookUrl, {
+      allowedHosts: ['hooks.slack.com'],
+      skipDnsLookup: process.env.NODE_ENV === 'test',
+    });
 
-  console.log(`[Slack Alert] Would send to webhook ${validatedUrl.origin}/[REDACTED]`);
-  console.log(`[Slack Alert] Message: ${JSON.stringify(message)}`);
+    const message = {
+      text: `*Hopper CI Alert: High Flakiness Detected*`,
+      attachments: [
+        {
+          color: severity === 'critical' ? 'danger' : 'warning',
+          title: `Flaky Test: ${testIdentifier}`,
+          title_link: runUrl,
+          fields: [
+            {
+              title: 'Flakiness Score',
+              value: `${flakinessScore}%`,
+              short: true,
+            },
+            {
+              title: 'Repository',
+              value: repoFullName,
+              short: true,
+            },
+            {
+              title: 'Signature',
+              value: signatureHash.substring(0, 8) + '...',
+              short: true,
+            },
+            {
+              title: 'Occurrences (30d)',
+              value: 'See dashboard for details',
+              short: true,
+            },
+          ],
+          footer: 'Hopper CI Failure Diagnosis',
+          ts: Math.floor(Date.now() / 1000),
+        },
+      ],
+    };
+
+    if (activeFetcher) {
+      const response = await activeFetcher(validatedUrl.toString(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(message),
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!response.ok) {
+        throw new Error(`Slack webhook delivery failed with status ${response.status}`);
+      }
+      console.log(`[Slack Alert] Dispatched to webhook ${validatedUrl.origin}/[REDACTED]`);
+    } else {
+      console.log(`[Slack Alert] Would send to webhook ${validatedUrl.origin}/[REDACTED]`);
+      console.log(`[Slack Alert] Message: ${JSON.stringify(message)}`);
+    }
+  }
+
+  if (discordWebhookUrl) {
+    const validatedDiscordUrl = await assertSafeOutboundUrl(discordWebhookUrl, {
+      allowedHosts: ['discord.com', 'discordapp.com'],
+      skipDnsLookup: process.env.NODE_ENV === 'test',
+    });
+
+    const discordPayload = {
+      content: `**Hopper CI Alert: High Flakiness Detected**`,
+      embeds: [
+        {
+          title: `Flaky Test: ${testIdentifier}`,
+          url: runUrl,
+          color: severity === 'critical' ? 0xef4444 : 0xf59e0b,
+          fields: [
+            { name: 'Flakiness Score', value: `${flakinessScore}%`, inline: true },
+            { name: 'Repository', value: repoFullName, inline: true },
+            { name: 'Signature', value: `${signatureHash.substring(0, 8)}...`, inline: true },
+          ],
+          footer: { text: 'Hopper CI Failure Diagnosis' },
+          timestamp: new Date().toISOString(),
+        },
+      ],
+    };
+
+    if (activeFetcher) {
+      const response = await activeFetcher(validatedDiscordUrl.toString(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(discordPayload),
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!response.ok) {
+        throw new Error(`Discord webhook delivery failed with status ${response.status}`);
+      }
+      console.log(`[Discord Alert] Dispatched to webhook ${validatedDiscordUrl.origin}/[REDACTED]`);
+    }
+  }
 }
 
 export async function processSlackAlert(
@@ -167,19 +224,20 @@ export async function processSlackAlert(
           cachedNextCheck: existingSignature.cached_next_check,
         });
 
-        if (flakinessScore >= HIGH_FLAKINESS_THRESHOLD) {
+        if (flakinessScore >= getHighFlakinessThreshold()) {
           await workflowFailureRepo.findFailuresBySignatureId(
             existingSignature.id,
             1
           );
 
-          await sendSlackAlert(
+          await sendWebhookAlerts(
             flakinessScore,
             existingSignature.test_identifier || existingSignature.normalized_template,
             repo.full_name,
             jobData.runUrl || `https://github.com/${repo.full_name}/actions/runs/${jobData.githubRunId}`,
             existingSignature.signature_hash,
-            org
+            org,
+            deps.fetcher
           );
         }
       } else {
@@ -197,14 +255,15 @@ export async function processSlackAlert(
           totalOccurrences: 1,
         } as any);
 
-        if (flakinessScore >= HIGH_FLAKINESS_THRESHOLD) {
-          await sendSlackAlert(
+        if (flakinessScore >= getHighFlakinessThreshold()) {
+          await sendWebhookAlerts(
             flakinessScore,
             signature.testIdentifier || 'unknown test',
             repo.full_name,
             jobData.runUrl || `https://github.com/${repo.full_name}/actions/runs/${jobData.githubRunId}`,
             signature.signatureHash,
-            org
+            org,
+            deps.fetcher
           );
         }
       }
@@ -219,5 +278,8 @@ export async function handleSlackAlertJob(job: Job<WorkflowJobEventData>): Promi
 }
 
 export function getHighFlakinessThreshold(): number {
-  return HIGH_FLAKINESS_THRESHOLD;
+  const raw = process.env.SLACK_ALERT_THRESHOLD;
+  if (raw === undefined || raw === '') return 80;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : 80;
 }

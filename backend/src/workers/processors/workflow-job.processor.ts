@@ -25,8 +25,13 @@ import {
   DiagnosisLock,
 } from '../../queue/coordination.js';
 import { RepositoryRepository } from '../../db/repositories/repository.repository.js';
+import { OrganizationRepository } from '../../db/repositories/organization.repository.js';
+import { enqueueSlackAlertJob } from '../../queue/ci-queue.js';
+import { getHighFlakinessThreshold } from './slack-alert.processor.js';
 
-export interface ProcessorDependencies extends HopperEngineDependencies {}
+export interface ProcessorDependencies extends HopperEngineDependencies {
+  enqueueAlert?: (event: WorkflowJobEventData) => Promise<unknown>;
+}
 
 export interface ProcessorContext {
   /** Durable job row id, used for correlation in logs. */
@@ -121,6 +126,26 @@ export async function processWorkflowJob(
 
     if (result.status === 'diagnosed' && result.reportId && diagnosisLock) {
       await completeDiagnosisLock(diagnosisLock.key, diagnosisLock.token, result.reportId);
+    }
+
+    if (
+      result.status === 'diagnosed' &&
+      jobData.conclusion === 'failure' &&
+      (result.flakinessScore ?? 0) >= getHighFlakinessThreshold()
+    ) {
+      try {
+        const orgRepo = deps.orgRepo || new OrganizationRepository(deps.executor);
+        const org =
+          typeof orgRepo.findByGithubInstallationId === 'function'
+            ? await orgRepo.findByGithubInstallationId(jobData.installationId)
+            : null;
+        if (org?.slack_webhook_url || org?.discord_webhook_url) {
+          const enqueue = deps.enqueueAlert ?? enqueueSlackAlertJob;
+          await enqueue(jobData);
+        }
+      } catch (alertErr) {
+        console.warn('[WorkflowJobProcessor] Non-fatal error enqueueing Slack/Discord alert:', alertErr);
+      }
     }
 
     return {

@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useMemo } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueries } from '@tanstack/react-query';
 import { ArrowUpRight, Minus, Search, TrendingDown, TrendingUp } from 'lucide-react';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
@@ -22,6 +22,7 @@ import { AreaChart, StackedBand } from '../../components/ui/Chart';
 import { DataTable } from '../../components/ui/DataTable';
 import { bucketByDay } from '../../lib/filters';
 import { flakinessLabel, formatRelativeTime, shortSha } from '../../lib/format';
+import { parseEnumParam, patchSearchParams } from '../../lib/url-state';
 import { ROUTES } from '../../lib/routes';
 import type { Tone } from '../../components/ui/primitives';
 import { computeHealthSummary, splitByWindow } from './health';
@@ -38,6 +39,8 @@ const WINDOWS = [
   { days: 30, label: '30 days' },
 ] as const;
 
+const OVERVIEW_URL_DEFAULTS = { window: '14' } as const;
+
 /** Rank-based hues for the category mix band: shape first, categories second. */
 const CATEGORY_TONES: Tone[] = ['accent', 'info', 'warning', 'danger', 'neutral'];
 
@@ -52,8 +55,10 @@ interface AttentionItem {
 
 const OverviewPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { workspaceId, workspace, errorMessage, refetch } = useWorkspace();
-  const [windowDays, setWindowDays] = useState<number>(14);
+  const windowParam = parseEnumParam(searchParams.get('window'), ['7', '14', '30'] as const, '14');
+  const windowDays = Number(windowParam);
 
   const repositoriesQuery = useRepositoriesQuery(workspaceId);
   const repositories = repositoriesQuery.data?.repositories ?? [];
@@ -368,7 +373,11 @@ const OverviewPage: React.FC = () => {
                     key={option.days}
                     type="button"
                     aria-pressed={windowDays === option.days}
-                    onClick={() => setWindowDays(option.days)}
+                    onClick={() =>
+                      setSearchParams(
+                        patchSearchParams(searchParams, { window: String(option.days) }, OVERVIEW_URL_DEFAULTS)
+                      )
+                    }
                     className={
                       'px-2.5 py-1 text-xs font-medium transition-[color,background-color] duration-fast ease-standard ' +
                       (windowDays === option.days

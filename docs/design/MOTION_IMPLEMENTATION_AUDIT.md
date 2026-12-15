@@ -45,8 +45,9 @@ A component is only ✅ when a behavioural assertion (state, attribute, focus, c
 | Workspace selector dropdown | `layout/Sidebar.tsx` (`MotionDropdown`) | ✅ | `motion.spec.ts` — opens, Escape closes, focus restored. |
 | Account menu | `layout/Topbar.tsx` (`MotionDropdown`) | ✅ | `motion.spec.ts`. |
 | Overview | `features/overview/*` | 🟡 | Time-range cross-fade, collapsible checklist, chart path transitions implemented; only the checklist is asserted in `app-shell.spec.ts`. |
-| Repositories | `features/repositories/*` | 🟡 | Row hover/focus, sort indicator, indeterminate sync bar, skeletons implemented; sort animation not asserted. |
-| Activity / Diagnoses / Investigations / Reliability | `features/*` | 🟡 | Shared loading/empty/error primitives and list transitions; no dedicated motion assertions. |
+| Repositories | `features/repositories/*` | ✅ | `url-state-and-motion.spec.ts` — `SortHeader` updates `aria-sort` and animates arrow (`transitionDuration > 0`); row hover/focus, indeterminate sync bar, and skeletons implemented. |
+| Diagnoses | `features/diagnoses/*` | ✅ | `url-state-and-motion.spec.ts` — row expand toggles `aria-expanded` and reveals `MotionCollapsible` panel. |
+| Activity / Investigations / Reliability | `features/*` | 🟡 | Shared loading/empty/error primitives and list transitions; no dedicated motion assertions. |
 | Integrations / Members / Settings / Billing / Security | `features/*` | 🟡 | Dialog and save-feedback paths reuse `Dialog`/toast primitives; not separately asserted. |
 | Onboarding spotlight | `features/onboarding/TourSpotlightOverlay.tsx` | ✅ | `onboarding.spec.ts` — tour opens, cutout tracks the target, scroll/resize remeasure, missing target retried. |
 

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useRepoFailuresQuery, useRepositoriesQuery } from '../../api/hooks';
 import {
@@ -18,22 +18,33 @@ import { DataTable, Pagination } from '../../components/ui/DataTable';
 import { LogViewer } from '../../components/ui/LogViewer';
 import { filterFailures, pageCount, paginate, type TimeRange } from '../../lib/filters';
 import { formatDuration, formatRelativeTime, shortSha } from '../../lib/format';
+import { parseEnumParam, parsePositivePage, patchSearchParams } from '../../lib/url-state';
 import { ROUTES } from '../../lib/routes';
 import type { WorkflowFailure } from '../../api/schema';
 import { ArrowLeft, ExternalLink, GitCommit, GitPullRequest } from 'lucide-react';
 
 const PAGE_SIZE = 10;
+const REPO_DETAIL_URL_DEFAULTS = { range: '30d', branch: 'all', q: '', page: 1 } as const;
 
 const RepositoryDetailPage: React.FC = () => {
   const { repositoryId } = useParams<{ repositoryId: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { workspaceId } = useWorkspace();
   const repositoriesQuery = useRepositoriesQuery(workspaceId);
   const failuresQuery = useRepoFailuresQuery(repositoryId ?? null);
 
-  const [range, setRange] = useState<TimeRange>('30d');
-  const [branch, setBranch] = useState<'all' | 'default' | 'pull_request'>('all');
-  const [query, setQuery] = useState('');
-  const [page, setPage] = useState(1);
+  const range = parseEnumParam(
+    searchParams.get('range'),
+    ['24h', '7d', '30d', 'all'] as const,
+    '30d'
+  ) as TimeRange;
+  const branch = parseEnumParam(
+    searchParams.get('branch'),
+    ['all', 'default', 'pull_request'] as const,
+    'all'
+  );
+  const query = searchParams.get('q') ?? '';
+  const page = parsePositivePage(searchParams.get('page'));
   const [selected, setSelected] = useState<WorkflowFailure | null>(null);
 
   const repository = repositoriesQuery.data?.repositories.find((item) => item.id === repositoryId);
@@ -131,8 +142,13 @@ const RepositoryDetailPage: React.FC = () => {
                     id="range"
                     value={range}
                     onChange={(event) => {
-                      setRange(event.target.value as TimeRange);
-                      setPage(1);
+                      setSearchParams(
+                        patchSearchParams(
+                          searchParams,
+                          { range: event.target.value, page: 1 },
+                          REPO_DETAIL_URL_DEFAULTS
+                        )
+                      );
                     }}
                     className="h-8 w-28 text-[11px]"
                   >
@@ -148,8 +164,13 @@ const RepositoryDetailPage: React.FC = () => {
                     id="branch"
                     value={branch}
                     onChange={(event) => {
-                      setBranch(event.target.value as typeof branch);
-                      setPage(1);
+                      setSearchParams(
+                        patchSearchParams(
+                          searchParams,
+                          { branch: event.target.value, page: 1 },
+                          REPO_DETAIL_URL_DEFAULTS
+                        )
+                      );
                     }}
                     className="h-8 w-32 text-[11px]"
                   >
@@ -169,8 +190,13 @@ const RepositoryDetailPage: React.FC = () => {
                 id="failure-search"
                 value={query}
                 onChange={(event) => {
-                  setQuery(event.target.value);
-                  setPage(1);
+                  setSearchParams(
+                    patchSearchParams(
+                      searchParams,
+                      { q: event.target.value, page: 1 },
+                      REPO_DETAIL_URL_DEFAULTS
+                    )
+                  );
                 }}
                 placeholder="Search commit, branch, workflow, job or PR number"
                 className="h-8 w-full rounded-md border border-hairline bg-inset px-2.5 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
@@ -253,7 +279,11 @@ const RepositoryDetailPage: React.FC = () => {
               totalPages={totalPages}
               totalItems={filtered.length}
               pageSize={PAGE_SIZE}
-              onPageChange={setPage}
+              onPageChange={(nextPage) =>
+                setSearchParams(
+                  patchSearchParams(searchParams, { page: nextPage }, REPO_DETAIL_URL_DEFAULTS)
+                )
+              }
             />
           </Card>
 

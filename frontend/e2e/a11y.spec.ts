@@ -43,4 +43,26 @@ test.describe('Accessibility audit (axe-core)', () => {
     const settingsResults = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
     expect(settingsResults.violations).toEqual([]);
   });
+
+  test('remaining primary authenticated routes have no automated WCAG A/AA violations', async ({
+    page,
+  }) => {
+    await setupMockApp(page, { onboardingComplete: true });
+
+    const routes: Array<{ path: string; heading: string }> = [
+      { path: '/app/activity', heading: 'Pipeline activity' },
+      { path: '/app/diagnoses', heading: 'Diagnosis History' },
+      { path: '/app/investigations', heading: 'Investigations' },
+      { path: '/app/repositories', heading: 'Repositories' },
+      { path: '/app/trends', heading: 'Reliability' },
+      { path: '/app/integrations', heading: 'Integrations' },
+    ];
+
+    for (const route of routes) {
+      await page.goto(route.path);
+      await expect(page.getByRole('heading', { level: 1, name: route.heading })).toBeVisible();
+      const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+      expect(results.violations, `WCAG violations on ${route.path}`).toEqual([]);
+    }
+  });
 });

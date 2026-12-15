@@ -188,10 +188,9 @@ export const Pagination: React.FC<PaginationProps> = ({
           variant="ghost"
           onClick={() => onPageChange(page - 1)}
           disabled={page <= 1}
-          aria-label="Previous page"
         >
           <ChevronLeft className="h-3.5 w-3.5" aria-hidden />
-          Prev
+          Prev<span className="sr-only">ious page</span>
         </Button>
         <span className="font-mono">
           {page}/{totalPages}
@@ -201,9 +200,8 @@ export const Pagination: React.FC<PaginationProps> = ({
           variant="ghost"
           onClick={() => onPageChange(page + 1)}
           disabled={page >= totalPages}
-          aria-label="Next page"
         >
-          Next
+          Next<span className="sr-only"> page</span>
           <ChevronRight className="h-3.5 w-3.5" aria-hidden />
         </Button>
       </div>

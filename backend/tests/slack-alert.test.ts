@@ -40,11 +40,14 @@ const buildEvent = (overrides: Partial<WorkflowJobEventData> = {}): WorkflowJobE
   ...overrides,
 });
 
-const makeDeps = (options: { existing?: boolean; webhook?: string | null; failOrg?: boolean } = {}) => {
+const makeDeps = (
+  options: { existing?: boolean; webhook?: string | null; discordWebhook?: string | null; failOrg?: boolean; fetcher?: typeof fetch } = {}
+) => {
   const org = {
     id: `00000000-0000-4000-8000-${runSuffix}000030`,
     github_account_login: `slack-org-${runSuffix}`,
     slack_webhook_url: options.webhook ?? null,
+    discord_webhook_url: options.discordWebhook ?? null,
   };
   const repo = {
     id: `00000000-0000-4000-8000-${runSuffix}000031`,
@@ -81,7 +84,7 @@ const makeDeps = (options: { existing?: boolean; webhook?: string | null; failOr
   } as unknown as WorkflowFailureRepository;
 
   return {
-    deps: { orgRepo, repoRepo, failureSigRepo, workflowFailureRepo },
+    deps: { orgRepo, repoRepo, failureSigRepo, workflowFailureRepo, fetcher: options.fetcher },
     orgRepo,
     repoRepo,
     failureSigRepo,
@@ -196,6 +199,26 @@ describe('processSlackAlert', () => {
       expect.stringContaining('No Slack webhook configured for organization')
     );
     expect(logSpy).not.toHaveBeenCalledWith(expect.stringContaining('[Slack Alert] Message:'));
+  });
+
+  it('POSTs real Slack and Discord payloads via injected fetcher when webhooks are configured', async () => {
+    process.env.SLACK_ALERT_THRESHOLD = '0';
+    vi.resetModules();
+    const fresh = await import('../src/workers/processors/slack-alert.processor.js');
+
+    const fetcher = vi.fn(async () => new Response('ok', { status: 200 })) as unknown as typeof fetch;
+    const { deps } = makeDeps({
+      existing: true,
+      webhook: 'https://hooks.slack.com/services/T00/B00/secret',
+      discordWebhook: 'https://discord.com/api/webhooks/12345/token',
+      fetcher,
+    });
+
+    await fresh.processSlackAlert(buildEvent(), deps);
+
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect((fetcher as any).mock.calls[0][0]).toBe('https://hooks.slack.com/services/T00/B00/secret');
+    expect((fetcher as any).mock.calls[1][0]).toBe('https://discord.com/api/webhooks/12345/token');
   });
 });
 

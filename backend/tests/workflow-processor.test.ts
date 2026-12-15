@@ -320,4 +320,48 @@ Process completed with exit code 1.
     expect(result.reportId).toBe('rep-coalesced-123');
     expect(result.reason).toContain('Coalesced');
   });
+
+  it('enqueues a Slack/Discord alert job when a high-flakiness diagnosis completes with webhooks configured', async () => {
+    process.env.SLACK_ALERT_THRESHOLD = '0';
+    const enqueued: WorkflowJobEventData[] = [];
+    const mockDeps = {
+      orgRepo: {
+        upsert: async () => ({ id: 'org-1', plan: 'team', runs_used_this_period: 0, slack_webhook_url: 'https://hooks.slack.com/services/T1/B1/x' }),
+        findByGithubInstallationId: async () => ({ id: 'org-1', slack_webhook_url: 'https://hooks.slack.com/services/T1/B1/x', discord_webhook_url: null }),
+        incrementRunsUsed: async () => ({}),
+      } as any,
+      repoRepo: {
+        upsert: async () => ({ id: 'repo-1', default_branch: 'main' }),
+        findByGithubRepoId: async () => ({ id: 'repo-1', default_branch: 'main' }),
+      } as any,
+      failureSigRepo: {
+        findByHash: async () => null,
+        upsert: async () => ({ id: 'sig-1', signature_hash: 'h', flakiness_score: 50, total_occurrences: 1, unique_prs_affected: 1, main_branch_occurrences: 0, same_sha_retry_passes: 0 }),
+        updateFlakinessAndCache: async () => undefined,
+      } as any,
+      workflowFailureRepo: {
+        create: async () => ({ id: 'fail-1' }),
+        findFailuresByCommitSha: async () => [],
+        findFailuresBySignatureId: async () => [],
+      } as any,
+      diagnosticReportRepo: {
+        create: async () => ({ id: 'rep-1' }),
+      } as any,
+      prCommentService: {
+        upsertStickyComment: async () => ({ commentId: 1 }),
+      } as any,
+      enqueueAlert: async (evt: WorkflowJobEventData) => {
+        enqueued.push(evt);
+      },
+    };
+
+    try {
+      const result = await processWorkflowJob(baseEvent, mockDeps);
+      expect(result.status).toBe('diagnosed');
+      expect(enqueued).toHaveLength(1);
+      expect(enqueued[0].githubJobId).toBe(baseEvent.githubJobId);
+    } finally {
+      delete process.env.SLACK_ALERT_THRESHOLD;
+    }
+  });
 });

@@ -15,9 +15,9 @@ Policy: staging verification only. No production deployment.
 | 8 | M4-07 database recovery assurance | P1 | DONE — measured local drill (dump 217ms / restore 555ms, 38/38 tables, 0 RLS gaps); production PITR BLOCKED |
 | 9 | M4-08 alert delivery + observability | P1 | DONE — dispatcher + migration 0023 + 7 tests; external channel BLOCKED (config) |
 | 10 | M4-09 performance/capacity baseline | P2 | NOT STARTED |
-| 11 | M4-10 URL state / frontend state consistency (FE-003) | P2 | NOT STARTED |
-| 12 | M4-11 motion & interaction verification completion | P2 | NOT STARTED |
-| 13 | M4-12 accessibility assurance | P2 | NOT STARTED |
+| 11 | M4-10 URL state / frontend state consistency (FE-003) | P2 | DONE — `url-state.ts` wired into `OverviewPage`, `ActivityPage`, `DiagnosesPage`, `RepositoriesPage`, `RepositoryDetailPage` |
+| 12 | M4-11 motion & interaction verification completion | P2 | DONE — `url-state-and-motion.spec.ts` covers dynamic reduced-motion, sort transition, collapsible rows |
+| 13 | M4-12 accessibility assurance | P2 | DONE — `a11y.spec.ts` scans login, overview, settings, activity, diagnoses, investigations, repositories, trends, integrations (0 violations) |
 | 14 | M4-13 full business workflow regression | Mandatory | NOT STARTED |
 | 15 | Final maturity assessment | Mandatory | NOT STARTED |
 
