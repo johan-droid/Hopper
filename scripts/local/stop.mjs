@@ -51,6 +51,21 @@ async function main() {
   releaseLock();
   clearSession();
 
+  // A crashed (e.g. SIGKILLed) orchestrator leaves a stale lock file that
+  // releaseLock() deliberately will not touch (it only removes its own lock).
+  // Clean it up here so `npm run stop` leaves no misleading runtime state.
+  try {
+    const fs = await import('node:fs');
+    const { LOCK_FILE } = await import('./config.mjs');
+    if (fs.existsSync(LOCK_FILE)) {
+      const lockData = JSON.parse(fs.readFileSync(LOCK_FILE, 'utf8'));
+      if (!isPidAlive(lockData.pid)) {
+        fs.unlinkSync(LOCK_FILE);
+        console.log(`${COLORS.gray}Removed stale orchestrator lock (owner PID ${lockData.pid} is dead).${COLORS.reset}`);
+      }
+    }
+  } catch {}
+
   if (stopped > 0) {
     console.log(`\n${COLORS.green}${COLORS.bold}[OK] Stopped ${stopped} Hopper process(es).${COLORS.reset}`);
   } else {

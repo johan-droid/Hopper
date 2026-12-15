@@ -105,8 +105,12 @@ The local development environment is 100% self-contained (requiring only Postgre
 
 ### 3.1 Static Analysis & Compilation
 - **TypeScript Typecheck (`npm run lint`):**
-  - Backend: `tsc --noEmit` -> **0 errors, 0 warnings**
-  - Frontend: `tsc --noEmit` -> **0 errors, 0 warnings**
+  - Runner: `scripts/local/validate.mjs` — phase-aware, streaming, bounded (per-phase timeout 300s, fail-fast, exit-code propagation; `npm run lint:parallel` opts into bounded concurrency 2)
+  - Backend: `tsc --noEmit` -> **0 errors, 0 warnings** (4.1s)
+  - Frontend: `tsc --noEmit` -> **0 errors, 0 warnings** (1.9s; `.next/dev/**` added to `tsconfig.json` `exclude` — Next.js 16 re-adds its dev include on every `next dev`/`next build`, but `exclude` wins, so dev sessions no longer poison typecheck)
+- **Local Orchestrator Reliability Suite (`npm run test:local`):**
+  - Result: **36/36 assertions passed** — bounded subprocess execution (`runStreaming` timeout → SIGTERM → SIGKILL process tree), live streaming with bounded tail, worker readiness contract (`readyPattern`) resolution/timeout/crash-rollback, stale lock recovery and cleanup, competing-orchestrator prevention. Wired into CI `quality-gate`.
+  - `npm run dev` readiness: worker gated on its real `[Worker] Local durable queue worker started` output (15s bound) — the former fixed 1.2s sleep is retired. Live startup + Ctrl+C shutdown verified with exit code 0 and zero orphan processes.
 
 ### 3.2 Production Compilation (`npm run build`)
 - **Backend Build (`npm run build:backend`):**

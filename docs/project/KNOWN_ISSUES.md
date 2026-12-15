@@ -38,6 +38,9 @@
 | **LIMIT-001** | LOW | Deployment | Vercel Hobby Cron Frequency Limited to Daily | **ACTIVE** | Backstop only; primary path is push delivery |
 | **LIMIT-002** | LOW | Queue | Vercel Queues Lacks Native Dead-Letter Queue | **ACTIVE** | Application-level DLQ in PostgreSQL |
 | **LIMIT-003** | LOW | Dev / CI | Local Offline Runs Rely on Mock AI by Default | **ACTIVE** | By design; live keys optional |
+| **ISSUE-030** | MEDIUM | Dev Experience | Validation commands appeared "stuck": silent sequential `tsc` phases, `execSync` output buffering in `start.mjs`, and a fixed 1.2s worker sleep presented as readiness | **RESOLVED** | `scripts/local/validate.mjs` phase-aware runner (labels, start time, elapsed, fail-fast, exit-code propagation), streaming `runStreaming()` with per-command timeout (SIGTERM → grace → SIGKILL process tree), and real worker readiness via `readyPattern` output contract |
+| **ISSUE-031** | MEDIUM | Frontend / Tooling | `next dev`/`next build` rewrite `tsconfig.json` to include `.next/dev/types/validator.ts`, whose unused imports trip `noUnusedLocals` and break every typecheck after any dev session | **RESOLVED** | Added `.next/dev/**/*.ts` to `tsconfig.json` `exclude` (exclude survives Next.js tsconfig rewrites; build-time `.next/types` kept) |
+| **ISSUE-032** | LOW | Local Dev | Orchestrator test suite dead since Redis removal (`checkRedisHealth` import failed at module load) and `stop.mjs` left stale locks from SIGKILLed orchestrators | **RESOLVED** | Suite rebuilt (36 assertions incl. timeout/SIGKILL/readiness/streaming regressions, run via `npm run test:local` and CI); `stop.mjs` now clears stale locks from dead owners |
 | **LIMIT-004** | LOW | Deployment Docs | `docs/deployment/` Describes Retired Vite/Serverless Setup | **ACTIVE** | Rewrite to multi-service `vercel.json` architecture pending |
 | **LIMIT-005** | MEDIUM | Database / Ops | Production backup/PITR not verified; local restore drill and extended retention completed | **PARTIALLY RESOLVED** | `0017`/`0021` add bounded 90-day pruning; local `pg_dump`/`pg_restore` drill recorded in `docs/operations/OPERATIONAL_RUNBOOK.md` §5 (202 ms / 531 ms, 38 tables, 38 RLS). Production Supabase PITR/RTO remains blocked on credentials |
 | **LIMIT-006** | MEDIUM | Security / Database | Pooled API queries do not set a JWT claim, so PostgreSQL RLS is not the API authorization boundary | **ACCEPTED RISK (documented)** | API routes enforce workspace membership; RLS blocks cross-tenant assigned rows when a claim is present. Do not claim kernel-level RLS for API queries. See `docs/security/SECURITY_OVERVIEW.md` §3 |
@@ -131,3 +134,23 @@
   4. `WorkspaceProvider` re-fetched `/api/workspaces` and `/api/user/profile` after `/api/auth/me` already returned them, and `GitHubSyncService.syncUserGitHubResources` fetched orgs/repos and executed repository DB upserts sequentially.
 - **Resolution:** Mounted `useSessionBootstrap()` and `useThemeApplication()` in `frontend/app/providers.tsx`; aligned `/api/auth/me` and `api.getAuthMe()` schemas (and parallelized backend `/api/auth/me` queries); seeded React Query `workspaces` and `profile` caches during session bootstrap; resolved `WorkspaceProvider` workspace synchronously; added `completeTokenSession()` for `LoginPage.tsx`; skipped duplicate `code` exchange on auth routes; parallelized GitHub org/repo fetching and batched DB upserts in `GitHubSyncService`.
 - **Verification:** Verified with `npm run lint`, `npm test` (34 files, 246/246), `npm run test:frontend` (4 files, 36/36), and `npm run build` (21/21 Next.js routes).
+
+### ISSUE-030: Validation Commands Appeared Stuck Waiting for Background Work
+- **Symptom:** `npm run lint`, builds, and `npm run dev` phases printed nothing for long stretches; the terminal looked frozen; worker readiness was claimed after a fixed 1.2s sleep regardless of actual state; a failed backend phase could be followed by a frontend phase with no phase attribution.
+- **Root Causes (reproduced):**
+  1. Root `lint`/`typecheck` chained two silent `tsc --noEmit` passes with no phase labels or elapsed time.
+  2. `run()` in `scripts/local/start.mjs` used `execSync` with `stdio: 'pipe'`, buffering all child output (migrations, docker compose) until exit.
+  3. Worker "readiness" was `await new Promise((r) => setTimeout(r, 1200))` — a fake contract.
+  4. Next.js 16 rewrites `frontend/tsconfig.json` on every `next dev`/`next build` to include `.next/dev/types/**/*.ts`; the generated `validator.ts` contains unused imports that broke `tsc --noEmit` with exit 2 (also ISSUE-031).
+- **Resolution:** New `scripts/local/validate.mjs` phase runner (explicit labels, start clock, elapsed, fail-fast, original exit codes, timeout exit 124); `runStreaming()` in `process-manager.mjs` (live prefixed output, bounded tail buffer, per-command timeout with SIGTERM → bounded grace → SIGKILL restricted to the child's process tree); worker readiness now gated on the worker's own `Local durable queue worker started` output line within `TIMEOUTS.workerReadyMs`; tsconfig dev-artifacts include removed.
+- **Verification:** `npm run test:local` (36/36 incl. never-exiting child, SIGTERM-ignoring child, large output, readiness timeout, crash-before-ready); live `npm run dev` startup + Ctrl+C shutdown with exit 0 and zero orphan processes; lint sequential 6.1s vs opt-in parallel 4.6s wall (peak RSS ≈ 554 MB either way).
+
+### ISSUE-031: `next dev` Artifacts Broke Subsequent Typechecks
+- **Symptom:** Immediately after running the local dev environment, `npm --prefix frontend run lint` failed with `TS6133`/`TS6196` in `.next/dev/types/validator.ts`.
+- **Resolution:** Added `.next/dev/**/*.ts` to `frontend/tsconfig.json` `exclude`. Next.js re-adds its include on every dev/build, but `exclude` takes precedence and survives the rewrite. Build-time typed routes via `.next/types/**/*.ts` are unaffected.
+- **Verification:** `npm --prefix frontend run lint` passes both before and after a `next build` that re-adds the dev include.
+
+### ISSUE-032: Orchestrator Test Suite Dead Since Redis Removal & Stale Lock Leak
+- **Symptom:** `scripts/local/tests/test-orchestrator.mjs` imported the removed `checkRedisHealth` export, so the ESM module failed at load and no orchestrator regression tests could run. `stop.mjs` also left `orchestrator.lock` behind when the lock owner had been SIGKILLed (`releaseLock()` only removes its own lock).
+- **Resolution:** Suite rebuilt without Redis references and extended with bounded-execution regressions (`npm run test:local`, wired into CI `quality-gate`); `stop.mjs` now removes stale locks whose owner PID is dead.
+- **Verification:** `npm run test:local` 36/36; stale lock cleanup covered by Test 17.

@@ -70,6 +70,10 @@ export const TIMEOUTS = {
   migrationTimeoutMs: 60000,
   gracefulShutdownMs: 5000,
   healthPollIntervalMs: 500,
+  /** Hard ceiling per validation phase (lint/build/test) — never silent forever. */
+  validationTimeoutMs: parseInt(process.env.HOPPER_VALIDATE_TIMEOUT_MS || '300000', 10),
+  /** Emit a "still running" warning after this long inside a phase. */
+  validationWarnAfterMs: parseInt(process.env.HOPPER_VALIDATE_WARN_MS || '30000', 10),
 };
 
 export const DOCKER_COMPOSE_SERVICES = ['hopper-postgres'];

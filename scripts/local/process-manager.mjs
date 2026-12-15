@@ -422,9 +422,152 @@ export function clearSession() {
 }
 
 /**
- * Spawn a child process under orchestrator supervision.
+ * Run a short-lived command with live, prefixed output streaming and a hard
+ * timeout. Replaces buffered `execSync` execution: the caller (and the user)
+ * sees child output as it is produced instead of staring at a frozen terminal.
+ *
+ * - Streams stdout/stderr line by line with a `[label]` prefix (or via onLine).
+ * - Keeps only a bounded ring buffer of recent output for error reporting.
+ * - On timeout: SIGTERM to the whole process tree, bounded grace period, then
+ *   SIGKILL to stragglers. Never kills anything outside the child's tree.
+ * - Resolves { code, signal, durationMs, timedOut, tail }; never throws for
+ *   non-zero exit codes (callers branch on the result).
  */
-export function spawnSupervisedProcess({ name, command, args = [], cwd = REPO_ROOT, env = {}, onFatalExit }) {
+export async function runStreaming(
+  command,
+  args = [],
+  {
+    label = command,
+    cwd = REPO_ROOT,
+    timeoutMs = 10 * 60 * 1000,
+    warnAfterMs = null,
+    graceMs = TIMEOUTS.gracefulShutdownMs,
+    env = {},
+    onLine = null,
+    tailLines = 40,
+  } = {}
+) {
+  const startedAt = Date.now();
+  const child = spawn(command, args, {
+    cwd,
+    env: { ...process.env, ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: false,
+  });
+
+  const stdoutLines = [];
+  const stderrLines = [];
+  const pushLine = (buf, line) => {
+    buf.push(line);
+    if (buf.length > tailLines) buf.shift();
+  };
+
+  const pump = (stream, buf, level) => {
+    if (!stream) return;
+    const rl = readline.createInterface({ input: stream, terminal: false });
+    rl.on('line', (line) => {
+      if (!line.trim()) return;
+      pushLine(buf, line);
+      if (onLine) onLine(line, level);
+      else log(label, line, level);
+    });
+  };
+  pump(child.stdout, stdoutLines, 'info');
+  pump(child.stderr, stderrLines, 'warn');
+
+  let warnTimer = null;
+  if (warnAfterMs) {
+    warnTimer = setInterval(() => {
+      const elapsedS = Math.round((Date.now() - startedAt) / 1000);
+      log('orchestrator', `${label} still running (${elapsedS}s elapsed)...`, 'warn');
+    }, warnAfterMs);
+  }
+
+  let timedOut = false;
+  const killTree = async () => {
+    await terminateProcess(child.pid, { gracefulTimeoutMs: graceMs, label });
+  };
+
+  let timeoutId = null;
+  const timeoutResult = new Promise((resolve) => {
+    timeoutId = setTimeout(() => {
+      timedOut = true;
+      log(
+        'orchestrator',
+        `${label} exceeded its ${Math.round(timeoutMs / 1000)}s timeout; terminating process tree (SIGTERM, then SIGKILL after grace period)...`,
+        'error'
+      );
+      void killTree().then(() => resolve('timeout'));
+    }, timeoutMs);
+    timeoutId.unref?.();
+  });
+
+  const exitResult = new Promise((resolve) => {
+    child.once('exit', (code, signal) => resolve({ code, signal }));
+    child.once('error', (err) => {
+      log('orchestrator', `${label} failed to start: ${err.message}`, 'error');
+      resolve({ code: -1, signal: null, spawnError: err });
+    });
+  });
+
+  const outcome = await Promise.race([exitResult, timeoutResult]);
+  clearTimeout(timeoutId);
+  if (warnTimer) clearInterval(warnTimer);
+
+  if (outcome === 'timeout') {
+    // Timeout path: tree was killed; wait briefly for the exit event so the
+    // parent never reports completion while the child may still be alive.
+    await Promise.race([exitResult, new Promise((r) => setTimeout(r, graceMs + 2000))]);
+    return {
+      pid: child.pid,
+      code: null,
+      signal: 'SIGTERM',
+      durationMs: Date.now() - startedAt,
+      timedOut: true,
+      tail: [...stdoutLines, ...stderrLines],
+    };
+  }
+
+  if (outcome.spawnError) {
+    return {
+      pid: child.pid,
+      code: -1,
+      signal: null,
+      durationMs: Date.now() - startedAt,
+      timedOut: false,
+      spawnError: outcome.spawnError,
+      tail: [...stdoutLines, ...stderrLines],
+    };
+  }
+
+  return {
+    pid: child.pid,
+    code: outcome.code,
+    signal: outcome.signal,
+    durationMs: Date.now() - startedAt,
+    timedOut,
+    tail: [...stdoutLines, ...stderrLines],
+  };
+}
+
+/**
+ * Spawn a child process under orchestrator supervision.
+ *
+ * When `readyPattern` is provided the returned object exposes a `ready`
+ * promise that resolves on the first matching stdout line (a real readiness
+ * contract instead of a fixed sleep) and rejects with an actionable error if
+ * the child exits first or `readyTimeoutMs` elapses.
+ */
+export function spawnSupervisedProcess({
+  name,
+  command,
+  args = [],
+  cwd = REPO_ROOT,
+  env = {},
+  onFatalExit,
+  readyPattern = null,
+  readyTimeoutMs = TIMEOUTS.workerReadyMs,
+}) {
   const mergedEnv = { ...process.env, ...env };
 
   const child = spawn(command, args, {
@@ -437,28 +580,66 @@ export function spawnSupervisedProcess({ name, command, args = [], cwd = REPO_RO
   const pid = child.pid;
   log('orchestrator', `Spawned ${name} [PID: ${pid}]: ${command} ${args.join(' ')}`);
 
+  let hasExited = false;
+  let exitCode = null;
+  let exitSignal = null;
+
+  let readyResolve = null;
+  let readyReject = null;
+  let readySettled = false;
+  let readyTimer = null;
+
+  const settleReadyFailure = (message) => {
+    if (readySettled || !readyPattern) return;
+    readySettled = true;
+    clearTimeout(readyTimer);
+    readyReject?.(new Error(`${name} never became ready: ${message}`));
+  };
+
+  let readyPromise;
+  if (readyPattern) {
+    readyPromise = new Promise((resolve, reject) => {
+      readyResolve = resolve;
+      readyReject = reject;
+      readyTimer = setTimeout(() => {
+        settleReadyFailure(
+          `no output matched ${readyPattern} within ${readyTimeoutMs}ms. Check component logs above; the process may still be initializing or may have failed.`
+        );
+      }, readyTimeoutMs);
+      readyTimer.unref?.();
+    });
+  }
+
+  const handleLine = (line, level) => {
+    if (readyPattern && !readySettled && readyPattern.test(line)) {
+      readySettled = true;
+      clearTimeout(readyTimer);
+      readyResolve?.(line);
+    }
+    log(name, line, level);
+  };
+
   // Stream stdout with component prefix
   const stdoutRl = readline.createInterface({ input: child.stdout, terminal: false });
   stdoutRl.on('line', (line) => {
     if (!line.trim()) return;
-    log(name, line);
+    handleLine(line, 'info');
   });
 
   // Stream stderr with component prefix
   const stderrRl = readline.createInterface({ input: child.stderr, terminal: false });
   stderrRl.on('line', (line) => {
     if (!line.trim()) return;
-    log(name, line, 'warn');
+    handleLine(line, 'warn');
   });
-
-  let hasExited = false;
-  let exitCode = null;
 
   child.on('exit', (code, signal) => {
     hasExited = true;
     exitCode = code;
+    exitSignal = signal;
     const exitMsg = `${name} [PID: ${pid}] exited with code ${code}${signal ? ` (signal: ${signal})` : ''}`;
     log(name, exitMsg, code === 0 ? 'info' : 'error');
+    settleReadyFailure(`process exited with code ${code}${signal ? ` (signal ${signal})` : ''} before reporting readiness`);
 
     if (code !== 0 && code !== null && onFatalExit) {
       onFatalExit({ name, pid, code, signal });
@@ -467,6 +648,7 @@ export function spawnSupervisedProcess({ name, command, args = [], cwd = REPO_RO
 
   child.on('error', (err) => {
     log(name, `Failed to start process: ${err.message}`, 'error');
+    settleReadyFailure(`failed to start: ${err.message}`);
     if (onFatalExit) {
       onFatalExit({ name, pid, error: err });
     }
@@ -476,11 +658,15 @@ export function spawnSupervisedProcess({ name, command, args = [], cwd = REPO_RO
     name,
     pid,
     child,
+    ready: readyPromise,
     get hasExited() {
       return hasExited;
     },
     get exitCode() {
       return exitCode;
+    },
+    get exitSignal() {
+      return exitSignal;
     },
     async stop(timeoutMs = TIMEOUTS.gracefulShutdownMs) {
       if (hasExited) return true;

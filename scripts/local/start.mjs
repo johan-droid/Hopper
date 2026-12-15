@@ -44,6 +44,7 @@ import {
   detectPortConflict,
   terminateProcess,
   spawnSupervisedProcess,
+  runStreaming,
 } from './process-manager.mjs';
 import { reclaimStalePostgresContainer } from './infra.mjs';
 
@@ -53,20 +54,32 @@ let isShuttingDown = false;
 const activeProcesses = { backend: null, worker: null, frontend: null };
 const infrastructureState = { postgresManaged: false };
 
-async function gracefulShutdown(signal = 'SIGINT') {
+/**
+ * Component lifecycle states, reported in the summary dashboard and the
+ * session file. States: starting → ready | degraded | failed → stopping → stopped.
+ */
+const componentStates = { backend: 'starting', worker: 'starting', frontend: 'starting' };
+function setComponentState(name, state) {
+  componentStates[name] = state;
+}
+
+async function gracefulShutdown(signal = 'SIGINT', exitCode = 0) {
   if (isShuttingDown) return;
   isShuttingDown = true;
 
   console.log(`\n\n[orchestrator] ${signal} received; stopping Hopper local dev...`);
 
   for (const name of ['frontend', 'backend', 'worker']) {
+    setComponentState(name, 'stopping');
     const proc = activeProcesses[name];
     if (!proc) continue;
     try {
       orchestratorLog(`Stopping ${name}...`);
       await proc.stop();
+      setComponentState(name, 'stopped');
     } catch (err) {
       orchestratorLog(`${name} shutdown warning: ${err.message}`, 'warn');
+      setComponentState(name, 'failed');
     }
   }
 
@@ -77,7 +90,7 @@ async function gracefulShutdown(signal = 'SIGINT') {
   releaseLock();
   clearSession();
   orchestratorLog('Hopper local development environment stopped.', 'success');
-  process.exit(0);
+  process.exit(exitCode);
 }
 
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
@@ -180,10 +193,18 @@ async function main() {
 
   let pgHealth = await checkPostgresHealth(PORTS.postgres);
   if (!pgHealth.healthy) {
-    orchestratorLog('Starting hopper-postgres via docker compose...');
+    orchestratorLog('Starting hopper-postgres via docker compose (output streamed live)...');
     try {
       reclaimStalePostgresContainer();
-      run('docker compose up -d hopper-postgres');
+      const result = await runStreaming('docker', ['compose', 'up', '-d', 'hopper-postgres'], {
+        label: 'docker-compose',
+        timeoutMs: TIMEOUTS.infraReadyMs,
+      });
+      if (result.code !== 0) {
+        throw new Error(
+          `docker compose up failed (exit ${result.code}${result.timedOut ? ', timed out' : ''}): ${(result.tail.slice(-3).join(' | ') || 'no output').slice(0, 400)}`
+        );
+      }
       infrastructureState.postgresManaged = true;
     } catch (err) {
       printStepFailed(`docker compose failed: ${err.message}`);
@@ -210,22 +231,33 @@ async function main() {
   }
 
   // ------------------------------------------------------------ 4. migrations
-  printStep(4, TOTAL_STEPS, 'Applying database migrations');
-  try {
-    const output = run('npm --prefix backend run migrate', { timeout: TIMEOUTS.migrationTimeoutMs });
-    const summary = output.trim().split('\n').filter(Boolean).slice(-1)[0] || 'applied';
-    printStepSuccess(summary.slice(0, 160));
-    statusList.push({ name: 'Migrations', status: 'ok', detail: 'up to date' });
-  } catch (err) {
-    printStepFailed(`Migration failed: ${(err.stdout || err.message || '').toString().slice(0, 600)}`);
-    await gracefulShutdown('MIGRATION_FAILURE');
+  printStep(4, TOTAL_STEPS, 'Applying database migrations (streamed, bounded)');
+  {
+    const migrateStart = Date.now();
+    const result = await runStreaming('npm', ['--prefix', 'backend', 'run', 'migrate'], {
+      label: 'migrate',
+      timeoutMs: TIMEOUTS.migrationTimeoutMs,
+    });
+    if (result.timedOut) {
+      printStepFailed(`Migrations timed out after ${TIMEOUTS.migrationTimeoutMs}ms — process tree terminated (exit 124).`);
+      await gracefulShutdown('MIGRATION_TIMEOUT', 1);
+    } else if (result.code !== 0) {
+      const tail = result.tail.slice(-5).join('\n  ');
+      printStepFailed(`Migration failed (exit ${result.code}):\n  ${tail.slice(0, 600)}`);
+      await gracefulShutdown('MIGRATION_FAILURE', 1);
+    } else {
+      const summary = result.tail.filter(Boolean).slice(-1)[0] || 'applied';
+      printStepSuccess(`${summary.slice(0, 140)} (${((Date.now() - migrateStart) / 1000).toFixed(1)}s)`);
+      statusList.push({ name: 'Migrations', status: 'ok', detail: 'up to date' });
+    }
   }
 
   const onChildFatal = async ({ name, pid, code, error }) => {
     if (isShuttingDown) return;
+    setComponentState(name, 'failed');
     orchestratorLog(`CRITICAL: ${name} [PID ${pid}] exited unexpectedly (code ${code})`, 'error');
     if (error) orchestratorLog(error.message, 'error');
-    await gracefulShutdown('CHILD_CRASH');
+    await gracefulShutdown('CHILD_CRASH', 1);
   };
 
   // -------------------------------------------------------------- 5. backend
@@ -238,6 +270,7 @@ async function main() {
     env: LOCAL_RUNTIME_ENV,
     onFatalExit: onChildFatal,
   });
+  setComponentState('backend', 'initializing');
 
   try {
     const health = await waitForCondition(
@@ -246,11 +279,13 @@ async function main() {
       500,
       'Backend API'
     );
+    setComponentState('backend', 'ready');
     printStepSuccess(`API healthy (${health.detail})`);
     statusList.push({ name: 'API', status: 'ok', detail: `port ${PORTS.backend}` });
   } catch (err) {
+    setComponentState('backend', 'failed');
     printStepFailed(err.message);
-    await gracefulShutdown('BACKEND_INIT_FAILURE');
+    await gracefulShutdown('BACKEND_INIT_FAILURE', 1);
   }
 
   const webhook = await verifyWebhookRoute(URLS.backend, URLS.webhookPath);
@@ -259,7 +294,7 @@ async function main() {
   }
 
   // --------------------------------------------------------------- 6. worker
-  printStep(6, TOTAL_STEPS, 'Starting durable queue worker');
+  printStep(6, TOTAL_STEPS, 'Starting durable queue worker (readiness-gated)');
   activeProcesses.worker = spawnSupervisedProcess({
     name: 'worker',
     command: 'npm',
@@ -267,10 +302,23 @@ async function main() {
     cwd: REPO_ROOT,
     env: LOCAL_RUNTIME_ENV,
     onFatalExit: onChildFatal,
+    // Real readiness contract: the worker logs this line once startWorkers()
+    // has begun draining the PostgreSQL outbox — not a fixed sleep.
+    readyPattern: /Local durable queue worker started/,
+    readyTimeoutMs: TIMEOUTS.workerReadyMs,
   });
-  await new Promise((r) => setTimeout(r, 1200));
-  printStepSuccess('Worker draining the PostgreSQL job queue');
-  statusList.push({ name: 'Queue worker', status: 'ok', detail: 'postgres outbox' });
+  setComponentState('worker', 'initializing');
+
+  try {
+    const readyLine = await activeProcesses.worker.ready;
+    setComponentState('worker', 'ready');
+    printStepSuccess(`Worker ready and draining the PostgreSQL job queue (${readyLine.trim().slice(0, 100)})`);
+    statusList.push({ name: 'Queue worker', status: 'ok', detail: 'postgres outbox' });
+  } catch (err) {
+    setComponentState('worker', 'failed');
+    printStepFailed(err.message);
+    await gracefulShutdown('WORKER_INIT_FAILURE', 1);
+  }
 
   // ------------------------------------------------------------- 7. frontend
   printStep(7, TOTAL_STEPS, 'Starting frontend');
@@ -282,6 +330,7 @@ async function main() {
     env: { VITE_API_URL: URLS.backend },
     onFatalExit: onChildFatal,
   });
+  setComponentState('frontend', 'initializing');
 
   try {
     await waitForCondition(
@@ -290,9 +339,11 @@ async function main() {
       500,
       'Frontend'
     );
+    setComponentState('frontend', 'ready');
     printStepSuccess(`Frontend ready at ${URLS.frontend}`);
     statusList.push({ name: 'Frontend', status: 'ok', detail: `port ${PORTS.frontend}` });
   } catch (err) {
+    setComponentState('frontend', 'degraded');
     printStepWarning(`Frontend warm-up: ${err.message}`);
     statusList.push({ name: 'Frontend', status: 'warn', detail: 'still compiling' });
   }
@@ -305,9 +356,9 @@ async function main() {
     orchestratorPid: process.pid,
     startedAt: new Date().toISOString(),
     processes: {
-      backend: { pid: activeProcesses.backend?.pid, port: PORTS.backend },
-      worker: { pid: activeProcesses.worker?.pid },
-      frontend: { pid: activeProcesses.frontend?.pid, port: PORTS.frontend },
+      backend: { pid: activeProcesses.backend?.pid, port: PORTS.backend, state: componentStates.backend },
+      worker: { pid: activeProcesses.worker?.pid, state: componentStates.worker },
+      frontend: { pid: activeProcesses.frontend?.pid, port: PORTS.frontend, state: componentStates.frontend },
     },
     infrastructure: {
       postgres: { port: PORTS.postgres, managed: infrastructureState.postgresManaged },
@@ -327,5 +378,5 @@ async function main() {
 main().catch(async (err) => {
   console.error('\n[orchestrator] Fatal startup error:', err.message);
   releaseLock();
-  await gracefulShutdown('STARTUP_ERROR');
+  await gracefulShutdown('STARTUP_ERROR', 1);
 });

@@ -70,6 +70,9 @@ jobs:
       - name: Frontend typecheck
         run: npm --prefix frontend run lint
 
+      - name: Local orchestrator reliability tests
+        run: npm run test:local
+
       - name: Verify browser auth tokens are not persisted
         run: |
           set -euo pipefail

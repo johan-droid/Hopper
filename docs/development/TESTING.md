@@ -26,10 +26,71 @@ Execute tests across the repository using these commands:
 |---|---|---|---|
 | `npm test` | Backend | Runs all Vitest backend suites | 54 test files / 385 tests |
 | `npm run test:frontend` | Frontend | Runs all Vitest frontend unit tests | 7 test files / 62 tests |
+| `npm run test:local` | Local orchestrator | Process-supervision & readiness regression suite (`scripts/local/tests/test-orchestrator.mjs`) | 36 assertions |
 | `npm run test:smoke` | Backend | Rapid smoke test for backend API | `tests/backend-smoke.test.ts` |
 | `npm run test:e2e` (in `frontend/`) | Frontend | Playwright end-to-end browser tests | Browser user flows & visual regression |
 | `npm --prefix backend run simulate -- -s <type>` | Engine | Offline synthetic diagnosis simulation | `-s jest`, `-s timeout`, `-s oom` |
 | `npm run lifecycle` | Full Monorepo | 8-stage automated SDLC pipeline | Compilation, tests, bundling, simulation |
+
+---
+
+## 2.1 Validation Command Orchestration, Timeouts & Cancellation
+
+Root validation commands are executed by `scripts/local/validate.mjs`, a
+phase-aware supervised runner that replaces silent `&&` chains:
+
+```bash
+npm run lint           # Backend typecheck → Frontend typecheck (sequential, fail-fast)
+npm run typecheck      # alias of npm run lint
+npm run lint:parallel  # same phases with bounded concurrency 2 (opt-in)
+npm run build          # Backend build → Frontend build
+npm run verify         # full ladder: typecheck × 2 → tests × 2 → builds × 2
+```
+
+Behavior guarantees:
+
+- **Phase observability:** each phase prints its label, start clock, live
+  streamed child output (prefixed, e.g. `[backend-typecheck]`), and elapsed
+  duration on completion. A phase still running after
+  `HOPPER_VALIDATE_WARN_MS` (default 30s) emits periodic "still running"
+  warnings instead of a silent spinner.
+- **Bounded execution:** every phase has a hard timeout
+  (`HOPPER_VALIDATE_TIMEOUT_MS`, default 300s). On expiry the runner sends
+  SIGTERM to the phase's process tree, waits a bounded grace period, then
+  SIGKILLs stragglers. Unrelated processes (IDEs, MCP servers, terminals) are
+  never touched — only descendants of the spawned phase command.
+- **Exit codes:** the original failing phase's exit code is propagated; a
+  timeout exits with `124` (GNU `timeout` convention). A timeout is never
+  reported as success. In sequential mode the runner is fail-fast: a failed
+  backend phase stops the ladder and is never masked by a later success.
+- **Parallel mode:** `--parallel` runs independent typechecks concurrently
+  (bounded at 2 workers). Warm measurement: sequential 6.1s vs parallel 4.6s
+  wall with comparable peak RSS; sequential remains the default to avoid
+  memory pressure on constrained machines.
+
+The same supervision primitives power `npm run dev`:
+
+- `runStreaming()` in `scripts/local/process-manager.mjs` executes docker
+  compose and database migrations with live prefixed output and hard timeouts
+  (migrations: `TIMEOUTS.migrationTimeoutMs`).
+- Worker startup is gated on a **real readiness contract**: the orchestrator
+  waits (bounded by `TIMEOUTS.workerReadyMs`, 15s) for the worker's own
+  `[Worker] Local durable queue worker started` output line. Timeout or crash
+  before readiness fails startup and cleanly stops previously started
+  components with a non-zero exit code.
+- Components track lifecycle states (`starting → initializing → ready |
+  degraded | failed → stopping → stopped`) recorded in
+  `.runtime/local/session.json`.
+- `npm run stop` is idempotent, terminates Hopper-owned process trees, and
+  removes stale orchestrator locks left by SIGKILLed orchestrators.
+
+The orchestrator regression suite (`npm run test:local`) covers: successful
+and failing children, exit-code propagation, live streaming, large output with
+a bounded tail, never-exiting children (timeout + tree kill), SIGTERM-ignoring
+children (SIGKILL fallback), stale lock recovery, competing-orchestrator
+prevention, worker readiness resolution/timeout, crash-before-ready rollback
+signalling, and stale lock cleanup by `stop.mjs`. It runs in CI as part of the
+`quality-gate` job.
 
 ---
 
