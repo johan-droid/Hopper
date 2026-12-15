@@ -16,6 +16,7 @@ import { pruneCoordination } from '../queue/coordination.js';
 let timer: NodeJS.Timeout | null = null;
 let running = false;
 let stopped = true;
+let tickInFlight: Promise<void> | null = null;
 
 export interface WorkerLoopOptions {
   concurrency?: number;
@@ -49,24 +50,30 @@ export function startWorkers(options: WorkerLoopOptions = {}): void {
   let maintenanceTick = 0;
 
   const tick = async () => {
-    if (!running) return;
-    try {
-      const result = await runWorkerOnce({ ...options, workerId });
-      if (result.claimed > 0) {
-        console.log(
-          `[Worker] claimed=${result.claimed} completed=${result.completed} failed=${result.failed} deferred=${result.deferred}`
-        );
-      }
+    if (!running || tickInFlight) return;
+    const run = (async () => {
+      try {
+        const result = await runWorkerOnce({ ...options, workerId });
+        if (result.claimed > 0) {
+          console.log(
+            `[Worker] claimed=${result.claimed} completed=${result.completed} failed=${result.failed} deferred=${result.deferred}`
+          );
+        }
 
-      // Periodic housekeeping: prune expired coordination rows.
-      maintenanceTick++;
-      if (maintenanceTick % 60 === 0) {
-        const pruned = await pruneCoordination(24);
-        if (pruned > 0) console.log(`[Worker] pruned ${pruned} expired coordination rows`);
+        // Periodic housekeeping: prune expired coordination rows.
+        maintenanceTick++;
+        if (maintenanceTick % 60 === 0) {
+          const pruned = await pruneCoordination(24);
+          if (pruned > 0) console.log(`[Worker] pruned ${pruned} expired coordination rows`);
+        }
+      } catch (err: any) {
+        console.error(`[Worker] poll cycle failed: ${err.message}`);
+      } finally {
+        tickInFlight = null;
       }
-    } catch (err: any) {
-      console.error(`[Worker] poll cycle failed: ${err.message}`);
-    }
+    })();
+    tickInFlight = run;
+    await run;
   };
 
   timer = setInterval(() => {
@@ -81,11 +88,14 @@ export function startWorkers(options: WorkerLoopOptions = {}): void {
 
 export async function stopWorkers(): Promise<void> {
   running = false;
-  stopped = true;
   if (timer) {
     clearInterval(timer);
     timer = null;
   }
+  if (tickInFlight) {
+    await tickInFlight.catch(() => undefined);
+  }
+  stopped = true;
   console.log('[Worker] Local queue worker stopped.');
 }
 

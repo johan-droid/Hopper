@@ -39,6 +39,7 @@ import {
   checkPostgresHealth,
   checkBackendHealth,
   verifyWebhookRoute,
+  waitForCondition,
 } from '../health-check.mjs';
 
 let passed = 0;
@@ -347,6 +348,80 @@ async function runTests() {
     } catch {}
     assert(!fs.existsSync(LOCK_FILE), 'stop.mjs removed stale lock from a dead owner');
     assert(loadSession() === null, 'stop.mjs cleared session state');
+  }
+
+  // -------------------------------------------------------------------------
+  // Test 18: runStreaming — cancellation via AbortController cleans up tree
+  // -------------------------------------------------------------------------
+  console.log('\n[Test 18] runStreaming: Cancellation Propagation (AbortSignal):');
+  {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 350);
+    const result = await runStreaming(
+      'node',
+      ['-e', 'require("child_process").spawn("node", ["-e", "setInterval(()=>{},1000)"], {stdio:"ignore"}); setInterval(()=>{},1000)'],
+      { label: 'cancel-child', timeoutMs: 10000, graceMs: 800, signal: controller.signal }
+    );
+    assert(result.cancelled === true, 'Cancelled child reported cancelled=true');
+    assert(result.timedOut === false, 'Cancelled child did not report timedOut=true');
+    assert(result.code === null, 'Cancelled child did not report exit code 0');
+    await new Promise((r) => setTimeout(r, 300));
+    assert(!isPidAlive(result.pid), 'Cancelled child process tree no longer alive');
+  }
+
+  // -------------------------------------------------------------------------
+  // Test 19: waitForCondition — bounded timeout with actionable error
+  // -------------------------------------------------------------------------
+  console.log('\n[Test 19] waitForCondition: Readiness Timeout:');
+  {
+    let errMsg = '';
+    try {
+      await waitForCondition(
+        async () => ({ healthy: false, detail: 'mock-unready' }),
+        400,
+        100,
+        'MockService'
+      );
+    } catch (err) {
+      errMsg = err.message;
+    }
+    assert(
+      errMsg.includes('Timeout waiting for MockService') && errMsg.includes('mock-unready'),
+      'waitForCondition rejected with bounded timeout and last detail'
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Test 20: validate.mjs — graceful shutdown on SIGINT during active run
+  // -------------------------------------------------------------------------
+  console.log('\n[Test 20] validate.mjs: Graceful Shutdown on SIGINT:');
+  {
+    const valProc = spawn('node', ['scripts/local/validate.mjs', 'lint'], {
+      cwd: REPO_ROOT,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let valOut = '';
+    valProc.stdout.on('data', (d) => { valOut += d.toString(); });
+    valProc.stderr.on('data', (d) => { valOut += d.toString(); });
+
+    // Wait until Backend typecheck starts, then send SIGINT.
+    const startDeadline = Date.now() + 8000;
+    while (!valOut.includes('Backend typecheck') && Date.now() < startDeadline) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    valProc.kill('SIGINT');
+
+    const exitInfo = await new Promise((resolve) => {
+      valProc.once('exit', (code, signal) => resolve({ code, signal }));
+    });
+    assert(
+      exitInfo.code === 130 || exitInfo.signal === 'SIGINT',
+      `validate.mjs exited cleanly on SIGINT (code=${exitInfo.code}, signal=${exitInfo.signal})`
+    );
+    assert(
+      valOut.includes('CANCELLED') || valOut.includes('cancelling active validation'),
+      'validate.mjs reported cancellation status'
+    );
   }
 
   // -------------------------------------------------------------------------

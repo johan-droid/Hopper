@@ -9,7 +9,6 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { execSync } from 'node:child_process';
 import {
   REPO_ROOT,
   BACKEND_DIR,
@@ -105,10 +104,6 @@ function ensureEnvFile(dir, label) {
   }
 }
 
-function run(command, options = {}) {
-  return execSync(command, { cwd: REPO_ROOT, stdio: 'pipe', encoding: 'utf8', ...options });
-}
-
 async function main() {
   printBanner();
   const statusList = [];
@@ -123,11 +118,22 @@ async function main() {
   }
 
   let hasDocker = false;
-  try {
-    run('docker --version');
-    run('docker compose version');
+  const dockerCheck = await runStreaming('docker', ['--version'], {
+    label: 'docker-check',
+    timeoutMs: 10000,
+    onLine: () => {},
+  });
+  const composeCheck =
+    dockerCheck.code === 0
+      ? await runStreaming('docker', ['compose', 'version'], {
+          label: 'compose-check',
+          timeoutMs: 10000,
+          onLine: () => {},
+        })
+      : { code: 1 };
+  if (dockerCheck.code === 0 && composeCheck.code === 0) {
     hasDocker = true;
-  } catch {
+  } else {
     printStepFailed('Docker + Docker Compose are required for local PostgreSQL.');
     process.exit(1);
   }

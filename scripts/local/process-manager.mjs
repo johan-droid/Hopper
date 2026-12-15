@@ -112,10 +112,15 @@ export function classifyProcess(pid) {
     return 'worker';
   }
 
-  // 4. Hopper Frontend (Vite)
+  // 4. Hopper Frontend (Next.js or Vite)
   if (
     (isInRepo || cwd === FRONTEND_DIR) &&
-    (cmdline.includes('vite') || cmdline.includes('frontend/node_modules/.bin/vite'))
+    (cmdline.includes('next dev') ||
+      cmdline.includes('next start') ||
+      cmdline.includes('next-server') ||
+      cmdline.includes('frontend/node_modules/.bin/next') ||
+      cmdline.includes('vite') ||
+      cmdline.includes('frontend/node_modules/.bin/vite'))
   ) {
     return 'frontend';
   }
@@ -445,9 +450,22 @@ export async function runStreaming(
     env = {},
     onLine = null,
     tailLines = 40,
+    signal = null,
   } = {}
 ) {
   const startedAt = Date.now();
+  if (signal?.aborted) {
+    return {
+      pid: null,
+      code: null,
+      signal: 'SIGTERM',
+      durationMs: 0,
+      timedOut: false,
+      cancelled: true,
+      tail: [],
+    };
+  }
+
   const child = spawn(command, args, {
     cwd,
     env: { ...process.env, ...env },
@@ -479,13 +497,20 @@ export async function runStreaming(
   if (warnAfterMs) {
     warnTimer = setInterval(() => {
       const elapsedS = Math.round((Date.now() - startedAt) / 1000);
-      log('orchestrator', `${label} still running (${elapsedS}s elapsed)...`, 'warn');
+      const lastLine = stdoutLines[stdoutLines.length - 1] || stderrLines[stderrLines.length - 1] || '';
+      const detail = lastLine ? ` (last: ${lastLine.slice(0, 80)})` : '';
+      log('orchestrator', `${label} [PID ${child.pid}] still running (${elapsedS}s elapsed)${detail}...`, 'warn');
     }, warnAfterMs);
   }
 
   let timedOut = false;
-  const killTree = async () => {
-    await terminateProcess(child.pid, { gracefulTimeoutMs: graceMs, label });
+  let cancelled = false;
+  let terminationPromise = null;
+  const killTree = () => {
+    if (!terminationPromise) {
+      terminationPromise = terminateProcess(child.pid, { gracefulTimeoutMs: graceMs, label });
+    }
+    return terminationPromise;
   };
 
   let timeoutId = null;
@@ -502,28 +527,45 @@ export async function runStreaming(
     timeoutId.unref?.();
   });
 
+  let abortHandler = null;
+  const abortResult = new Promise((resolve) => {
+    if (!signal) return;
+    abortHandler = () => {
+      cancelled = true;
+      log(
+        'orchestrator',
+        `${label} cancelled; terminating process tree (PID ${child.pid})...`,
+        'warn'
+      );
+      void killTree().then(() => resolve('cancelled'));
+    };
+    signal.addEventListener('abort', abortHandler, { once: true });
+  });
+
   const exitResult = new Promise((resolve) => {
-    child.once('exit', (code, signal) => resolve({ code, signal }));
+    child.once('exit', (code, exitSig) => resolve({ code, signal: exitSig }));
     child.once('error', (err) => {
       log('orchestrator', `${label} failed to start: ${err.message}`, 'error');
       resolve({ code: -1, signal: null, spawnError: err });
     });
   });
 
-  const outcome = await Promise.race([exitResult, timeoutResult]);
+  const outcome = await Promise.race([exitResult, timeoutResult, abortResult]);
   clearTimeout(timeoutId);
   if (warnTimer) clearInterval(warnTimer);
+  if (signal && abortHandler) signal.removeEventListener('abort', abortHandler);
 
-  if (outcome === 'timeout') {
-    // Timeout path: tree was killed; wait briefly for the exit event so the
-    // parent never reports completion while the child may still be alive.
+  if (outcome === 'timeout' || outcome === 'cancelled') {
+    // Tree was killed; wait briefly for the exit event so the parent never
+    // reports completion while the child may still be alive.
     await Promise.race([exitResult, new Promise((r) => setTimeout(r, graceMs + 2000))]);
     return {
       pid: child.pid,
       code: null,
       signal: 'SIGTERM',
       durationMs: Date.now() - startedAt,
-      timedOut: true,
+      timedOut,
+      cancelled,
       tail: [...stdoutLines, ...stderrLines],
     };
   }
@@ -535,6 +577,7 @@ export async function runStreaming(
       signal: null,
       durationMs: Date.now() - startedAt,
       timedOut: false,
+      cancelled: false,
       spawnError: outcome.spawnError,
       tail: [...stdoutLines, ...stderrLines],
     };
@@ -546,6 +589,7 @@ export async function runStreaming(
     signal: outcome.signal,
     durationMs: Date.now() - startedAt,
     timedOut,
+    cancelled,
     tail: [...stdoutLines, ...stderrLines],
   };
 }

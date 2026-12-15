@@ -8,39 +8,46 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { REPO_ROOT, BACKEND_DIR, FRONTEND_DIR, PORTS, URLS, LOCAL_RUNTIME_ENV } from './config.mjs';
+import { REPO_ROOT, BACKEND_DIR, FRONTEND_DIR, PORTS, URLS, TIMEOUTS, LOCAL_RUNTIME_ENV } from './config.mjs';
 import { COLORS, printBanner } from './logger.mjs';
 import { checkBackendHealth, checkFrontendHealth, waitForCondition } from './health-check.mjs';
 import { spawnSupervisedProcess } from './process-manager.mjs';
 
 const processes = { backend: null, worker: null, frontend: null };
+let shuttingDown = false;
 
 function fail(message) {
   console.error(`${COLORS.red}[FAIL]${COLORS.reset} ${message}`);
   process.exit(1);
 }
 
-function shutdown() {
-  for (const proc of Object.values(processes)) {
-    if (proc) proc.stop().catch(() => undefined);
+async function shutdown(exitCode = 0) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  for (const name of ['frontend', 'backend', 'worker']) {
+    const proc = processes[name];
+    if (proc) {
+      await proc.stop().catch(() => undefined);
+    }
   }
-  process.exit(0);
+  process.exit(exitCode);
 }
 
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+process.on('SIGINT', () => void shutdown(0));
+process.on('SIGTERM', () => void shutdown(0));
 
 async function main() {
   printBanner();
 
   const backendEntry = path.join(BACKEND_DIR, 'dist', 'server', 'index.js');
   const workerEntry = path.join(BACKEND_DIR, 'dist', 'workers', 'worker-entry.js');
+  const frontendBuildId = path.join(FRONTEND_DIR, '.next', 'BUILD_ID');
 
   if (!fs.existsSync(backendEntry)) {
     fail(`Compiled backend missing at ${backendEntry}. Run 'npm run build' first.`);
   }
-  if (!fs.existsSync(path.join(FRONTEND_DIR, 'dist', 'index.html'))) {
-    fail("Compiled frontend missing. Run 'npm run build' first.");
+  if (!fs.existsSync(frontendBuildId)) {
+    fail(`Compiled frontend missing at ${frontendBuildId}. Run 'npm run build' first.`);
   }
 
   processes.backend = spawnSupervisedProcess({
@@ -51,7 +58,7 @@ async function main() {
     env: { ...LOCAL_RUNTIME_ENV, NODE_ENV: 'production', PORT: String(PORTS.backend) },
   });
 
-  await waitForCondition(() => checkBackendHealth(URLS.backendHealth), 30000, 500, 'compiled API');
+  await waitForCondition(() => checkBackendHealth(URLS.backendHealth), TIMEOUTS.backendReadyMs, 500, 'compiled API');
   console.log(`${COLORS.green}[OK]${COLORS.reset} Compiled API healthy on ${URLS.backend}`);
 
   if (fs.existsSync(workerEntry)) {
@@ -61,8 +68,11 @@ async function main() {
       args: [workerEntry],
       cwd: BACKEND_DIR,
       env: { ...LOCAL_RUNTIME_ENV, NODE_ENV: 'production' },
+      readyPattern: /Local durable queue worker started/,
+      readyTimeoutMs: TIMEOUTS.workerReadyMs,
     });
-    console.log(`${COLORS.green}[OK]${COLORS.reset} Compiled queue worker started`);
+    await processes.worker.ready;
+    console.log(`${COLORS.green}[OK]${COLORS.reset} Compiled queue worker ready`);
   } else {
     console.log(`${COLORS.yellow}[WARN]${COLORS.reset} Compiled worker missing; webhook inline processing only`);
   }
@@ -70,11 +80,11 @@ async function main() {
   processes.frontend = spawnSupervisedProcess({
     name: 'frontend',
     command: 'npm',
-    args: ['--prefix', 'frontend', 'run', 'preview', '--', '--port', String(PORTS.frontend)],
+    args: ['--prefix', 'frontend', 'run', 'start', '--', '-p', String(PORTS.frontend)],
     cwd: REPO_ROOT,
   });
 
-  await waitForCondition(() => checkFrontendHealth(URLS.frontend), 30000, 500, 'compiled frontend');
+  await waitForCondition(() => checkFrontendHealth(URLS.frontend), TIMEOUTS.frontendReadyMs, 500, 'compiled frontend');
   console.log(`${COLORS.green}[OK]${COLORS.reset} Compiled frontend at ${URLS.frontend}`);
 
   console.log(`\n${COLORS.bold}Production-parity stack running.${COLORS.reset} Ctrl+C to stop.\n`);
@@ -82,5 +92,5 @@ async function main() {
 
 main().catch((err) => {
   console.error(err.message);
-  shutdown();
+  void shutdown(1);
 });

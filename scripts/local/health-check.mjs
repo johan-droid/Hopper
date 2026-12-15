@@ -4,7 +4,7 @@
 
 import * as net from 'node:net';
 import * as http from 'node:http';
-import { execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { URLS, PORTS } from './config.mjs';
 
 /** Low-level TCP connect check with timeout. */
@@ -28,17 +28,40 @@ export function checkTcpPort(port, host = '127.0.0.1', timeoutMs = 1500) {
   });
 }
 
-/** PostgreSQL readiness via pg_isready, falling back to a TCP probe. */
+/** PostgreSQL readiness via async pg_isready, falling back to a TCP probe. */
 export async function checkPostgresHealth(port = PORTS.postgres) {
-  try {
-    const output = execSync(`pg_isready -h 127.0.0.1 -p ${port} -U postgres -t 2 2>&1`, {
-      encoding: 'utf8',
+  const pgIsReady = await new Promise((resolve) => {
+    let settled = false;
+    let output = '';
+    const child = spawn('pg_isready', ['-h', '127.0.0.1', '-p', String(port), '-U', 'postgres', '-t', '2'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
-    if (output.includes('accepting connections')) {
-      return { healthy: true, detail: 'accepting connections (pg_isready)' };
-    }
-  } catch {
-    // pg_isready unavailable; fall back to TCP
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { child.kill('SIGKILL'); } catch {}
+      resolve(null);
+    }, 2500);
+    timer.unref?.();
+
+    child.stdout?.on('data', (c) => { output += c.toString(); });
+    child.stderr?.on('data', (c) => { output += c.toString(); });
+    child.once('error', () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(null);
+    });
+    child.once('exit', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ code, output });
+    });
+  });
+
+  if (pgIsReady && pgIsReady.output.includes('accepting connections')) {
+    return { healthy: true, detail: 'accepting connections (pg_isready)' };
   }
 
   const tcpOk = await checkTcpPort(port, '127.0.0.1', 1500);
@@ -134,11 +157,14 @@ export async function checkFrontendHealth(frontendUrl = URLS.frontend) {
   });
 }
 
-/** Poll until the condition reports healthy or the timeout elapses. */
-export async function waitForCondition(checkFn, timeoutMs = 30000, intervalMs = 500, label = 'service') {
+/** Poll until the condition reports healthy, signal aborts, or the timeout elapses. */
+export async function waitForCondition(checkFn, timeoutMs = 30000, intervalMs = 500, label = 'service', signal = null) {
   const deadline = Date.now() + timeoutMs;
   let last = null;
   while (Date.now() < deadline) {
+    if (signal?.aborted) {
+      throw new Error(`Aborted waiting for ${label}`);
+    }
     try {
       const result = await checkFn();
       last = result;

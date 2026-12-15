@@ -70,7 +70,7 @@ async function main() {
   );
   record(
     'AI_PROVIDER',
-    ['mock', 'openai', 'anthropic'].includes(backendEnv.AI_PROVIDER || 'mock') ? 'ok' : 'warn',
+    ['mock', 'groq', 'nvidia', 'openai', 'anthropic'].includes(backendEnv.AI_PROVIDER || 'mock') ? 'ok' : 'warn',
     backendEnv.AI_PROVIDER || 'mock'
   );
 

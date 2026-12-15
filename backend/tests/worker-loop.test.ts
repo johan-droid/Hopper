@@ -93,4 +93,42 @@ describe('local queue worker (workers/index.ts)', () => {
     await stopWorkers();
     expect(isWorkerRunning()).toBe(false);
   });
+
+  it('stopWorkers awaits an in-flight poll cycle and avoids overlapping ticks', async () => {
+    let activeClaims = 0;
+    let maxConcurrentClaims = 0;
+    const claimGate: { resolve: (() => void) | null } = { resolve: null };
+
+    const slowStore = new InMemoryJobStore();
+    const origClaim = slowStore.claim.bind(slowStore);
+    slowStore.claim = async (opts) => {
+      activeClaims++;
+      maxConcurrentClaims = Math.max(maxConcurrentClaims, activeClaims);
+      await new Promise<void>((resolve) => {
+        claimGate.resolve = resolve;
+      });
+      activeClaims--;
+      return origClaim(opts);
+    };
+    setJobStore(slowStore);
+
+    startWorkers({ pollIntervalMs: 15, workerId: 'overlap-guard-worker' });
+    await new Promise((r) => setTimeout(r, 60));
+
+    // Even after multiple poll intervals, only 1 tick is in flight.
+    expect(maxConcurrentClaims).toBe(1);
+
+    let stopResolved = false;
+    const stopPromise = stopWorkers().then(() => {
+      stopResolved = true;
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(stopResolved).toBe(false);
+
+    // Finish the in-flight claim; stopWorkers should now resolve.
+    claimGate.resolve?.();
+    await stopPromise;
+    expect(stopResolved).toBe(true);
+    expect(isWorkerStopped()).toBe(true);
+  });
 });

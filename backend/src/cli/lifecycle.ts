@@ -119,7 +119,7 @@ export async function runEntireLifecycle(rootDir: string = process.cwd()): Promi
     await executeStage(4, 'Static Quality & Secret Scrubber Audit', async () => {
       // Run tsc --noEmit
       try {
-        execSync('npx tsc --noEmit', { cwd: rootDir, stdio: 'pipe' });
+        execSync('npx tsc --noEmit', { cwd: rootDir, stdio: 'pipe', timeout: 300_000 });
       } catch (err: any) {
         throw new Error(`TypeScript check failed: ${err.stderr?.toString() || err.message}`);
       }
@@ -139,6 +139,7 @@ export async function runEntireLifecycle(rootDir: string = process.cwd()): Promi
             NODE_ENV: 'test',
           },
           stdio: 'pipe',
+          timeout: 300_000,
         });
       } catch (err: any) {
         throw new Error(`Test suite execution failed: ${err.stderr?.toString() || err.message}`);
@@ -152,7 +153,7 @@ export async function runEntireLifecycle(rootDir: string = process.cwd()): Promi
     // -------------------------------------------------------------------------
     await executeStage(6, 'Production Bundling & Artifact Compilation', async () => {
       try {
-        execSync('npx tsup', { cwd: rootDir, stdio: 'pipe' });
+        execSync('npx tsup', { cwd: rootDir, stdio: 'pipe', timeout: 300_000 });
       } catch (err: any) {
         const distDir = path.join(rootDir, 'dist');
         if (fs.existsSync(distDir) && fs.readdirSync(distDir).length > 0 && (err.message.includes('EROFS') || err.stderr?.toString().includes('EROFS'))) {

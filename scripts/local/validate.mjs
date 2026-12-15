@@ -57,7 +57,7 @@ function formatClock(ms) {
   return new Date(ms).toTimeString().slice(0, 8);
 }
 
-async function runPhase(phase, index, total, { timeoutMs, warnAfterMs }) {
+async function runPhase(phase, index, total, { timeoutMs, warnAfterMs, signal }) {
   const startedAt = Date.now();
   console.log(
     `\n${COLORS.bold}[${index + 1}/${total}]${COLORS.reset} ${phase.label} ${COLORS.gray}… started ${formatClock(startedAt)}${COLORS.reset}`
@@ -68,9 +68,17 @@ async function runPhase(phase, index, total, { timeoutMs, warnAfterMs }) {
     cwd: REPO_ROOT,
     timeoutMs,
     warnAfterMs,
+    signal,
   });
 
   const elapsed = formatSeconds(result.durationMs);
+  if (result.cancelled) {
+    console.error(
+      `${COLORS.yellow}[CANCELLED]${COLORS.reset} ${phase.label} — interrupted after ${elapsed} (process tree terminated)`
+    );
+    return { phase, ok: false, exitCode: 130, cancelled: true, durationMs: result.durationMs };
+  }
+
   if (result.timedOut) {
     console.error(
       `${COLORS.red}[FAIL]${COLORS.reset} ${phase.label} — TIMED OUT after ${formatSeconds(timeoutMs)} (process tree terminated; exit code 124)`
@@ -97,9 +105,18 @@ async function runPhase(phase, index, total, { timeoutMs, warnAfterMs }) {
 async function runSequential(phases, options) {
   const results = [];
   for (let i = 0; i < phases.length; i++) {
+    if (options.signal?.aborted) {
+      results.push({ phase: phases[i], ok: false, exitCode: 130, skipped: true });
+      continue;
+    }
     const result = await runPhase(phases[i], i, phases.length, options);
     results.push(result);
-    if (!result.ok) break; // fail fast — never hide a backend failure behind a frontend success
+    if (!result.ok) {
+      for (let j = i + 1; j < phases.length; j++) {
+        results.push({ phase: phases[j], ok: false, exitCode: result.exitCode, skipped: true });
+      }
+      break; // fail fast — never hide a backend failure behind a frontend success
+    }
   }
   return results;
 }
@@ -110,22 +127,20 @@ async function runParallel(phases, options, concurrency = 2) {
   // failure does not cancel already-running siblings (they finish and report).
   const results = new Array(phases.length).fill(null);
   let nextIndex = 0;
-  let failed = false;
 
   async function worker() {
     while (nextIndex < phases.length) {
+      if (options.signal?.aborted) return;
       const index = nextIndex++;
       const result = await runPhase(phases[index], index, phases.length, options);
       results[index] = result;
-      if (!result.ok) failed = true;
     }
   }
 
   await Promise.all(Array.from({ length: Math.min(concurrency, phases.length) }, worker));
-  // On failure in parallel mode, mark not-yet-run trailing phases as skipped
-  // so the summary is complete and honest.
-  return results.map((r) =>
-    r ?? { phase: { label: 'phase' }, ok: false, exitCode: 1, skipped: true }
+  // Mark any unrun phases as skipped with their real phase label.
+  return results.map((r, i) =>
+    r ?? { phase: phases[i], ok: false, exitCode: 130, skipped: true }
   );
 }
 
@@ -134,9 +149,11 @@ function printSummary(results, wallMs, parallel) {
   for (const r of results) {
     const status = r.skipped
       ? `${COLORS.yellow}SKIPPED${COLORS.reset}`
-      : r.ok
-        ? `${COLORS.green}ok${COLORS.reset}`
-        : `${COLORS.red}FAILED${COLORS.reset} (exit ${r.exitCode})`;
+      : r.cancelled
+        ? `${COLORS.yellow}CANCELLED${COLORS.reset}`
+        : r.ok
+          ? `${COLORS.green}ok${COLORS.reset}`
+          : `${COLORS.red}FAILED${COLORS.reset} (exit ${r.exitCode})`;
     const time = r.durationMs != null ? ` — ${formatSeconds(r.durationMs)}` : '';
     console.log(`  ${r.phase.label.padEnd(22)} ${status}${time}`);
   }
@@ -153,18 +170,37 @@ async function main() {
     process.exit(2);
   }
 
+  const controller = new AbortController();
+  let receivedSignal = null;
+  const onSignal = (sig) => {
+    if (receivedSignal) return;
+    receivedSignal = sig;
+    console.error(`\n${COLORS.yellow}[orchestrator] ${sig} received; cancelling active validation and cleaning up child processes...${COLORS.reset}`);
+    controller.abort();
+  };
+  process.on('SIGINT', () => onSignal('SIGINT'));
+  process.on('SIGTERM', () => onSignal('SIGTERM'));
+
   const options = {
     timeoutMs: TIMEOUTS.validationTimeoutMs,
     warnAfterMs: TIMEOUTS.validationWarnAfterMs,
+    signal: controller.signal,
   };
 
   console.log(`${COLORS.bold}HOPPER VALIDATION${COLORS.reset} — suite: ${suiteName} (${phases.length} phase${phases.length > 1 ? 's' : ''}, per-phase timeout ${Math.round(options.timeoutMs / 1000)}s)`);
+  if (phases.length > 1) {
+    console.log(`${COLORS.gray}Phases: ${phases.map((p) => p.label).join(' → ')}${COLORS.reset}`);
+  }
 
   const wallStart = Date.now();
   const results = parallel ? await runParallel(phases, options) : await runSequential(phases, options);
   const wallMs = Date.now() - wallStart;
 
   printSummary(results, wallMs, parallel);
+
+  if (receivedSignal) {
+    process.exit(receivedSignal === 'SIGINT' ? 130 : 143);
+  }
 
   const failed = results.find((r) => !r.ok);
   if (failed) {

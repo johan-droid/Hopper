@@ -42,7 +42,7 @@ async function run() {
     const s = d.toString();
     output += s;
     process.stdout.write(s);
-    if (s.includes('All services are running')) {
+    if (s.includes('Hopper is running.')) {
       ready = true;
     }
   });
@@ -61,7 +61,12 @@ async function run() {
 
   if (!ready) {
     console.error('\n✖ Orchestrator did not report readiness in time!');
-    orchestrator.kill('SIGKILL');
+    orchestrator.kill('SIGTERM');
+    await Promise.race([
+      new Promise((resolve) => orchestrator.once('exit', resolve)),
+      wait(8000),
+    ]);
+    execSync('node scripts/local/stop.mjs', { cwd: REPO_ROOT, stdio: 'inherit' });
     process.exit(1);
   }
 
