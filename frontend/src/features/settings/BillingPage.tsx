@@ -1,10 +1,23 @@
-import React from 'react';
-import { Badge, Card, CardHeader, InlineNotice, PageHeader } from '../../components/ui/primitives';
+import React, { useState } from 'react';
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  EmptyState,
+  ErrorState,
+  InlineNotice,
+  PageHeader,
+  Skeleton,
+} from '../../components/ui/primitives';
+import { useCheckoutMutation, useOrganizationsQuery } from '../../api/hooks';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
-import { Check } from 'lucide-react';
+import { formatDate, formatNumber } from '../../lib/format';
+import { Check, CreditCard } from 'lucide-react';
 
 const TIERS = [
   {
+    id: 'free' as const,
     name: 'Free',
     price: '$0',
     runs: '30 runs / month',
@@ -12,6 +25,7 @@ const TIERS = [
     features: ['Failure ingestion', 'Deterministic diagnoses', 'Sticky PR comment'],
   },
   {
+    id: 'pro_dev' as const,
     name: 'Pro Developer',
     price: '$9',
     runs: '250 runs / month',
@@ -19,6 +33,7 @@ const TIERS = [
     features: ['Everything in Free', 'Live AI provider', 'Full flaky matrix'],
   },
   {
+    id: 'team' as const,
     name: 'Small Team',
     price: '$29',
     runs: '1,000 runs / month',
@@ -28,67 +43,235 @@ const TIERS = [
 ];
 
 const BillingPage: React.FC = () => {
-  const { workspace } = useWorkspace();
+  const { workspaceId, workspace } = useWorkspace();
+  const orgsQuery = useOrganizationsQuery(workspaceId);
+  const checkoutMutation = useCheckoutMutation();
+
+  const organizations = orgsQuery.data?.organizations ?? [];
+  const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null);
+  const activeOrg =
+    organizations.find((o) => o.id === selectedOrgId) ?? organizations[0] ?? null;
+
+  const [checkoutNotice, setCheckoutNotice] = useState<{
+    tone: 'success' | 'warning' | 'danger';
+    title: string;
+    detail: string;
+  } | null>(null);
+
+  const handleUpgrade = async (plan: 'pro_dev' | 'team') => {
+    if (!activeOrg) return;
+    setCheckoutNotice(null);
+
+    try {
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const result = await checkoutMutation.mutateAsync({
+        orgId: activeOrg.id,
+        orgLogin: activeOrg.login,
+        plan,
+        successUrl: origin ? `${origin}/app/settings/billing?success=true` : undefined,
+        cancelUrl: origin ? `${origin}/app/settings/billing?canceled=true` : undefined,
+      });
+
+      if (result.url && !result.mock && result.status !== 'blocked') {
+        if (result.url.startsWith('https://checkout.stripe.com/')) {
+          window.location.assign(result.url);
+          return;
+        }
+      }
+
+      if (result.checkoutUrl && !result.message) {
+        window.location.assign(result.checkoutUrl);
+        return;
+      }
+
+      setCheckoutNotice({
+        tone: result.status === 'blocked' ? 'warning' : 'success',
+        title: result.status === 'blocked' ? 'Checkout blocked server-side' : 'Checkout session created',
+        detail: result.message || 'Server acknowledged checkout session.',
+      });
+    } catch (caught) {
+      setCheckoutNotice({
+        tone: 'warning',
+        title: 'Live Stripe checkout unavailable',
+        detail:
+          caught instanceof Error
+            ? caught.message
+            : 'Checkout could not be started on this environment.',
+      });
+    }
+  };
+
+  const usagePct = activeOrg && activeOrg.monthly_run_limit > 0
+    ? Math.min(100, Math.round((activeOrg.runs_used_this_period / activeOrg.monthly_run_limit) * 100))
+    : 0;
 
   return (
     <>
       <PageHeader
         eyebrow="Account"
         title="Billing & Usage"
-        description="Plan limits are enforced by the backend quota guard. Usage meters appear only when the API can supply them."
+        description="Server-enforced monthly diagnosis quotas per GitHub organization."
       />
 
-      <div className="mb-4">
-        <InlineNotice tone="warning" title="Plan and usage are not exposed to this dashboard yet">
-          The plan summary endpoint is keyed by organisation slug, and no endpoint currently lists an
-          organisation for a workspace. Rather than hardcode a slug and display fabricated usage, this
-          page shows the published tiers only. Required contract:{' '}
-          <code className="font-mono">GET /api/organizations</code> returning{' '}
-          <code className="font-mono">{'{ id, slug, plan, monthly_runs_limit, runs_used }'}</code>.
-        </InlineNotice>
-      </div>
+      {checkoutNotice ? (
+        <div className="mb-4" role="status" aria-live="polite">
+          <InlineNotice tone={checkoutNotice.tone} title={checkoutNotice.title}>
+            {checkoutNotice.detail}
+          </InlineNotice>
+        </div>
+      ) : null}
+
+      <Card className="mb-4">
+        <CardHeader
+          title="Active organization quota"
+          description={
+            workspace
+              ? `Organizations linked to workspace "${workspace.name}".`
+              : 'Organizations linked to this workspace.'
+          }
+        />
+        {orgsQuery.isError ? (
+          <div className="px-5 pb-5">
+            <ErrorState
+              title="Could not load organizations"
+              message={(orgsQuery.error as Error).message}
+              onRetry={() => void orgsQuery.refetch()}
+            />
+          </div>
+        ) : orgsQuery.isLoading ? (
+          <div className="space-y-2 px-5 pb-5">
+            <Skeleton className="h-14 w-full" />
+          </div>
+        ) : organizations.length === 0 ? (
+          <EmptyState
+            icon={<CreditCard className="h-5 w-5" />}
+            title="No GitHub organization linked"
+            description="Install the Hopper GitHub App or sync repositories in this workspace to view live organization usage."
+          />
+        ) : (
+          <div className="space-y-4 px-5 pb-5">
+            {organizations.length > 1 ? (
+              <div className="flex flex-wrap gap-2">
+                {organizations.map((org) => (
+                  <Button
+                    key={org.id}
+                    size="sm"
+                    variant={org.id === activeOrg?.id ? 'primary' : 'secondary'}
+                    onClick={() => setSelectedOrgId(org.id)}
+                  >
+                    @{org.login}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+
+            {activeOrg ? (
+              <div className="rounded-lg border border-hairline bg-inset/50 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-semibold text-ink">@{activeOrg.login}</p>
+                    <p className="text-xs text-ink-muted">
+                      Installation #{activeOrg.github_installation_id} · Status: {activeOrg.installation_status}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge tone={activeOrg.plan === 'free' ? 'neutral' : 'accent'}>
+                      {activeOrg.plan}
+                    </Badge>
+                    {activeOrg.billing_period_reset_at ? (
+                      <span className="text-[11px] text-ink-muted">
+                        Resets {formatDate(activeOrg.billing_period_reset_at)}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="mt-3">
+                  <div className="mb-1 flex justify-between text-xs">
+                    <span className="text-ink-secondary">Monthly diagnostic runs</span>
+                    <span className="font-mono text-ink">
+                      {formatNumber(activeOrg.runs_used_this_period)} / {formatNumber(activeOrg.monthly_run_limit)} ({usagePct}%)
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-overlay">
+                    <div
+                      className="h-full rounded-full bg-accent transition-[width] duration-normal"
+                      style={{ width: `${usagePct}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        )}
+      </Card>
 
       <div className="grid gap-4 md:grid-cols-3">
-        {TIERS.map((tier) => (
-          <Card key={tier.name} className="flex flex-col p-5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-ink">{tier.name}</h2>
-              {workspace?.type === 'personal' && tier.name === 'Free' ? (
-                <Badge tone="neutral">Default</Badge>
-              ) : null}
-            </div>
-            <p className="mt-2 font-mono text-2xl font-semibold text-ink">
-              {tier.price}
-              <span className="text-xs font-normal text-ink-muted">/mo</span>
-            </p>
-            <dl className="mt-3 space-y-1 text-[11px] text-ink-secondary">
-              <div className="flex justify-between gap-2">
-                <dt className="text-ink-muted">Runs</dt>
-                <dd>{tier.runs}</dd>
+        {TIERS.map((tier) => {
+          const isCurrent = activeOrg?.plan === tier.id;
+          return (
+            <Card key={tier.name} className="flex flex-col p-5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-ink">{tier.name}</h2>
+                {isCurrent ? (
+                  <Badge tone="accent">Current plan</Badge>
+                ) : workspace?.type === 'personal' && !activeOrg && tier.name === 'Free' ? (
+                  <Badge tone="neutral">Default</Badge>
+                ) : null}
               </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-ink-muted">History</dt>
-                <dd>{tier.history}</dd>
-              </div>
-            </dl>
-            <ul className="mt-3 flex-1 space-y-1.5 border-t border-hairline pt-3 text-[11px] text-ink-secondary">
-              {tier.features.map((feature) => (
-                <li key={feature} className="flex gap-1.5">
-                  <Check className="mt-0.5 h-3 w-3 shrink-0 text-success" aria-hidden />
-                  <span>{feature}</span>
-                </li>
-              ))}
-            </ul>
-            <button
-              type="button"
-              disabled
-              title="Checkout needs an organisation context that the API does not expose yet"
-              className="mt-4 h-8 cursor-not-allowed rounded-md border border-hairline bg-overlay px-3 text-xs text-ink-muted"
-            >
-              {tier.price === '$0' ? 'Included' : 'Upgrade unavailable'}
-            </button>
-          </Card>
-        ))}
+              <p className="mt-2 font-mono text-2xl font-semibold text-ink">
+                {tier.price}
+                <span className="text-xs font-normal text-ink-muted">/mo</span>
+              </p>
+              <dl className="mt-3 space-y-1 text-[11px] text-ink-secondary">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-muted">Runs</dt>
+                  <dd>{tier.runs}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-muted">History</dt>
+                  <dd>{tier.history}</dd>
+                </div>
+              </dl>
+              <ul className="mt-3 flex-1 space-y-1.5 border-t border-hairline pt-3 text-[11px] text-ink-secondary">
+                {tier.features.map((feature) => (
+                  <li key={feature} className="flex gap-1.5">
+                    <Check className="mt-0.5 h-3 w-3 shrink-0 text-success" aria-hidden />
+                    <span>{feature}</span>
+                  </li>
+                ))}
+              </ul>
+              {tier.id === 'free' ? (
+                <button
+                  type="button"
+                  disabled
+                  className="mt-4 h-8 cursor-default rounded-md border border-hairline bg-overlay px-3 text-xs text-ink-muted"
+                >
+                  {isCurrent ? 'Active' : 'Included'}
+                </button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={isCurrent ? 'secondary' : 'primary'}
+                  className="mt-4 w-full"
+                  disabled={!activeOrg || isCurrent}
+                  loading={checkoutMutation.isPending && checkoutMutation.variables?.plan === tier.id}
+                  title={
+                    !activeOrg
+                      ? 'Link a GitHub organization to start checkout'
+                      : isCurrent
+                        ? 'Organization is already on this plan'
+                        : `Upgrade @${activeOrg.login} to ${tier.name}`
+                  }
+                  onClick={() => void handleUpgrade(tier.id)}
+                >
+                  {isCurrent ? 'Current plan' : activeOrg ? `Upgrade to ${tier.name}` : 'Requires organization'}
+                </Button>
+              )}
+            </Card>
+          );
+        })}
       </div>
 
       <Card className="mt-4">

@@ -4,6 +4,7 @@ import { UserProfileRepository } from '../../db/repositories/user-profile.reposi
 import { WorkspaceRepository } from '../../db/repositories/workspace.repository.js';
 import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../middleware/error-handler.js';
+import { recordWorkspaceAudit, recordTelemetryEvent } from '../../lib/telemetry/event-recorder.js';
 
 const UpdateProfileSchema = z.object({
   username: z.string().min(1).max(64).optional(),
@@ -56,6 +57,17 @@ export function createUserRouter(
         bio,
       });
 
+      await recordWorkspaceAudit({
+        workspaceId: profile.current_workspace_id,
+        actorProfileId: profile.id,
+        action: 'user.profile_updated',
+        resourceType: 'user_profile',
+        resourceId: profile.id,
+        metadata: { fieldsUpdated: Object.keys(parsed.data) },
+        ipAddress: req.ip,
+        requestId: req.headers['x-request-id'] as string | undefined,
+      });
+
       res.json({ success: true, profile });
     } catch (err) {
       next(err);
@@ -86,6 +98,13 @@ export function createUserRouter(
       }
 
       const updated = await userProfileRepo.updateCurrentWorkspace(profile.id, workspaceId);
+      await recordTelemetryEvent({
+        workspaceId,
+        eventName: 'workspace.switched',
+        category: 'product',
+        status: 'ok',
+        requestId: req.headers['x-request-id'] as string | undefined,
+      });
       res.json({ success: true, profile: updated });
     } catch (err) {
       next(err);

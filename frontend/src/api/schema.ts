@@ -79,6 +79,7 @@ export type DashboardData = z.infer<typeof DashboardSchema>;
 // ---------------------------------------------------------------------------
 
 export const SignatureTimelineItemSchema = z.object({
+  id: z.string().optional(),
   githubRunId: z.union([z.string(), z.number()]),
   githubJobId: z.union([z.string(), z.number()]).optional(),
   workflowName: z.string().optional(),
@@ -321,3 +322,163 @@ export const OnboardingStateRecordSchema = z.object({
   updated_at: z.string().optional(),
 });
 export type OnboardingStateRecord = z.infer<typeof OnboardingStateRecordSchema>;
+
+// ---------------------------------------------------------------------------
+// 10. Organizations & Quota
+// ---------------------------------------------------------------------------
+
+export const OrganizationSummarySchema = z.object({
+  id: z.string(),
+  workspace_id: z.string().nullable().optional(),
+  github_installation_id: z.union([z.number(), z.string().transform((v) => Number(v))]),
+  slug: z.string(),
+  login: z.string(),
+  account_type: z.string(),
+  plan: z.string(),
+  monthly_run_limit: z.number(),
+  runs_used_this_period: z.number(),
+  billing_period_reset_at: z.string().nullable().optional(),
+  installation_status: z.string().default('active'),
+  auto_retry_policy: z.boolean().default(false),
+  has_slack_webhook: z.boolean().default(false),
+  has_discord_webhook: z.boolean().default(false),
+  created_at: z.string().optional(),
+  updated_at: z.string().optional(),
+});
+export type OrganizationSummary = z.infer<typeof OrganizationSummarySchema>;
+
+// ---------------------------------------------------------------------------
+// 11. Single Workflow Failure Detail + Attached Diagnostic Report
+// ---------------------------------------------------------------------------
+
+export const FailureDetailSchema = z.object({
+  id: z.string(),
+  repositoryId: z.string(),
+  repoFullName: z.string().nullable().optional(),
+  workflowName: z.string().optional(),
+  jobName: z.string().optional(),
+  failedStepName: z.string().nullable().optional(),
+  branch: z.string(),
+  commitSha: z.string(),
+  prNumber: z.number().nullable().optional(),
+  actorLogin: z.string().nullable().optional(),
+  githubRunId: z.union([z.string(), z.number()]),
+  githubJobId: z.union([z.string(), z.number()]).optional(),
+  githubRunAttempt: z.number().optional(),
+  durationMs: z.number().nullable().optional(),
+  exitCode: z.number().nullable().optional(),
+  failedAt: z.string(),
+  sanitizedLogSnippet: z.string(),
+  signatureId: z.string().nullable().optional(),
+  signatureHash: z.string().nullable().optional(),
+  errorCategory: z.string().nullable().optional(),
+  flakinessScore: z.number().nullable().optional(),
+});
+export type FailureDetail = z.infer<typeof FailureDetailSchema>;
+
+export const FailureDiagnosticReportSchema = z.object({
+  id: z.string(),
+  failureId: z.string(),
+  rootCauseClues: z.string(),
+  likelyFlakyTest: z.string().nullable().optional(),
+  flakyConfidence: z.number(),
+  relevantLogLines: z
+    .array(
+      z.object({
+        line_number: z.number(),
+        content: z.string(),
+        explanation: z.string().optional(),
+      })
+    )
+    .default([]),
+  suggestedNextCheck: z.string().nullable().optional(),
+  llmModelUsed: z.string().optional(),
+  promptTokens: z.number().optional(),
+  completionTokens: z.number().optional(),
+  createdAt: z.string(),
+});
+export type FailureDiagnosticReport = z.infer<typeof FailureDiagnosticReportSchema>;
+
+export const FailureDetailResponseSchema = z.object({
+  success: z.boolean(),
+  failure: FailureDetailSchema,
+  report: FailureDiagnosticReportSchema.nullable(),
+});
+export type FailureDetailResponse = z.infer<typeof FailureDetailResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// 12. Operational Telemetry & Workspace Audit Logs
+// ---------------------------------------------------------------------------
+
+export const TelemetryOverviewSchema = z.object({
+  success: z.boolean(),
+  workspaceId: z.string(),
+  generatedAt: z.string(),
+  queue: z.object({
+    pending: z.number(),
+    processing: z.number(),
+    completed: z.number(),
+    failed: z.number(),
+    dead: z.number(),
+    deadLetters: z.number(),
+  }),
+  aiGateway: z.object({
+    windowDays: z.number(),
+    totalRequests: z.number(),
+    successCount: z.number(),
+    failedCount: z.number(),
+    avgLatencyMs: z.number(),
+    promptTokens: z.number(),
+    completionTokens: z.number(),
+    circuitBreakers: z.array(
+      z.object({
+        providerId: z.string(),
+        state: z.string(),
+        consecutiveFailures: z.number(),
+        lastSuccessAt: z.string().nullable().optional(),
+        lastFailureAt: z.string().nullable().optional(),
+      })
+    ),
+  }),
+  pipeline: z.object({
+    repositories: z.number(),
+    activeRepositories: z.number(),
+    failures7d: z.number(),
+    diagnoses7d: z.number(),
+  }),
+  recentEvents: z.array(
+    z.object({
+      id: z.string(),
+      eventName: z.string(),
+      category: z.string(),
+      status: z.string(),
+      durationMs: z.number().nullable().optional(),
+      createdAt: z.string(),
+    })
+  ),
+});
+export type TelemetryOverview = z.infer<typeof TelemetryOverviewSchema>;
+
+export const WorkspaceAuditLogEntrySchema = z.object({
+  id: z.string(),
+  action: z.string(),
+  resourceType: z.string(),
+  resourceId: z.string().nullable().optional(),
+  metadata: z.record(z.string(), z.unknown()).default({}),
+  requestId: z.string().nullable().optional(),
+  actorUsername: z.string().nullable().optional(),
+  createdAt: z.string(),
+});
+export type WorkspaceAuditLogEntry = z.infer<typeof WorkspaceAuditLogEntrySchema>;
+
+export const WorkspaceAuditLogsResponseSchema = z.object({
+  success: z.boolean(),
+  workspaceId: z.string(),
+  logs: z.array(WorkspaceAuditLogEntrySchema),
+  pagination: z.object({
+    total: z.number(),
+    limit: z.number(),
+    offset: z.number(),
+  }),
+});
+export type WorkspaceAuditLogsResponse = z.infer<typeof WorkspaceAuditLogsResponseSchema>;

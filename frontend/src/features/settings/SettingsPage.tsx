@@ -1,95 +1,342 @@
-import React from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useSession } from '../auth/useSession';
 import {
+  useUpdateUserProfileMutation,
+  useUpdateWorkspaceMutation,
+  useWorkspaceMembersQuery,
+} from '../../api/hooks';
+import {
+  Badge,
+  Button,
   Card,
   CardHeader,
   InlineNotice,
+  Input,
   PageHeader,
   Skeleton,
 } from '../../components/ui/primitives';
 import { formatDate } from '../../lib/format';
 
 const SettingsPage: React.FC = () => {
-  const { profile, workspace, loading } = useWorkspace();
+  const { profile, workspace, workspaceId, loading } = useWorkspace();
   const { user } = useSession();
+  const membersQuery = useWorkspaceMembersQuery(workspaceId);
+  const updateProfileMutation = useUpdateUserProfileMutation();
+  const updateWorkspaceMutation = useUpdateWorkspaceMutation();
 
-  const rows: Array<[string, string]> = [
-    ['Email', user?.email ?? '—'],
-    ['User ID', user?.id ?? '—'],
-    ['Username', profile?.username ?? '—'],
-    ['Full name', profile?.full_name ?? '—'],
-    ['Bio', profile?.bio ?? '—'],
-    ['Profile created', formatDate(profile?.created_at)],
-    ['Active workspace', workspace?.name ?? '—'],
-    ['Workspace ID', workspace?.id ?? '—'],
-    ['Workspace type', workspace?.type ?? '—'],
-    ['Workspace visibility', workspace ? (workspace.is_public ? 'Public' : 'Private') : '—'],
-  ];
+  const profileStatusId = useId();
+  const workspaceStatusId = useId();
+
+  // Profile form state
+  const [username, setUsername] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [bio, setBio] = useState('');
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileMessage, setProfileMessage] = useState<string | null>(null);
+
+  // Workspace form state
+  const [wsName, setWsName] = useState('');
+  const [wsDesc, setWsDesc] = useState('');
+  const [wsPublic, setWsPublic] = useState(false);
+  const [wsError, setWsError] = useState<string | null>(null);
+  const [wsMessage, setWsMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!profile) return;
+    setUsername(profile.username ?? '');
+    setFullName(profile.full_name ?? '');
+    setBio(profile.bio ?? '');
+  }, [profile]);
+
+  useEffect(() => {
+    if (!workspace) return;
+    setWsName(workspace.name ?? '');
+    setWsDesc(workspace.description ?? '');
+    setWsPublic(Boolean(workspace.is_public));
+  }, [workspace]);
+
+  const currentMember = membersQuery.data?.members.find((m) => m.user_id === profile?.id);
+  const canManageWorkspace =
+    Boolean(workspace && profile && workspace.owner_id === profile.id) ||
+    currentMember?.role === 'owner' ||
+    currentMember?.role === 'admin';
+
+  const handleSaveProfile = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setProfileError(null);
+    setProfileMessage(null);
+
+    const trimmedUsername = username.trim();
+    if (!trimmedUsername) {
+      setProfileError('Username is required.');
+      return;
+    }
+
+    try {
+      await updateProfileMutation.mutateAsync({
+        username: trimmedUsername,
+        fullName: fullName.trim() || undefined,
+        bio: bio.trim() || undefined,
+      });
+      setProfileMessage('Profile saved to database.');
+    } catch (caught) {
+      setProfileError(caught instanceof Error ? caught.message : 'Could not save profile.');
+    }
+  };
+
+  const handleSaveWorkspace = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!workspaceId || !canManageWorkspace) return;
+    setWsError(null);
+    setWsMessage(null);
+
+    const trimmedName = wsName.trim();
+    if (trimmedName.length < 2) {
+      setWsError('Workspace name must be at least 2 characters.');
+      return;
+    }
+
+    try {
+      await updateWorkspaceMutation.mutateAsync({
+        workspaceId,
+        name: trimmedName,
+        description: wsDesc.trim() || null,
+        isPublic: wsPublic,
+      });
+      setWsMessage('Workspace settings updated.');
+    } catch (caught) {
+      setWsError(caught instanceof Error ? caught.message : 'Could not update workspace.');
+    }
+  };
 
   return (
     <>
       <PageHeader
         eyebrow="Account"
         title="Settings"
-        description="Your profile and the active workspace. Values are read from the API; nothing on this page is editable yet."
+        description="Manage your Hopper user profile and active workspace configuration."
       />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Profile" description="Supabase user record plus the Hopper profile row." />
+          <CardHeader
+            title="Profile"
+            description="Persisted in user_profiles and scoped to your authenticated identity."
+          />
           {loading ? (
             <div className="space-y-2 px-5 pb-5">
               {Array.from({ length: 5 }).map((_, index) => (
-                <Skeleton key={index} className="h-6 w-full" />
+                <Skeleton key={index} className="h-8 w-full" />
               ))}
             </div>
           ) : (
-            <dl className="divide-y divide-hairline">
-              {rows.slice(0, 6).map(([label, value]) => (
-                <div key={label} className="flex items-start justify-between gap-6 px-5 py-2.5">
-                  <dt className="text-xs text-ink-muted">{label}</dt>
-                  <dd className="max-w-[60%] break-words text-right font-mono text-[11px] text-ink-secondary">
-                    {value}
-                  </dd>
-                </div>
-              ))}
-            </dl>
+            <form onSubmit={handleSaveProfile} noValidate className="space-y-4 px-5 pb-5">
+              <dl className="divide-y divide-hairline rounded-md border border-hairline bg-inset/40">
+                {[
+                  ['Email', user?.email ?? '—'],
+                  ['User ID', user?.id ?? '—'],
+                  ['Profile created', formatDate(profile?.created_at)],
+                ].map(([label, value]) => (
+                  <div key={label} className="flex items-center justify-between gap-4 px-3 py-2 text-xs">
+                    <dt className="text-ink-muted">{label}</dt>
+                    <dd className="truncate font-mono text-[11px] text-ink-secondary">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+
+              <div>
+                <label htmlFor="profile-username" className="mb-1 block text-xs font-medium text-ink">
+                  Username <span aria-hidden="true" className="text-danger">*</span>
+                </label>
+                <Input
+                  id="profile-username"
+                  name="username"
+                  autoComplete="username"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  required
+                  maxLength={64}
+                  value={username}
+                  aria-invalid={profileError ? 'true' : 'false'}
+                  aria-describedby={profileError ? `${profileStatusId}-err` : undefined}
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    if (profileError) setProfileError(null);
+                  }}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="profile-fullname" className="mb-1 block text-xs font-medium text-ink">
+                  Full name
+                </label>
+                <Input
+                  id="profile-fullname"
+                  name="fullName"
+                  autoComplete="name"
+                  maxLength={120}
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Grace Hopper"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="profile-bio" className="mb-1 block text-xs font-medium text-ink">
+                  Role or bio
+                </label>
+                <textarea
+                  id="profile-bio"
+                  name="bio"
+                  rows={2}
+                  maxLength={500}
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  placeholder="Platform reliability and CI automation"
+                  className="w-full rounded-md border border-hairline bg-inset px-3 py-2 text-xs text-ink placeholder:text-ink-faint focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                />
+              </div>
+
+              {profileError ? (
+                <p id={`${profileStatusId}-err`} role="alert" className="text-xs text-danger">
+                  {profileError}
+                </p>
+              ) : null}
+              {profileMessage ? (
+                <p role="status" aria-live="polite" className="text-xs text-success">
+                  {profileMessage}
+                </p>
+              ) : null}
+
+              <div className="flex justify-end">
+                <Button type="submit" variant="primary" size="sm" loading={updateProfileMutation.isPending}>
+                  Save profile
+                </Button>
+              </div>
+            </form>
           )}
         </Card>
 
         <Card>
-          <CardHeader title="Workspace" description="The tenant that scopes every query on this session." />
+          <CardHeader
+            title="Workspace"
+            description="The tenant that scopes every repository and diagnosis query."
+            actions={
+              workspace ? (
+                <Badge tone="neutral">{canManageWorkspace ? 'Editable (Admin)' : 'Read only'}</Badge>
+              ) : null
+            }
+          />
           {loading ? (
             <div className="space-y-2 px-5 pb-5">
               {Array.from({ length: 4 }).map((_, index) => (
-                <Skeleton key={index} className="h-6 w-full" />
+                <Skeleton key={index} className="h-8 w-full" />
               ))}
             </div>
+          ) : !workspace ? (
+            <div className="px-5 pb-5">
+              <InlineNotice tone="neutral" title="No active workspace">
+                Select or create a workspace in the sidebar to edit its settings.
+              </InlineNotice>
+            </div>
           ) : (
-            <dl className="divide-y divide-hairline">
-              {rows.slice(6).map(([label, value]) => (
-                <div key={label} className="flex items-start justify-between gap-6 px-5 py-2.5">
-                  <dt className="text-xs text-ink-muted">{label}</dt>
-                  <dd className="max-w-[60%] break-words text-right font-mono text-[11px] text-ink-secondary">
-                    {value}
-                  </dd>
+            <form onSubmit={handleSaveWorkspace} noValidate className="space-y-4 px-5 pb-5">
+              <dl className="divide-y divide-hairline rounded-md border border-hairline bg-inset/40">
+                {[
+                  ['Workspace ID', workspace.id],
+                  ['Workspace type', workspace.type],
+                ].map(([label, value]) => (
+                  <div key={label} className="flex items-center justify-between gap-4 px-3 py-2 text-xs">
+                    <dt className="text-ink-muted">{label}</dt>
+                    <dd className="truncate font-mono text-[11px] text-ink-secondary">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+
+              <div>
+                <label htmlFor="workspace-name" className="mb-1 block text-xs font-medium text-ink">
+                  Workspace name <span aria-hidden="true" className="text-danger">*</span>
+                </label>
+                <Input
+                  id="workspace-name"
+                  name="workspaceName"
+                  required
+                  minLength={2}
+                  maxLength={80}
+                  disabled={!canManageWorkspace}
+                  value={wsName}
+                  aria-invalid={wsError ? 'true' : 'false'}
+                  aria-describedby={wsError ? `${workspaceStatusId}-err` : undefined}
+                  onChange={(e) => {
+                    setWsName(e.target.value);
+                    if (wsError) setWsError(null);
+                  }}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="workspace-description" className="mb-1 block text-xs font-medium text-ink">
+                  Description
+                </label>
+                <textarea
+                  id="workspace-description"
+                  name="workspaceDescription"
+                  rows={2}
+                  maxLength={240}
+                  disabled={!canManageWorkspace}
+                  value={wsDesc}
+                  onChange={(e) => setWsDesc(e.target.value)}
+                  className="w-full rounded-md border border-hairline bg-inset px-3 py-2 text-xs text-ink placeholder:text-ink-faint focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60"
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="workspace-public"
+                  checked={wsPublic}
+                  disabled={!canManageWorkspace}
+                  onChange={(e) => setWsPublic(e.target.checked)}
+                  className="h-4 w-4 accent-[rgb(var(--accent))]"
+                />
+                <label htmlFor="workspace-public" className="text-xs text-ink-secondary">
+                  Allow read-only visibility across Hopper users (public demo workspace)
+                </label>
+              </div>
+
+              {wsError ? (
+                <p id={`${workspaceStatusId}-err`} role="alert" className="text-xs text-danger">
+                  {wsError}
+                </p>
+              ) : null}
+              {wsMessage ? (
+                <p role="status" aria-live="polite" className="text-xs text-success">
+                  {wsMessage}
+                </p>
+              ) : null}
+
+              {canManageWorkspace ? (
+                <div className="flex justify-end">
+                  <Button type="submit" variant="primary" size="sm" loading={updateWorkspaceMutation.isPending}>
+                    Save workspace
+                  </Button>
                 </div>
-              ))}
-            </dl>
+              ) : (
+                <InlineNotice tone="neutral" title="Admin permission required">
+                  Only workspace owners or admins can modify workspace metadata.
+                </InlineNotice>
+              )}
+            </form>
           )}
         </Card>
       </div>
 
-      <div className="mt-4 space-y-3">
-        <InlineNotice tone="neutral" title="Profile editing is not wired up yet">
-          The API exposes <code className="font-mono">PUT /api/user/profile</code>, but the dashboard has
-          no validated form for it yet. Rather than ship a half-working editor, the fields are read-only
-          and the gap is recorded in <code className="font-mono">docs/frontend/FRONTEND_RELEASE_REPORT.md</code>.
-        </InlineNotice>
+      <div className="mt-4">
         <InlineNotice tone="neutral" title="Workspace switching">
-          Use the selector in the sidebar. The selection is a UI preference and is re-validated against
-          the server’s workspace list on every load, so a stale id cannot address another tenant.
+          Active workspace preferences sync automatically to your user profile via{' '}
+          <code className="font-mono">PATCH /api/user/profile/workspace</code> and are re-verified on every session reload.
         </InlineNotice>
       </div>
     </>

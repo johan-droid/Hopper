@@ -92,6 +92,7 @@ describe('Phase 15: Extended User Journeys (H, I, J)', () => {
     await pool.query('DELETE FROM failure_signatures WHERE repo_id IN (SELECT id FROM repositories WHERE full_name = $1)', ['journey-hij-org/service-x']);
     await pool.query('DELETE FROM repositories WHERE full_name = $1', ['journey-hij-org/service-x']);
     await pool.query('DELETE FROM organizations WHERE github_account_login = $1', [testOrgLogin]);
+    await pool.query('DELETE FROM workspaces WHERE name = $1', ['Journey HIJ Workspace']);
   });
 
   // ============================================================================
@@ -256,8 +257,25 @@ describe('Phase 15: Extended User Journeys (H, I, J)', () => {
       sanitizedLogSnippet: '[Retry passed without code change - Flakiness confirmed]',
     });
 
-    // 3. Query the signature endpoint
+    // 3. Provision tester profile & workspace linked to test org/repo before querying signature
     const testJwt = createTestToken('00000000-0000-0000-0000-000000000099', 'tester@journey-hij.dev');
+    const profRes = await fetch(`http://127.0.0.1:${port}/api/user/profile`, {
+      headers: { Authorization: `Bearer ${testJwt}` },
+    });
+    expect(profRes.status).toBe(200);
+    const wsRes = await fetch(`http://127.0.0.1:${port}/api/workspaces`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${testJwt}`,
+      },
+      body: JSON.stringify({ name: 'Journey HIJ Workspace', type: 'organization', isPublic: false }),
+    });
+    expect(wsRes.status).toBe(201);
+    const wsData = (await wsRes.json()) as any;
+    await pool.query('UPDATE organizations SET workspace_id = $1 WHERE id = $2', [wsData.workspace.id, orgId]);
+    await pool.query('UPDATE repositories SET workspace_id = $1 WHERE id = $2', [wsData.workspace.id, repoId]);
+
     const sigRes = await fetch(`http://127.0.0.1:${port}/api/signatures/${createdSigId}`, {
       headers: { Authorization: `Bearer ${testJwt}` },
     });

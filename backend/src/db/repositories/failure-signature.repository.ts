@@ -216,4 +216,96 @@ export class FailureSignatureRepository {
     ]);
     return res.rows;
   }
+
+  /**
+   * Fetches top flaky signatures across multiple repositories in a single indexed query.
+   */
+  async findTopFlakyForRepos(repoIds: string[], limit = 10): Promise<FailureSignature[]> {
+    if (repoIds.length === 0) return [];
+    const sql = `
+      SELECT *
+      FROM failure_signatures
+      WHERE repo_id = ANY($1::uuid[])
+      ORDER BY flakiness_score DESC, total_occurrences DESC
+      LIMIT $2;
+    `;
+    const res = await this.db.query<FailureSignature>(sql, [repoIds, limit]);
+    return res.rows;
+  }
+
+  /**
+   * Computes 30d and 90d failure counts for a batch of signature IDs in one aggregate query.
+   */
+  async countRecentFailuresBySignatureIds(
+    signatureIds: string[]
+  ): Promise<Map<string, { count30d: number; count90d: number }>> {
+    const counts = new Map<string, { count30d: number; count90d: number }>();
+    if (signatureIds.length === 0) return counts;
+
+    const sql = `
+      SELECT
+        signature_id,
+        COUNT(*) FILTER (WHERE failed_at >= NOW() - INTERVAL '30 days')::int AS count_30d,
+        COUNT(*) FILTER (WHERE failed_at >= NOW() - INTERVAL '90 days')::int AS count_90d
+      FROM workflow_failures
+      WHERE signature_id = ANY($1::uuid[])
+        AND failed_at >= NOW() - INTERVAL '90 days'
+      GROUP BY signature_id;
+    `;
+    const res = await this.db.query<{
+      signature_id: string;
+      count_30d: number;
+      count_90d: number;
+    }>(sql, [signatureIds]);
+
+    for (const row of res.rows) {
+      counts.set(row.signature_id, {
+        count30d: Number(row.count_30d || 0),
+        count90d: Number(row.count_90d || 0),
+      });
+    }
+    return counts;
+  }
+
+  /**
+   * Resolves a signature by SHA-256 hash scoped to workspaces accessible by the caller.
+   */
+  async findAccessibleByHash(
+    signatureHash: string,
+    userProfileId?: string
+  ): Promise<FailureSignature | null> {
+    const sql = `
+      SELECT fs.*
+      FROM failure_signatures fs
+      INNER JOIN repositories r ON r.id = fs.repo_id
+      LEFT JOIN organizations o ON o.id = r.org_id
+      INNER JOIN workspaces w ON w.id = COALESCE(r.workspace_id, o.workspace_id)
+      WHERE fs.signature_hash = $1
+        AND (
+          w.is_public = true
+          OR ($2::uuid IS NOT NULL AND (
+            w.owner_id = $2::uuid
+            OR EXISTS (
+              SELECT 1 FROM workspace_members wm
+              WHERE wm.workspace_id = w.id AND wm.user_id = $2::uuid
+            )
+          ))
+        )
+      ORDER BY fs.last_seen_at DESC
+      LIMIT 1;
+    `;
+    const res = await this.db.query<FailureSignature>(sql, [signatureHash, userProfileId || null]);
+    return res.rows[0] || null;
+  }
+
+  /**
+   * Checks whether any signature exists for a hash (used to distinguish 403 vs 404).
+   */
+  async existsByHash(signatureHash: string): Promise<boolean> {
+    const res = await this.db.query<{ id: string }>(
+      'SELECT id FROM failure_signatures WHERE signature_hash = $1 LIMIT 1',
+      [signatureHash]
+    );
+    return res.rows.length > 0;
+  }
 }

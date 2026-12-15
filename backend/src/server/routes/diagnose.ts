@@ -13,6 +13,7 @@ import { UserProfileRepository } from '../../db/repositories/user-profile.reposi
 import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../middleware/error-handler.js';
 import { checkTenantRateLimit } from '../../queue/coordination.js';
+import { recordTelemetryEvent } from '../../lib/telemetry/event-recorder.js';
 
 export function createDiagnoseRouter(
   diagnosticReportRepo: DiagnosticReportRepository = new DiagnosticReportRepository(),
@@ -121,6 +122,7 @@ export function createDiagnoseRouter(
         cleanedSnippet: sliced.cleanedSnippet,
       });
 
+      const startedAt = Date.now();
       const diagnosis = await synthesizeDiagnosis({
         workflowName: 'Adhoc Diagnostic',
         jobName: cleanJob,
@@ -135,6 +137,22 @@ export function createDiagnoseRouter(
           computedFlakinessScore: flakinessScore,
         },
         slicedLogSnippet: sliced.cleanedSnippet,
+      });
+
+      await recordTelemetryEvent({
+        workspaceId: req.userProfileId
+          ? (await userProfileRepo.findById(req.userProfileId))?.current_workspace_id
+          : null,
+        eventName: 'diagnosis.adhoc_executed',
+        category: 'ai',
+        status: diagnosis.telemetry?.isFallback ? 'fallback' : 'ok',
+        durationMs: Date.now() - startedAt,
+        requestId: req.headers['x-request-id'] as string | undefined,
+        attributes: {
+          framework: sliced.detectedFramework,
+          provider: diagnosis.telemetry?.provider || 'unknown',
+          isFallback: Boolean(diagnosis.telemetry?.isFallback),
+        },
       });
 
       return res.json({

@@ -1,4 +1,4 @@
-import { useQuery, useMutation } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
 import { AdhocDiagnoseRequest, BillingCheckoutRequest } from './schema';
 
@@ -17,6 +17,11 @@ export const queryKeys = {
   repoFailures: (repoId: string) => ['repo-failures', repoId] as const,
   diagnoses: (workspaceId: string | null) => ['diagnoses', workspaceId] as const,
   members: (workspaceId: string | null) => ['members', workspaceId] as const,
+  organizations: (workspaceId: string | null) => ['organizations', workspaceId] as const,
+  failure: (failureId: string) => ['failure', failureId] as const,
+  telemetryOverview: (workspaceId: string | null) => ['telemetry-overview', workspaceId] as const,
+  auditLogs: (workspaceId: string | null, limit: number, offset: number) =>
+    ['audit-logs', workspaceId, limit, offset] as const,
 };
 
 export function useHealthQuery() {
@@ -113,5 +118,121 @@ export function useAdhocDiagnoseMutation() {
 export function useCheckoutMutation() {
   return useMutation({
     mutationFn: (input: BillingCheckoutRequest) => api.createCheckoutSession(input),
+  });
+}
+
+export function useFailureQuery(failureId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.failure(failureId ?? ''),
+    queryFn: () => api.getFailure(failureId!),
+    enabled: Boolean(failureId),
+    staleTime: 60_000,
+    retry: 1,
+  });
+}
+
+export function useOrganizationsQuery(workspaceId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.organizations(workspaceId),
+    queryFn: () => api.listOrganizations(workspaceId ?? undefined),
+    enabled: Boolean(workspaceId),
+    staleTime: 30_000,
+  });
+}
+
+export function useTelemetryOverviewQuery(workspaceId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.telemetryOverview(workspaceId),
+    queryFn: () => api.getTelemetryOverview(workspaceId!),
+    enabled: Boolean(workspaceId),
+    staleTime: 20_000,
+    retry: 1,
+  });
+}
+
+export function useWorkspaceAuditLogsQuery(
+  workspaceId: string | null,
+  enabled = true,
+  limit = 20,
+  offset = 0
+) {
+  return useQuery({
+    queryKey: queryKeys.auditLogs(workspaceId, limit, offset),
+    queryFn: () => api.getWorkspaceAuditLogs(workspaceId!, limit, offset),
+    enabled: enabled && Boolean(workspaceId),
+    staleTime: 20_000,
+    retry: false,
+  });
+}
+
+export function useCreateWorkspaceMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { name: string; type?: string; description?: string; isPublic?: boolean }) =>
+      api.createWorkspace(input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['workspaces'] });
+      void qc.invalidateQueries({ queryKey: ['profile'] });
+    },
+  });
+}
+
+export function useUpdateWorkspaceMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      workspaceId: string;
+      name?: string;
+      description?: string | null;
+      isPublic?: boolean;
+    }) =>
+      api.updateWorkspace(input.workspaceId, {
+        name: input.name,
+        description: input.description,
+        isPublic: input.isPublic,
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['workspaces'] });
+    },
+  });
+}
+
+export function useUpdateUserProfileMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      username?: string;
+      fullName?: string;
+      bio?: string;
+      avatarUrl?: string;
+    }) => api.updateUserProfile(input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['profile'] });
+    },
+  });
+}
+
+export function useUpdateMemberRoleMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      workspaceId: string;
+      userId: string;
+      role: 'owner' | 'admin' | 'developer' | 'viewer';
+    }) => api.updateWorkspaceMemberRole(input.workspaceId, input.userId, input.role),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.members(vars.workspaceId) });
+    },
+  });
+}
+
+export function useRemoveMemberMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { workspaceId: string; userId: string }) =>
+      api.removeWorkspaceMember(input.workspaceId, input.userId),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.members(vars.workspaceId) });
+    },
   });
 }

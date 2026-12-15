@@ -1,7 +1,17 @@
+import crypto from 'node:crypto';
 import { Router, Request, Response } from 'express';
 import { drainQueue } from '../../queue/consumer.js';
 import { getJobStore } from '../../queue/job-store.js';
 import { pruneCoordination } from '../../queue/coordination.js';
+import { pruneOperationalTelemetry } from '../../lib/telemetry/event-recorder.js';
+
+function isValidBearerToken(headerValue: string, expectedSecret: string): boolean {
+  const expectedHeader = `Bearer ${expectedSecret}`;
+  const a = Buffer.from(headerValue, 'utf8');
+  const b = Buffer.from(expectedHeader, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
 
 export function createCronRouter(): Router {
   const router = Router();
@@ -13,7 +23,7 @@ export function createCronRouter(): Router {
     }
 
     const authorization = req.headers.authorization || '';
-    if (authorization !== `Bearer ${secret}`) {
+    if (!isValidBearerToken(authorization, secret)) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
 
@@ -26,6 +36,7 @@ export function createCronRouter(): Router {
         lockSeconds: 240,
       });
       const pruned = await pruneCoordination(24);
+      const retentionPruned = await pruneOperationalTelemetry(90);
       const metrics = await store.metrics();
       const deadLetters = await store.deadLetterCount();
 
@@ -34,6 +45,7 @@ export function createCronRouter(): Router {
         reaped,
         ...drained,
         pruned,
+        retentionPruned,
         metrics,
         deadLetters,
       });

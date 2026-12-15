@@ -2,22 +2,33 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSession, signOut } from '../auth/useSession';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
+import { useWorkspaceAuditLogsQuery, useWorkspaceMembersQuery } from '../../api/hooks';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import {
   Badge,
   Button,
   Card,
   CardHeader,
+  EmptyState,
   InlineNotice,
   PageHeader,
+  Skeleton,
 } from '../../components/ui/primitives';
 import { ROUTES } from '../../lib/routes';
-import { formatTimestamp } from '../../lib/format';
+import { formatRelativeTime, formatTimestamp } from '../../lib/format';
 import { ShieldCheck } from 'lucide-react';
 
 const SecurityPage: React.FC = () => {
   const { user, session } = useSession();
-  const { workspace } = useWorkspace();
+  const { workspace, workspaceId, profile } = useWorkspace();
+  const membersQuery = useWorkspaceMembersQuery(workspaceId);
+  const currentMember = membersQuery.data?.members.find((m) => m.user_id === profile?.id);
+  const canViewAuditLogs =
+    Boolean(workspace && profile && workspace.owner_id === profile.id) ||
+    currentMember?.role === 'owner' ||
+    currentMember?.role === 'admin';
+
+  const auditLogsQuery = useWorkspaceAuditLogsQuery(workspaceId, canViewAuditLogs, 15, 0);
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -99,6 +110,51 @@ const SecurityPage: React.FC = () => {
           </ul>
         </Card>
       </div>
+
+      <Card className="mt-4">
+        <CardHeader
+          title="Workspace audit trail"
+          description="Security-sensitive membership, settings, repository link, and billing actions (owner/admin only)."
+        />
+        {!canViewAuditLogs ? (
+          <div className="px-5 pb-5">
+            <InlineNotice tone="neutral" title="Restricted to workspace owners and admins">
+              Audit records are isolated to workspace administrators and are not exposed to developer or viewer roles.
+            </InlineNotice>
+          </div>
+        ) : auditLogsQuery.isLoading ? (
+          <div className="space-y-2 px-5 pb-5">
+            <Skeleton className="h-8 w-full" />
+            <Skeleton className="h-8 w-full" />
+          </div>
+        ) : auditLogsQuery.isError ? (
+          <div className="px-5 pb-5">
+            <InlineNotice tone="warning" title="Audit logs unavailable">
+              {(auditLogsQuery.error as Error)?.message ?? 'Could not fetch audit events.'}
+            </InlineNotice>
+          </div>
+        ) : (auditLogsQuery.data?.logs.length ?? 0) === 0 ? (
+          <EmptyState
+            icon={<ShieldCheck className="h-5 w-5" />}
+            title="No audit events yet"
+            description="Administrative workspace mutations will appear here automatically."
+          />
+        ) : (
+          <ul className="divide-y divide-hairline">
+            {auditLogsQuery.data!.logs.map((entry) => (
+              <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 text-xs">
+                <div className="min-w-0">
+                  <span className="font-mono font-medium text-ink">{entry.action}</span>
+                  <span className="ml-2 text-ink-muted">
+                    {entry.actorUsername ? `@${entry.actorUsername}` : 'system'} · {entry.resourceType}
+                  </span>
+                </div>
+                <span className="text-[11px] text-ink-muted">{formatRelativeTime(entry.createdAt)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
 
       <div className="mt-4">
         <InlineNotice tone="neutral" title="Verified GitHub Authentication">

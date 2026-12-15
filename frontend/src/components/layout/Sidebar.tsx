@@ -4,9 +4,11 @@ import { cn } from '../../lib/cn';
 import { NAV_GROUPS, ROUTES } from '../../lib/routes';
 import { useUiStore } from '../../store/useAppStore';
 import { useWorkspace } from '../../features/workspace/WorkspaceProvider';
-import { IconButton, Spinner } from '../ui/primitives';
+import { useCreateWorkspaceMutation } from '../../api/hooks';
+import { Button, IconButton, Input, Spinner } from '../ui/primitives';
+import { NativeModal } from '../ui/NativeModal';
 import { MotionDropdown } from '../ui/motion';
-import { Check, ChevronDown, Layers, PanelLeftClose, PanelLeftOpen, X, Zap } from 'lucide-react';
+import { Check, ChevronDown, Layers, PanelLeftClose, PanelLeftOpen, Plus, X, Zap } from 'lucide-react';
 
 export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void }> = ({
   mobileOpen,
@@ -17,7 +19,49 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
   const { workspace, workspaces, setWorkspaceId, loading } = useWorkspace();
   const [isDesktop, setIsDesktop] = useState(false);
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newWsName, setNewWsName] = useState('');
+  const [newWsType, setNewWsType] = useState<'organization' | 'personal'>('organization');
+  const [newWsDesc, setNewWsDesc] = useState('');
+  const [newWsError, setNewWsError] = useState<string | null>(null);
+  const [wsNameTouched, setWsNameTouched] = useState(false);
   const workspaceTriggerRef = useRef<HTMLButtonElement>(null);
+  const wsNameInputRef = useRef<HTMLInputElement>(null);
+  const createWorkspaceMutation = useCreateWorkspaceMutation();
+
+  const validateWorkspaceName = (value: string): string | null => {
+    const trimmed = value.trim();
+    if (trimmed.length < 2) return 'Workspace name must be at least 2 characters.';
+    if (trimmed.length > 80) return 'Workspace name cannot exceed 80 characters.';
+    return null;
+  };
+
+  const handleCreateWorkspaceSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setWsNameTouched(true);
+    const err = validateWorkspaceName(newWsName);
+    if (err) {
+      setNewWsError(err);
+      wsNameInputRef.current?.focus();
+      return;
+    }
+    setNewWsError(null);
+    try {
+      const res = await createWorkspaceMutation.mutateAsync({
+        name: newWsName.trim(),
+        type: newWsType,
+        description: newWsDesc.trim() || undefined,
+        isPublic: false,
+      });
+      setWorkspaceId(res.workspace.id);
+      setNewWsName('');
+      setNewWsDesc('');
+      setWsNameTouched(false);
+      setCreateOpen(false);
+    } catch (caught) {
+      setNewWsError(caught instanceof Error ? caught.message : 'Could not create workspace.');
+    }
+  };
 
   React.useEffect(() => {
     const media = window.matchMedia('(min-width: 768px)');
@@ -209,9 +253,109 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                     );
                   })
                 )}
+                <div className="mt-1 border-t border-hairline pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWorkspaceMenuOpen(false);
+                      setNewWsError(null);
+                      setWsNameTouched(false);
+                      setCreateOpen(true);
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-accent transition-colors duration-instant hover:bg-overlay"
+                  >
+                    <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                    <span>New workspace</span>
+                  </button>
+                </div>
               </MotionDropdown>
             </div>
           )}
+
+          <NativeModal
+            open={createOpen}
+            onClose={() => setCreateOpen(false)}
+            title="Create workspace"
+            description="Scope repositories, failure intelligence, and team permissions to a separate tenant."
+          >
+            <form onSubmit={handleCreateWorkspaceSubmit} noValidate className="space-y-4">
+              <div>
+                <label htmlFor="create-workspace-name" className="mb-1 block text-xs font-medium text-ink">
+                  Workspace name <span aria-hidden="true" className="text-danger">*</span>
+                </label>
+                <Input
+                  ref={wsNameInputRef}
+                  id="create-workspace-name"
+                  name="name"
+                  required
+                  minLength={2}
+                  maxLength={80}
+                  autoFocus
+                  value={newWsName}
+                  aria-invalid={newWsError ? 'true' : 'false'}
+                  aria-describedby={newWsError ? 'create-workspace-error' : undefined}
+                  onChange={(e) => {
+                    setNewWsName(e.target.value);
+                    if (newWsError) setNewWsError(validateWorkspaceName(e.target.value));
+                  }}
+                  onBlur={() => {
+                    if (wsNameTouched || newWsName.length > 0) {
+                      setWsNameTouched(true);
+                      setNewWsError(validateWorkspaceName(newWsName));
+                    }
+                  }}
+                  placeholder="Platform Engineering"
+                />
+                {newWsError ? (
+                  <p id="create-workspace-error" role="status" className="mt-1 text-xs text-danger">
+                    {newWsError}
+                  </p>
+                ) : null}
+              </div>
+
+              <fieldset className="space-y-1.5">
+                <legend className="text-xs font-medium text-ink">Workspace type</legend>
+                <div className="flex gap-4">
+                  {(['organization', 'personal'] as const).map((option) => (
+                    <label key={option} className="inline-flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
+                      <input
+                        type="radio"
+                        name="workspaceType"
+                        value={option}
+                        checked={newWsType === option}
+                        onChange={() => setNewWsType(option)}
+                        className="accent-[rgb(var(--accent))]"
+                      />
+                      <span className="capitalize">{option}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+
+              <div>
+                <label htmlFor="create-workspace-desc" className="mb-1 block text-xs font-medium text-ink">
+                  Description <span className="font-normal text-ink-muted">(optional)</span>
+                </label>
+                <Input
+                  id="create-workspace-desc"
+                  name="description"
+                  maxLength={240}
+                  value={newWsDesc}
+                  onChange={(e) => setNewWsDesc(e.target.value)}
+                  placeholder="Core API and CI infrastructure diagnostics"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 border-t border-hairline pt-3">
+                <Button type="button" variant="ghost" size="sm" onClick={() => setCreateOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary" size="sm" loading={createWorkspaceMutation.isPending}>
+                  Create workspace
+                </Button>
+              </div>
+            </form>
+          </NativeModal>
           {workspace ? (
             <p
               className={cn(

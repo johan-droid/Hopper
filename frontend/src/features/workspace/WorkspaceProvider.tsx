@@ -1,9 +1,12 @@
-import React, { createContext, useContext, useEffect, useMemo } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useSession } from '../auth/useSession';
 import {
+  queryKeys,
   useUserProfileQuery,
   useWorkspacesQuery,
 } from '../../api/hooks';
+import { api } from '../../api/client';
 import { useUiStore } from '../../store/useAppStore';
 import type { UserProfile, Workspace } from '../../api/schema';
 
@@ -27,9 +30,25 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
  * or tampered id from local storage can never address another tenant.
  */
 export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const queryClient = useQueryClient();
   const { userId } = useSession();
   const selectedWorkspaceId = useUiStore((state) => state.selectedWorkspaceId);
   const setSelectedWorkspaceId = useUiStore((state) => state.setSelectedWorkspaceId);
+
+  const persistWorkspaceSelection = useCallback(
+    (id: string) => {
+      setSelectedWorkspaceId(id);
+      if (userId) {
+        api
+          .switchActiveWorkspace(id)
+          .then(() => {
+            void queryClient.invalidateQueries({ queryKey: queryKeys.profile(userId) });
+          })
+          .catch(() => undefined);
+      }
+    },
+    [setSelectedWorkspaceId, userId, queryClient]
+  );
 
   const workspacesQuery = useWorkspacesQuery(userId);
   const profileQuery = useUserProfileQuery(userId);
@@ -61,7 +80,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     workspaces,
     workspace,
     workspaceId: workspace?.id ?? null,
-    setWorkspaceId: setSelectedWorkspaceId,
+    setWorkspaceId: persistWorkspaceSelection,
     profile: profileQuery.data?.profile ?? null,
     userId,
     loading: workspacesQuery.isLoading,

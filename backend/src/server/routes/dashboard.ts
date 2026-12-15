@@ -13,12 +13,13 @@ import { WorkspaceRepository } from '../../db/repositories/workspace.repository.
 import { UserProfileRepository } from '../../db/repositories/user-profile.repository.js';
 import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../middleware/error-handler.js';
+import { canAccessOrganization } from '../middleware/tenant-access.js';
 
 export function createDashboardRouter(
   orgRepo: OrganizationRepository = new OrganizationRepository(),
   repoRepo: RepositoryRepository = new RepositoryRepository(),
   failureSigRepo: FailureSignatureRepository = new FailureSignatureRepository(),
-  workflowFailureRepo: WorkflowFailureRepository = new WorkflowFailureRepository(),
+  _workflowFailureRepo: WorkflowFailureRepository = new WorkflowFailureRepository(),
   userProfileRepo: UserProfileRepository = new UserProfileRepository(),
   workspaceRepo: WorkspaceRepository = new WorkspaceRepository()
 ): Router {
@@ -35,17 +36,10 @@ export function createDashboardRouter(
         throw ApiError.notFound(`Organization with login ${orgSlug} not found`);
       }
 
-      // Check tenant access if org is linked to a workspace
-      let hasAccess = false;
-      if (org.workspace_id) {
-        const ws = await workspaceRepo.findById(org.workspace_id);
-        const role = req.userProfileId ? await workspaceRepo.getUserRoleInWorkspace(org.workspace_id, req.userProfileId) : null;
-        if (role || ws?.owner_id === req.userProfileId || ws?.is_public) {
-          hasAccess = true;
-        }
-      } else {
-        hasAccess = true;
-      }
+      // Fail-closed tenant access check: org must belong to an accessible workspace
+      const hasAccess = await canAccessOrganization(workspaceRepo, org, req.userProfileId, {
+        allowPublicRead: true,
+      });
 
       if (!hasAccess) {
         throw ApiError.forbidden(`You do not have access to organization ${orgSlug}`);
@@ -57,7 +51,7 @@ export function createDashboardRouter(
         runsUsedThisPeriod: org.runs_used_this_period,
       };
 
-      // Get flaky test leaderboard - top flaky signatures for this organization's repos
+      // Get flaky test leaderboard - batched indexed queries (zero N+1)
       const repos = await repoRepo.listByOrgId(org.id);
       const repoIds = repos.map((repo) => repo.id);
 
@@ -73,44 +67,29 @@ export function createDashboardRouter(
       }> = [];
 
       if (repoIds.length > 0) {
-        const allFlakySignatures: any[] = [];
-
-        for (const repoId of repoIds) {
-          const topFlaky = await failureSigRepo.findTopFlaky(repoId as string, 10);
-          for (const sig of topFlaky) {
-            allFlakySignatures.push({
-              ...sig,
-              repoFullName: repos.find((r: any) => r.id === repoId)?.full_name || 'unknown',
-            });
-          }
-        }
-
-        // Sort by flakiness score and take top 10
-        allFlakySignatures.sort((a, b) => b.flakiness_score - a.flakiness_score);
-        const top10 = allFlakySignatures.slice(0, 10);
-
-        const thirtyDaysAgo = new Date();
-        const ninetyDaysAgo = new Date();
-        ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
-        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+        const top10 = await failureSigRepo.findTopFlakyForRepos(repoIds, 10);
+        const recentCounts = await failureSigRepo.countRecentFailuresBySignatureIds(
+          top10.map((s) => s.id)
+        );
 
         for (let i = 0; i < top10.length; i++) {
           const sig = top10[i];
-          const failures30d = await workflowFailureRepo.findFailuresBySignatureId(sig.id, 30);
-          const failures90d = await workflowFailureRepo.findFailuresBySignatureId(sig.id, 90);
-
-          const recentFailures30d = failures30d.filter((f) => new Date(f.failed_at) >= thirtyDaysAgo);
-          const recentFailures90d = failures90d.filter((f) => new Date(f.failed_at) >= ninetyDaysAgo);
+          const counts = recentCounts.get(sig.id);
           const sameShaRetryPasses = sig.same_sha_retry_passes || 0;
 
           flakyTestLeaderboard.push({
             rank: i + 1,
             identifier: sig.test_identifier || `${sig.normalized_template} > test`,
-            flakinessScore: typeof sig.flakiness_score === 'string' ? parseFloat(sig.flakiness_score) : Number(sig.flakiness_score || 0),
-            occurrences30d: recentFailures30d.length,
-            occurrences90d: recentFailures90d.length,
+            flakinessScore:
+              typeof sig.flakiness_score === 'string'
+                ? parseFloat(sig.flakiness_score)
+                : Number(sig.flakiness_score || 0),
+            occurrences30d: counts?.count30d ?? 0,
+            occurrences90d: counts?.count90d ?? 0,
             sameShaRetryPasses,
-            lastSeen: sig.last_seen_at ? new Date(sig.last_seen_at).toISOString() : new Date().toISOString(),
+            lastSeen: sig.last_seen_at
+              ? new Date(sig.last_seen_at).toISOString()
+              : new Date().toISOString(),
             sigId: sig.id,
           });
         }

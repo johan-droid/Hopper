@@ -1,8 +1,8 @@
 # Hopper — General Project Report
 
 > **Repository:** `johan-droid/Hopper` (`main`)
-> **Date:** December 5, 2026
-> **Status:** Local verification gates green; production deployment gated on external credentials (`Supabase`, `GitHub App`, `Stripe`).
+> **Date:** December 15, 2026
+> **Status:** Local verification gates green (Full-stack P0-P3 integration + migration `0017` completed); production deployment gated on external credentials (`Supabase`, `GitHub App`, `Stripe`).
 
 ---
 
@@ -18,7 +18,7 @@ Hopper is an automated CI/CD failure diagnosis engine and SDLC lifecycle runner.
 |---|---|---|
 | **Frontend** | Next.js 16.5.0 (App Router, Turbopack), React 19, Tailwind CSS, TanStack Query v5, Zustand | `frontend/app/`, `frontend/src/features/` |
 | **Backend API** | Node.js 20+, Express 4, TypeScript, Zod | `backend/src/server/app.ts`, `backend/src/server/index.ts` |
-| **Database** | PostgreSQL 16 with `pgvector` (migrations `0001`–`0016`, RLS enforced) | `backend/supabase/migrations/` |
+| **Database** | PostgreSQL 16 with `pgvector` (migrations `0001`–`0017`, `FORCE ROW LEVEL SECURITY` enforced) | `backend/supabase/migrations/` |
 | **Queue & Outbox** | PostgreSQL durable outbox (`hopper_job_queue`, `hopper_job_dead_letters`) | `backend/src/queue/` |
 | **AI Intelligence** | Multi-provider gateway (Groq, NVIDIA NIM, Anthropic, OpenAI, deterministic fallback) + 6-stage bounded orchestrator | `backend/src/lib/ai/gateway/` |
 | **Auth & Billing** | GitHub OAuth + Supabase Auth; Stripe checkout & webhooks (`$0` Free, `$9` Pro, `$29` Team) | `backend/src/server/routes/auth.ts`, `billing.ts` |
@@ -42,15 +42,15 @@ All automated checks passed on `main`:
 | Gate | Command | Result |
 |---|---|---|
 | **Typecheck** | `npm run lint` | 0 errors (backend + frontend `tsc --noEmit`) |
-| **Backend Tests** | `npm test` | 48/48 test files passed (347/347 tests) |
-| **Frontend Tests** | `npm run test:frontend` | 6/6 test files passed (52/52 tests) |
+| **Backend Tests** | `npm test` | 49/49 test files passed (360/360 tests) |
+| **Frontend Tests** | `npm run test:frontend` | 6/6 test files passed (55/55 tests) |
 | **Production Build** | `npm run build` | Clean (`tsup` backend + Next.js 16.5.0, 20/20 routes) |
-| **E2E & Visual** | `npm --prefix frontend run test:e2e` | 59 passed, 1 skipped (mobile-only nav test on desktop) |
+| **E2E & Visual** | `npm --prefix frontend run test:e2e` | 73 passed, 1 skipped (mobile-only nav test on desktop) |
 | **Hallmark Lint** | `sloplint.mjs` | 0 FAIL, 0 REFLEX, 0 WARN (50 files total) |
 
 ---
 
 ## 5. Remaining Gaps & Release Blockers
 
-1. **External Production Credentials:** Live deployment requires provisioning `Supabase` (`SUPABASE_JWT_SECRET`, URL/anon keys), `GitHub App` (`GITHUB_APP_ID`, webhook secret, private key), and `Stripe` (`STRIPE_SECRET_KEY`, webhook secret, price IDs) — tracked in `docs/project/CURRENT_STATE.md` §4.
-2. **Intentionally Unstubbed UI Endpoints:** `GET /api/failures/:failureId`, `PUT /api/user/profile` editor, `GET /api/organizations` usage meters, and workspace member invitations remain explicitly surfaced as unavailable in the UI until their backend contracts are wired.
+1. **External Production Credentials:** Live deployment requires provisioning `Supabase` (`SUPABASE_JWT_SECRET`, URL/anon keys), `GitHub App` (`GITHUB_APP_ID`, webhook secret, private key), and `Stripe` (`STRIPE_SECRET_KEY`, webhook secret, price IDs) — tracked in `docs/project/CURRENT_STATE.md` §4 and `docs/audit/FULL_STACK_AUDIT_REPORT.md`.
+2. **Email Member Invitations:** Workspace members can be added/managed by profile ID, roles updated, and members removed cleanly; outbound email invitations remain unimplemented pending an external email provider.

@@ -36,6 +36,9 @@ import { createUserRouter } from './routes/users.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createCronRouter } from './routes/cron.js';
 import { createOnboardingRouter } from './routes/onboarding.js';
+import { createFailuresRouter } from './routes/failures.js';
+import { createOrganizationsRouter } from './routes/organizations.js';
+import { createTelemetryRouter } from './routes/telemetry.js';
 import { OnboardingRepository } from '../db/repositories/onboarding.repository.js';
 
 export interface RuntimeConfig {
@@ -300,6 +303,20 @@ export function createApp(options: CreateAppOptions = {}) {
   );
   app.use('/api/user', createUserRouter(userProfileRepo, workspaceRepo));
   app.use('/api/onboarding', createOnboardingRouter(onboardingRepo, userProfileRepo, workspaceRepo));
+  app.use(
+    '/api/failures',
+    createFailuresRouter(
+      workflowFailureRepo,
+      repoRepo,
+      failureSigRepo,
+      diagnosticReportRepo,
+      workspaceRepo,
+      userProfileRepo,
+      orgRepo
+    )
+  );
+  app.use('/api/organizations', createOrganizationsRouter(orgRepo, workspaceRepo, userProfileRepo));
+  app.use('/api/telemetry', createTelemetryRouter(workspaceRepo, userProfileRepo));
 
   // OAuth fallback: handle /auth redirects and forward to the authoritative callback
   app.get('/auth', (req: Request, res: Response) => {

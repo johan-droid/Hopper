@@ -7,6 +7,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { requireWorkspaceRole } from '../middleware/rbac.js';
 import { ApiError } from '../middleware/error-handler.js';
 import { UserRole } from '../../db/types.js';
+import { recordWorkspaceAudit } from '../../lib/telemetry/event-recorder.js';
 
 export function createWorkspaceRouter(
   workspaceRepo: WorkspaceRepository = new WorkspaceRepository(),
@@ -62,6 +63,16 @@ export function createWorkspaceRouter(
 
       // Update current workspace if none selected
       await userProfileRepo.updateCurrentWorkspace(req.userProfileId, workspace.id);
+      await recordWorkspaceAudit({
+        workspaceId: workspace.id,
+        actorProfileId: req.userProfileId,
+        action: 'workspace.created',
+        resourceType: 'workspace',
+        resourceId: workspace.id,
+        metadata: { name: workspace.name, type: workspace.type, isPublic: workspace.is_public },
+        ipAddress: req.ip,
+        requestId: req.headers['x-request-id'] as string | undefined,
+      });
 
       res.status(201).json({ success: true, workspace });
     } catch (err) {
@@ -109,6 +120,16 @@ export function createWorkspaceRouter(
           name: name ? name.trim() : undefined,
           description,
           isPublic,
+        });
+        await recordWorkspaceAudit({
+          workspaceId: id,
+          actorProfileId: req.userProfileId,
+          action: 'workspace.updated',
+          resourceType: 'workspace',
+          resourceId: id,
+          metadata: { name: updated.name, isPublic: updated.is_public },
+          ipAddress: req.ip,
+          requestId: req.headers['x-request-id'] as string | undefined,
         });
 
         res.json({ success: true, workspace: updated });
@@ -174,6 +195,16 @@ export function createWorkspaceRouter(
           userId,
           role,
         });
+        await recordWorkspaceAudit({
+          workspaceId: id,
+          actorProfileId: req.userProfileId,
+          action: 'workspace.member_added',
+          resourceType: 'workspace_member',
+          resourceId: userId,
+          metadata: { role },
+          ipAddress: req.ip,
+          requestId: req.headers['x-request-id'] as string | undefined,
+        });
 
         res.status(201).json({ success: true, member });
       } catch (err) {
@@ -199,6 +230,16 @@ export function createWorkspaceRouter(
         }
 
         const updated = await workspaceRepo.updateMemberRole(id, userId, role);
+        await recordWorkspaceAudit({
+          workspaceId: id,
+          actorProfileId: req.userProfileId,
+          action: 'workspace.member_role_updated',
+          resourceType: 'workspace_member',
+          resourceId: userId,
+          metadata: { role },
+          ipAddress: req.ip,
+          requestId: req.headers['x-request-id'] as string | undefined,
+        });
         res.json({ success: true, member: updated });
       } catch (err) {
         next(err);
@@ -231,6 +272,16 @@ export function createWorkspaceRouter(
         }
 
         await workspaceRepo.removeMember(id, userId);
+        await recordWorkspaceAudit({
+          workspaceId: id,
+          actorProfileId: req.userProfileId,
+          action: 'workspace.member_removed',
+          resourceType: 'workspace_member',
+          resourceId: userId,
+          metadata: { selfRemoval: isSelf },
+          ipAddress: req.ip,
+          requestId: req.headers['x-request-id'] as string | undefined,
+        });
         res.json({ success: true, message: `Member ${userId} removed from workspace ${id}` });
       } catch (err) {
         next(err);
@@ -295,6 +346,16 @@ export function createWorkspaceRouter(
         }
 
         const linkedOrg = await orgRepo.linkWorkspace(orgId, id);
+        await recordWorkspaceAudit({
+          workspaceId: id,
+          actorProfileId: req.userProfileId,
+          action: 'organization.linked_workspace',
+          resourceType: 'organization',
+          resourceId: orgId,
+          metadata: { orgLogin: linkedOrg.github_account_login },
+          ipAddress: req.ip,
+          requestId: req.headers['x-request-id'] as string | undefined,
+        });
         res.json({ success: true, organization: linkedOrg });
       } catch (err) {
         next(err);

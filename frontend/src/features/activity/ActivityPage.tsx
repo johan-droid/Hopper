@@ -288,6 +288,12 @@ const ActivityPage: React.FC = () => {
             actions={
               <>
                 <CopyButton value={selected.commitSha} label="Copy SHA" />
+                <Link
+                  to={ROUTES.failure(selected.id)}
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-hairline px-2 text-xs text-ink transition-colors hover:bg-overlay"
+                >
+                  Open full failure
+                </Link>
                 {activeRepo ? (
                   <a
                     href={`https://github.com/${activeRepo.full_name}/actions/runs/${selected.githubRunId}`}

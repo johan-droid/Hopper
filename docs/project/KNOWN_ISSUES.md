@@ -31,13 +31,15 @@
 | **ISSUE-023** | MEDIUM | Auth | Session JWT duplicated in `localStorage` | **ACTIVE** | SEC-004; cookie-only migration pending |
 | **ISSUE-024** | MEDIUM | Security | Default `hopper_app` password committed in migration `0008` | **ACTIVE** | SEC-003; rotate out-of-band, never edit applied migrations |
 | **ISSUE-025** | LOW | Security | No Content-Security-Policy | **ACTIVE** | SEC-006; add report-only CSP first |
-| **ISSUE-026** | MEDIUM | QA | Several authenticated routes (activity, investigations, trends, integrations, repo detail, security) lack dedicated browser tests | **ACTIVE** | P2-1 in the audit programme |
+| **ISSUE-026** | MEDIUM | QA | Several authenticated routes (activity, investigations, trends, integrations, repo detail, security) lack dedicated browser tests | **PARTIALLY RESOLVED** | `full-stack-flows.spec.ts` now covers `/app/failures/:id`, `/app/settings/*`, `/app/integrations`, and `/app/settings/security` |
 | **ISSUE-027** | MEDIUM | Accessibility | No automated axe/contrast scan in CI | **ACTIVE** | P2-2 in the audit programme |
+| **ISSUE-028** | CRITICAL | Security / API | Fail-open `else { hasAccess = true; }` branches when `workspace_id` was `NULL` across `dashboard.ts`, `repositories.ts`, `signatures.ts`, and `billing.ts` | **RESOLVED** | Replaced with fail-closed `tenant-access.ts` checks (`canAccessOrganization`, `canAccessRepository`); guarded by `security-tenant-isolation.test.ts` + `full-stack-integration.test.ts` |
+| **ISSUE-029** | MEDIUM | API / Frontend | Disconnected `/app/failures/:id`, `GET /api/organizations`, signature hash routing (`22P02` UUID error), and read-only Settings/Billing/Members pages | **RESOLVED** | Added `failures.ts`, `organizations.ts`, `telemetry.ts`, hash lookup in `signatures.ts`, and wired all corresponding UI forms and modals |
 | **LIMIT-001** | LOW | Deployment | Vercel Hobby Cron Frequency Limited to Daily | **ACTIVE** | Backstop only; primary path is push delivery |
 | **LIMIT-002** | LOW | Queue | Vercel Queues Lacks Native Dead-Letter Queue | **ACTIVE** | Application-level DLQ in PostgreSQL |
 | **LIMIT-003** | LOW | Dev / CI | Local Offline Runs Rely on Mock AI by Default | **ACTIVE** | By design; live keys optional |
 | **LIMIT-004** | LOW | Deployment Docs | `docs/deployment/` Describes Retired Vite/Serverless Setup | **ACTIVE** | Rewrite to multi-service `vercel.json` architecture pending |
-| **LIMIT-005** | MEDIUM | Database / Ops | No backup/restore drill, no retention policy for AI or audit tables | **ACTIVE** | P1-1 in the audit programme |
+| **LIMIT-005** | MEDIUM | Database / Ops | No backup/restore drill; retention policy added for telemetry/audit/AI gateway (`0017`), backup/restore drill still pending | **PARTIALLY RESOLVED** | `0017` adds 90d bounded pruning in `/api/cron/queue-drain`; platform PITR + recorded restore drill still pending |
 
 ---
 

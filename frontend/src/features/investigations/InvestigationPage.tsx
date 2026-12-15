@@ -240,6 +240,14 @@ const InvestigationPage: React.FC = () => {
                               <GitPullRequest className="h-3 w-3" aria-hidden />#{item.prNumber}
                             </span>
                           ) : null}
+                          {item.id ? (
+                            <Link
+                              to={ROUTES.failure(item.id)}
+                              className="text-accent hover:underline"
+                            >
+                              Inspect failure
+                            </Link>
+                          ) : null}
                           <span className="ml-auto text-ink-muted">{formatRelativeTime(item.failedAt)}</span>
                         </div>
                         <pre className="surface-inset mt-1.5 max-h-24 overflow-auto whitespace-pre-wrap break-words rounded p-2 font-mono text-[11px] leading-relaxed text-ink-secondary">

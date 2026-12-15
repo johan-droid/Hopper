@@ -28,6 +28,14 @@ import {
   OnboardingStateRecord,
   OnboardingStateRecordSchema,
   GuidanceLifecycleStatus,
+  OrganizationSummary,
+  OrganizationSummarySchema,
+  FailureDetailResponse,
+  FailureDetailResponseSchema,
+  TelemetryOverview,
+  TelemetryOverviewSchema,
+  WorkspaceAuditLogsResponse,
+  WorkspaceAuditLogsResponseSchema,
 } from './schema';
 
 const getApiBaseUrl = (): string => {
@@ -483,5 +491,99 @@ export const api = {
         success: z.boolean(),
         clearedCount: z.number(),
       })
+    ),
+
+  getFailure: (failureId: string): Promise<FailureDetailResponse> =>
+    request(
+      `/api/failures/${encodeURIComponent(failureId)}`,
+      { method: 'GET' },
+      FailureDetailResponseSchema
+    ),
+
+  listOrganizations: (workspaceId?: string): Promise<{
+    success: boolean;
+    count: number;
+    organizations: OrganizationSummary[];
+  }> => {
+    const query = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
+    return request(
+      `/api/organizations${query}`,
+      { method: 'GET' },
+      z.object({
+        success: z.boolean(),
+        count: z.number(),
+        organizations: z.array(OrganizationSummarySchema),
+      })
+    );
+  },
+
+  updateUserProfile: (payload: {
+    username?: string;
+    fullName?: string;
+    bio?: string;
+    avatarUrl?: string;
+  }): Promise<{ success: boolean; profile: UserProfile }> =>
+    request(
+      '/api/user/profile',
+      { method: 'PUT', body: JSON.stringify(payload) },
+      z.object({ success: z.boolean(), profile: UserProfileSchema })
+    ),
+
+  switchActiveWorkspace: (
+    workspaceId: string
+  ): Promise<{ success: boolean; profile: UserProfile }> =>
+    request(
+      '/api/user/profile/workspace',
+      { method: 'PATCH', body: JSON.stringify({ workspaceId }) },
+      z.object({ success: z.boolean(), profile: UserProfileSchema })
+    ),
+
+  updateWorkspace: (
+    workspaceId: string,
+    payload: { name?: string; description?: string | null; isPublic?: boolean }
+  ): Promise<{ success: boolean; workspace: Workspace }> =>
+    request(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      z.object({ success: z.boolean(), workspace: WorkspaceSchema })
+    ),
+
+  updateWorkspaceMemberRole: (
+    workspaceId: string,
+    userId: string,
+    role: 'owner' | 'admin' | 'developer' | 'viewer'
+  ): Promise<{ success: boolean; member: WorkspaceMember }> =>
+    request(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}`,
+      { method: 'PATCH', body: JSON.stringify({ role }) },
+      z.object({ success: z.boolean(), member: WorkspaceMemberSchema })
+    ),
+
+  removeWorkspaceMember: (
+    workspaceId: string,
+    userId: string
+  ): Promise<{ success: boolean; message?: string }> =>
+    request(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' },
+      z.object({ success: z.boolean(), message: z.string().optional() })
+    ),
+
+  getTelemetryOverview: (workspaceId: string): Promise<TelemetryOverview> =>
+    request(
+      `/api/telemetry/overview?workspaceId=${encodeURIComponent(workspaceId)}`,
+      { method: 'GET' },
+      TelemetryOverviewSchema
+    ),
+
+  getWorkspaceAuditLogs: (
+    workspaceId: string,
+    limit = 25,
+    offset = 0
+  ): Promise<WorkspaceAuditLogsResponse> =>
+    request(
+      `/api/telemetry/audit-logs?workspaceId=${encodeURIComponent(workspaceId)}&limit=${limit}&offset=${offset}`,
+      { method: 'GET' },
+      WorkspaceAuditLogsResponseSchema
     ),
 };

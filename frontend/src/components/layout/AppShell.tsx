@@ -49,7 +49,7 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
           <footer className="mt-auto border-t border-hairline px-4 py-3.5 md:px-6">
             <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
               <span>Hopper CI/CD failure diagnosis</span>
-              <span className="text-ink-faint">Supabase PostgreSQL, Cloudflare Workers</span>
+              <span className="text-ink-faint">Supabase PostgreSQL, Vercel Functions</span>
             </div>
           </footer>
         </div>

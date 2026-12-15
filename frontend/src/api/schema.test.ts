@@ -12,6 +12,10 @@ import {
   RepositorySchema,
   WorkflowFailureSchema,
   DiagnosisHistoryItemSchema,
+  OrganizationSummarySchema,
+  FailureDetailResponseSchema,
+  TelemetryOverviewSchema,
+  WorkspaceAuditLogsResponseSchema,
 } from './schema';
 
 describe('API contracts', () => {
@@ -207,5 +211,79 @@ describe('API contracts', () => {
       is_active: true,
     });
     expect(parsed.github_repo_id).toBe(88291024);
+  });
+
+  it('parses OrganizationSummarySchema, FailureDetailResponseSchema, TelemetryOverviewSchema, and WorkspaceAuditLogsResponseSchema', () => {
+    const org = OrganizationSummarySchema.parse({
+      id: 'org-1',
+      workspace_id: 'ws-1',
+      github_installation_id: '1029384',
+      slug: 'acme',
+      login: 'acme',
+      account_type: 'Organization',
+      plan: 'pro_dev',
+      monthly_run_limit: 250,
+      runs_used_this_period: 12,
+    });
+    expect(org.github_installation_id).toBe(1029384);
+
+    const failure = FailureDetailResponseSchema.parse({
+      success: true,
+      failure: {
+        id: 'fail-1',
+        repositoryId: 'repo-1',
+        branch: 'main',
+        commitSha: 'deadbeef',
+        githubRunId: 42,
+        failedAt: '2026-12-15T00:00:00Z',
+        sanitizedLogSnippet: 'AssertionError',
+        signatureId: 'sig-1',
+        signatureHash: 'sha256:abc',
+      },
+      report: {
+        id: 'rep-1',
+        failureId: 'fail-1',
+        rootCauseClues: 'Null state',
+        flakyConfidence: 15,
+        relevantLogLines: [{ line_number: 4, content: 'AssertionError' }],
+        createdAt: '2026-12-15T00:00:00Z',
+      },
+    });
+    expect(failure.report?.flakyConfidence).toBe(15);
+
+    const telemetry = TelemetryOverviewSchema.parse({
+      success: true,
+      workspaceId: 'ws-1',
+      generatedAt: '2026-12-15T00:00:00Z',
+      queue: { pending: 0, processing: 0, completed: 5, failed: 0, dead: 0, deadLetters: 0 },
+      aiGateway: {
+        windowDays: 7,
+        totalRequests: 4,
+        successCount: 4,
+        failedCount: 0,
+        avgLatencyMs: 320,
+        promptTokens: 1000,
+        completionTokens: 250,
+        circuitBreakers: [{ providerId: 'groq', state: 'closed', consecutiveFailures: 0 }],
+      },
+      pipeline: { repositories: 2, activeRepositories: 2, failures7d: 3, diagnoses7d: 3 },
+      recentEvents: [],
+    });
+    expect(telemetry.aiGateway.circuitBreakers[0].providerId).toBe('groq');
+
+    const audits = WorkspaceAuditLogsResponseSchema.parse({
+      success: true,
+      workspaceId: 'ws-1',
+      logs: [
+        {
+          id: 'aud-1',
+          action: 'workspace.created',
+          resourceType: 'workspace',
+          createdAt: '2026-12-15T00:00:00Z',
+        },
+      ],
+      pagination: { total: 1, limit: 20, offset: 0 },
+    });
+    expect(audits.logs[0].action).toBe('workspace.created');
   });
 });

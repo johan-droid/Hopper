@@ -139,13 +139,14 @@ describe('Phase 13: End-to-End SaaS User Journeys (A through G)', () => {
   // WORKFLOW B: Workspace -> GitHub Installation -> Repository Connection
   // ============================================================================
   it('Workflow B: GitHub App installation creates org and connects repository', async () => {
-    // 1. GitHub App installed by organization
+    // 1. GitHub App installed by organization (linked to Alpha Labs Workspace)
     const org = await orgRepo.upsert({
       githubInstallationId: 99887766,
       githubAccountLogin: 'alpha-labs',
       githubAccountType: 'Organization',
       plan: 'free',
       monthlyRunLimit: 30,
+      workspaceId,
     });
     expect(org.id).toBeDefined();
     orgId = org.id;
@@ -156,6 +157,7 @@ describe('Phase 13: End-to-End SaaS User Journeys (A through G)', () => {
       githubRepoId: 88776655,
       fullName: 'alpha-labs/core-api',
       defaultBranch: 'main',
+      workspaceId,
     });
     expect(repo.id).toBeDefined();
     repositoryId = repo.id;

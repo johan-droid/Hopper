@@ -12,6 +12,7 @@ import { UserProfileRepository } from '../../db/repositories/user-profile.reposi
 import { OrganizationRepository } from '../../db/repositories/organization.repository.js';
 import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../middleware/error-handler.js';
+import { canAccessRepository, UUID_REGEX } from '../middleware/tenant-access.js';
 
 export function createSignaturesRouter(
   failureSigRepo: FailureSignatureRepository = new FailureSignatureRepository(),
@@ -23,51 +24,39 @@ export function createSignaturesRouter(
   const router = Router();
   const auth = requireAuth(userProfileRepo);
 
-  // Signatures endpoint - detailed cross-run timeline and historical occurrences
+  // Signatures endpoint - accepts either signature UUID id OR signature_hash string
   router.get('/:id', auth, async (req: Request, res: Response, next: NextFunction) => {
-    const { id } = req.params;
+    const rawId = decodeURIComponent(String(req.params.id || '')).trim();
 
     try {
-      const signature = await failureSigRepo.findById(id as string);
-      if (!signature) {
-        throw ApiError.notFound(`Failure signature with ID ${id} not found`);
-      }
+      let signature = null;
 
-      // Verify tenant authorization through the parent repository
-      const repo = await repoRepo.findById(signature.repo_id);
-      let hasAccess = false;
+      if (UUID_REGEX.test(rawId)) {
+        signature = await failureSigRepo.findById(rawId);
+        if (!signature) {
+          throw ApiError.notFound(`Failure signature with ID ${rawId} not found`);
+        }
 
-      if (repo) {
-        if (repo.workspace_id) {
-          const ws = await workspaceRepo.findById(repo.workspace_id);
-          const role = req.userProfileId ? await workspaceRepo.getUserRoleInWorkspace(repo.workspace_id, req.userProfileId) : null;
-          if (role || ws?.owner_id === req.userProfileId || ws?.is_public) {
-            hasAccess = true;
-          }
-        } else if (repo.org_id) {
-          const org = await orgRepo.findById(repo.org_id);
-          if (org?.workspace_id) {
-            const ws = await workspaceRepo.findById(org.workspace_id);
-            const role = req.userProfileId ? await workspaceRepo.getUserRoleInWorkspace(org.workspace_id, req.userProfileId) : null;
-            if (role || ws?.owner_id === req.userProfileId || ws?.is_public) {
-              hasAccess = true;
-            }
-          } else {
-            hasAccess = true;
-          }
-        } else {
-          hasAccess = true;
+        const repo = await repoRepo.findById(signature.repo_id);
+        const hasAccess = await canAccessRepository(workspaceRepo, orgRepo, repo, req.userProfileId, {
+          allowPublicRead: true,
+        });
+        if (!hasAccess) {
+          throw ApiError.forbidden('You do not have access to this signature');
         }
       } else {
-        hasAccess = true;
-      }
-
-      if (!hasAccess) {
-        throw ApiError.forbidden('You do not have access to this signature');
+        signature = await failureSigRepo.findAccessibleByHash(rawId, req.userProfileId);
+        if (!signature) {
+          const existsElsewhere = await failureSigRepo.existsByHash(rawId);
+          if (existsElsewhere) {
+            throw ApiError.forbidden('You do not have access to this signature');
+          }
+          throw ApiError.notFound(`Failure signature ${rawId} not found`);
+        }
       }
 
       // Get signature details with cross-run timeline
-      const signatureData = await failureSigRepo.findWithCrossRunTimeline(id as string, 50);
+      const signatureData = await failureSigRepo.findWithCrossRunTimeline(signature.id, 50);
 
       return res.json({
         id: signatureData.signature.id,
@@ -89,6 +78,7 @@ export function createSignaturesRouter(
         lastSeenAt: signatureData.signature.last_seen_at,
         occurrenceCount: signatureData.occurrenceCount,
         crossRunTimeline: signatureData.failures.map((failure: any) => ({
+          id: failure.id,
           githubRunId: failure.github_run_id,
           githubJobId: failure.github_job_id,
           workflowName: failure.workflow_name,

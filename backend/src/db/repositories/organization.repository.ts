@@ -328,4 +328,28 @@ export class OrganizationRepository {
     }
     return res.rows[0];
   }
+
+  async listByWorkspaceId(workspaceId: string): Promise<Organization[]> {
+    const sql = `
+      SELECT *
+      FROM organizations
+      WHERE workspace_id = $1
+      ORDER BY github_account_login ASC;
+    `;
+    const res = await this.db.query<Organization>(sql, [workspaceId]);
+    return res.rows;
+  }
+
+  async listByUserWorkspaces(userProfileId: string): Promise<Organization[]> {
+    const sql = `
+      SELECT DISTINCT o.*
+      FROM organizations o
+      INNER JOIN workspaces w ON w.id = o.workspace_id
+      LEFT JOIN workspace_members wm ON wm.workspace_id = w.id
+      WHERE w.owner_id = $1 OR wm.user_id = $1
+      ORDER BY o.github_account_login ASC;
+    `;
+    const res = await this.db.query<Organization>(sql, [userProfileId]);
+    return res.rows;
+  }
 }

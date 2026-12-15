@@ -12,6 +12,8 @@ import { WorkspaceRepository } from '../../db/repositories/workspace.repository.
 import { UserProfileRepository } from '../../db/repositories/user-profile.repository.js';
 import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../middleware/error-handler.js';
+import { canAccessOrganization } from '../middleware/tenant-access.js';
+import { recordWorkspaceAudit } from '../../lib/telemetry/event-recorder.js';
 
 const CheckoutSchema = z.object({
   orgId: z.string().min(1).max(128),
@@ -62,18 +64,28 @@ export function createBillingRouter(
         throw ApiError.badRequest('Invalid cancelUrl origin');
       }
 
-      // Enforce organization/workspace membership before creating checkout session
+      // Enforce fail-closed organization/workspace owner/admin membership before creating checkout session
       const org = await orgRepo.findById(orgId);
       if (!org) {
         throw ApiError.notFound(`Organization ${orgId} not found`);
       }
-      if (org.workspace_id && req.userProfileId) {
-        const ws = await workspaceRepo.findById(org.workspace_id);
-        const role = await workspaceRepo.getUserRoleInWorkspace(org.workspace_id, req.userProfileId);
-        if (!role && ws?.owner_id !== req.userProfileId) {
-          throw ApiError.forbidden('You do not have permission to manage billing for this organization');
-        }
+      const allowed = await canAccessOrganization(workspaceRepo, org, req.userProfileId, {
+        allowedRoles: ['owner', 'admin'],
+      });
+      if (!allowed) {
+        throw ApiError.forbidden('You do not have permission to manage billing for this organization');
       }
+
+      await recordWorkspaceAudit({
+        workspaceId: org.workspace_id,
+        actorProfileId: req.userProfileId,
+        action: 'billing.checkout_initiated',
+        resourceType: 'organization',
+        resourceId: org.id,
+        metadata: { orgLogin: org.github_account_login, plan },
+        ipAddress: req.ip,
+        requestId: req.headers['x-request-id'] as string | undefined,
+      });
 
       // Check if Stripe is configured
       const stripeConfigured = Boolean(

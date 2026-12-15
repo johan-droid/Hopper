@@ -1,6 +1,7 @@
 import React from 'react';
-import { useHealthQuery } from '../../api/hooks';
+import { useHealthQuery, useOrganizationsQuery, useTelemetryOverviewQuery } from '../../api/hooks';
 import { useSession } from '../auth/useSession';
+import { useWorkspace } from '../workspace/WorkspaceProvider';
 import {
   Badge,
   Card,
@@ -29,6 +30,11 @@ const STATE_BADGE: Record<IntegrationState, { tone: 'success' | 'warning' | 'neu
 const IntegrationsPage: React.FC = () => {
   const { data: health, isLoading, isError, refetch } = useHealthQuery();
   const { status } = useSession();
+  const { workspaceId } = useWorkspace();
+  const telemetryQuery = useTelemetryOverviewQuery(workspaceId);
+  const orgsQuery = useOrganizationsQuery(workspaceId);
+  const telemetry = telemetryQuery.data;
+  const orgCount = orgsQuery.data?.organizations.length ?? 0;
 
   const dependency = (key: 'database' | 'coordination' | 'queue') => health?.dependencies?.[key];
 
@@ -65,25 +71,34 @@ const IntegrationsPage: React.FC = () => {
       purpose: 'PostgreSQL outbox and push delivery of workflow events',
       icon: Sparkles,
       state: dependency('queue')?.isHealthy ? 'verified' : 'unverified',
-      detail: dependency('queue')?.isHealthy
-        ? `Transport ${dependency('queue')?.backend ?? 'postgres'}, ${formatNumber(dependency('queue')?.pending ?? 0)} pending`
-        : 'Queue health is reported by the API; delivery requires the queue consumer on the deployed worker.',
+      detail: telemetry
+        ? `Pending: ${formatNumber(telemetry.queue.pending)}, Processing: ${formatNumber(telemetry.queue.processing)}, Completed: ${formatNumber(telemetry.queue.completed)}, Dead letters: ${formatNumber(telemetry.queue.deadLetters)}.`
+        : dependency('queue')?.isHealthy
+          ? `Transport ${dependency('queue')?.backend ?? 'postgres'}, ${formatNumber(dependency('queue')?.pending ?? 0)} pending`
+          : 'Queue health is reported by the API; delivery requires the queue consumer on the deployed worker.',
     },
     {
       name: 'AI Gateway (Groq + NVIDIA NIM)',
       purpose: 'Provider-independent AI inference with failover, circuit breakers, and quota accounting',
       icon: Sparkles,
-      state: 'unverified',
-      detail:
-        'Server-side only. Provider keys never reach the browser; availability is confirmed from persisted gateway telemetry.',
+      state: telemetry && telemetry.aiGateway.totalRequests > 0 ? 'verified' : 'unverified',
+      detail: telemetry
+        ? `7d requests: ${formatNumber(telemetry.aiGateway.totalRequests)} (${formatNumber(telemetry.aiGateway.successCount)} ok, avg ${telemetry.aiGateway.avgLatencyMs} ms). Circuit breakers: ${
+            telemetry.aiGateway.circuitBreakers.length > 0
+              ? telemetry.aiGateway.circuitBreakers.map((cb) => `${cb.providerId}=${cb.state}`).join(', ')
+              : 'closed / idle'
+          }.`
+        : 'Server-side only. Provider keys never reach the browser; availability is confirmed from persisted gateway telemetry.',
     },
     {
       name: 'GitHub App',
       purpose: 'Webhook ingress, installation tokens, PR comments',
       icon: GithubIcon,
-      state: 'unverified',
+      state: orgCount > 0 ? 'verified' : 'unverified',
       detail:
-        'Credentials are server-side only, so this page cannot read them. Confirm delivery in the GitHub App’s Recent Deliveries.',
+        orgCount > 0
+          ? `${orgCount} linked GitHub ${orgCount === 1 ? 'organization' : 'organizations'} synced in this workspace.`
+          : 'Credentials are server-side only, so this page cannot read them. Confirm delivery in the GitHub App’s Recent Deliveries.',
     },
     {
       name: 'Stripe',
@@ -91,7 +106,7 @@ const IntegrationsPage: React.FC = () => {
       icon: CreditCard,
       state: 'unverified',
       detail:
-        'Billing keys are server-side. Without them, checkout returns the free-tier response instead of a session.',
+        'Billing keys are server-side. Checkout requests run through /api/billing/checkout with server-verified Stripe configuration.',
     },
   ];
 

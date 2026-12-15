@@ -12,6 +12,8 @@ import { UserProfileRepository } from '../../db/repositories/user-profile.reposi
 import { OrganizationRepository } from '../../db/repositories/organization.repository.js';
 import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../middleware/error-handler.js';
+import { canAccessOrganization, canAccessRepository } from '../middleware/tenant-access.js';
+import { recordWorkspaceAudit } from '../../lib/telemetry/event-recorder.js';
 
 export function createRepositoriesRouter(
   repoRepo: RepositoryRepository = new RepositoryRepository(),
@@ -50,12 +52,11 @@ export function createRepositoriesRouter(
         if (!org) {
           throw ApiError.notFound(`Organization with ID ${orgId} not found`);
         }
-        if (org.workspace_id) {
-          const ws = await workspaceRepo.findById(org.workspace_id);
-          const role = req.userProfileId ? await workspaceRepo.getUserRoleInWorkspace(org.workspace_id, req.userProfileId) : null;
-          if (!role && ws?.owner_id !== req.userProfileId && !ws?.is_public) {
-            throw ApiError.forbidden('You do not have access to this organization');
-          }
+        const hasOrgAccess = await canAccessOrganization(workspaceRepo, org, req.userProfileId, {
+          allowPublicRead: true,
+        });
+        if (!hasOrgAccess) {
+          throw ApiError.forbidden('You do not have access to this organization');
         }
         const repos = await repoRepo.listByOrgId(orgId);
         return res.json({ success: true, count: repos.length, repositories: repos });
@@ -109,34 +110,30 @@ export function createRepositoriesRouter(
         throw ApiError.notFound(`Repository with ID ${repoId} not found`);
       }
 
-      // IDOR Defense: User must have admin/owner rights on repo's existing workspace if already assigned
-      let hasRepoAccess = false;
-      if (repo.workspace_id) {
-        const repoWs = await workspaceRepo.findById(repo.workspace_id);
-        const repoRole = req.userProfileId ? await workspaceRepo.getUserRoleInWorkspace(repo.workspace_id, req.userProfileId) : null;
-        if (repoRole === 'owner' || repoRole === 'admin' || repoWs?.owner_id === req.userProfileId) {
-          hasRepoAccess = true;
-        }
-      } else if (repo.org_id) {
-        const org = await orgRepo.findById(repo.org_id);
-        if (org?.workspace_id) {
-          const repoWs = await workspaceRepo.findById(org.workspace_id);
-          const repoRole = req.userProfileId ? await workspaceRepo.getUserRoleInWorkspace(org.workspace_id, req.userProfileId) : null;
-          if (repoRole === 'owner' || repoRole === 'admin' || repoWs?.owner_id === req.userProfileId) {
-            hasRepoAccess = true;
-          }
-        } else {
-          hasRepoAccess = true;
-        }
-      } else {
-        hasRepoAccess = true;
-      }
+      // IDOR Defense: User must have owner/admin rights on repo's existing workspace or parent org workspace
+      const hasRepoAccess = await canAccessRepository(
+        workspaceRepo,
+        orgRepo,
+        repo,
+        req.userProfileId,
+        { allowedRoles: ['owner', 'admin'] }
+      );
 
       if (!hasRepoAccess) {
         throw ApiError.forbidden('You do not have permission to transfer this repository');
       }
 
       const updated = await repoRepo.linkWorkspace(repoId, workspaceId);
+      await recordWorkspaceAudit({
+        workspaceId,
+        actorProfileId: req.userProfileId,
+        action: 'repository.linked_workspace',
+        resourceType: 'repository',
+        resourceId: repoId,
+        metadata: { fullName: updated.full_name, previousWorkspaceId: repo.workspace_id || null },
+        ipAddress: req.ip,
+        requestId: req.headers['x-request-id'] as string | undefined,
+      });
       res.json({ success: true, repository: updated });
     } catch (err) {
       next(err);
@@ -153,28 +150,10 @@ export function createRepositoriesRouter(
         throw ApiError.notFound(`Repository with ID ${repoId} not found`);
       }
 
-      // Verify tenant access to repository
-      let hasAccess = false;
-      if (repo.workspace_id) {
-        const ws = await workspaceRepo.findById(repo.workspace_id);
-        const role = req.userProfileId ? await workspaceRepo.getUserRoleInWorkspace(repo.workspace_id, req.userProfileId) : null;
-        if (role || ws?.owner_id === req.userProfileId || ws?.is_public) {
-          hasAccess = true;
-        }
-      } else if (repo.org_id) {
-        const org = await orgRepo.findById(repo.org_id);
-        if (org?.workspace_id) {
-          const ws = await workspaceRepo.findById(org.workspace_id);
-          const role = req.userProfileId ? await workspaceRepo.getUserRoleInWorkspace(org.workspace_id, req.userProfileId) : null;
-          if (role || ws?.owner_id === req.userProfileId || ws?.is_public) {
-            hasAccess = true;
-          }
-        } else {
-          hasAccess = true;
-        }
-      } else {
-        hasAccess = true;
-      }
+      // Verify tenant access to repository (fail-closed)
+      const hasAccess = await canAccessRepository(workspaceRepo, orgRepo, repo, req.userProfileId, {
+        allowPublicRead: true,
+      });
 
       if (!hasAccess) {
         throw ApiError.forbidden('You do not have access to this repository');

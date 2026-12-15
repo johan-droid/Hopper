@@ -626,4 +626,23 @@
       animation: none;
     }
   }
+
+  /* Native modal dialog containment per modern-web-guidance dialog spec */
+  dialog:modal {
+    overscroll-behavior: contain;
+    max-width: min(32rem, calc(100vw - 2rem));
+    max-height: calc(100dvh - 2rem);
+  }
+
+  dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background: rgb(4 6 10 / 0.78);
+    backdrop-filter: blur(4px);
+  }
+
+  /* Show invalid outline only after user interaction or explicit aria-invalid */
+  :is(input, textarea, select):is(:user-invalid, [aria-invalid='true']) {
+    border-color: rgb(var(--danger, 239 68 68));
+  }
 }

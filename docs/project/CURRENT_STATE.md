@@ -2,7 +2,7 @@
 
 > **Document Status:** Authoritative System Baseline  
 > **Repository Branch:** `main`  
-> **Last Verified:** December 5, 2026  
+> **Last Verified:** December 15, 2026  
 > **Auditor / Architect:** Principal Software Engineer & Repository Maintainer  
 
 ---
@@ -56,7 +56,11 @@ The local development environment is 100% self-contained (requiring only Postgre
 | **Agent Orchestrator** | **WORKING** | `backend/src/lib/ai/gateway/orchestration/` | 6-stage bounded workflow tested in `ai-gateway.test.ts` |
 | **Sticky PR Reporting** | **WORKING** | `backend/src/lib/github/pr-reporter.ts` | Comment upsert & gating tested in `pr-reporter.test.ts` |
 | **Workspaces & RBAC** | **WORKING** | `backend/src/server/routes/workspaces.ts` | Multi-tenant tests in `workspace-api.test.ts` |
-| **Row-Level Security (RLS)** | **WORKING** | `backend/supabase/migrations/0005`, `0011`, `0016` | Cross-tenant rejection in `security-tenant-isolation.test.ts`; RLS coverage + revoked `anon`/`authenticated` grants in `rls-coverage.test.ts` |
+| **Row-Level Security (RLS)** | **WORKING** | `backend/supabase/migrations/0005`, `0011`, `0016`, `0017` | Cross-tenant rejection & fail-closed BOLA checks in `security-tenant-isolation.test.ts` + `full-stack-integration.test.ts`; RLS coverage + revoked `anon`/`authenticated` grants in `rls-coverage.test.ts` |
+| **Single Failure & Org APIs** | **WORKING** | `backend/src/server/routes/{failures,organizations,signatures,dashboard}.ts`, `frontend/src/features/failures/FailureDetailPage.tsx` | Tenant-verified `GET /api/failures/:failureId`, `GET /api/organizations`, SHA-256 signature hash resolution, batched dashboard queries |
+| **Operational Telemetry & Audit** | **WORKING** | `backend/supabase/migrations/0017_audit_logs_and_telemetry.sql`, `backend/src/lib/telemetry/event-recorder.ts`, `backend/src/server/routes/telemetry.ts` | Scrubbed workspace telemetry + owner/admin-gated audit logs + 90-day cron pruning (`full-stack-integration.test.ts`) |
+| **Envelope Credential Encryption** | **WORKING** | `backend/src/lib/security/credential-crypto.ts` | AES-256-GCM authenticated encryption + key rotation verified in `full-stack-integration.test.ts` |
+| **Editable Settings & Members** | **WORKING** | `frontend/src/features/settings/{SettingsPage,MembersPage,BillingPage,SecurityPage}.tsx`, `Sidebar.tsx`, `NativeModal.tsx` | Live profile/workspace editing, native `<dialog>` workspace creation & member removal modals, org quota billing (`full-stack-flows.spec.ts`) |
 | **Serverless OAuth State** | **WORKING** | `backend/src/server/routes/auth.ts` | HMAC-signed state tested in `github-auth-sync.test.ts` |
 | **Stripe Billing Lifecycle** | **WORKING** | `backend/src/server/routes/billing.ts` | Webhooks and checkout tested in `stripe-billing.test.ts` |
 | **Next.js 16 App Router** | **WORKING** | `frontend/app/` (20 build routes) | `next build` compilation check (0 errors) |
@@ -95,17 +99,17 @@ The local development environment is 100% self-contained (requiring only Postgre
 ### 3.3 Automated Test Execution
 - **Backend Test Suite (`npm test`):**
   - Test runner: Vitest v2.1.9
-  - Result: **48 passed (48 test files)**
-  - Test count: **347 passed (347 tests)**
+  - Result: **49 passed (49 test files)**
+  - Test count: **360 passed (360 tests)**
   - Duration: ~24s
 - **Frontend Test Suite (`npm run test:frontend`):**
   - Test runner: Vitest v2.1.9
   - Result: **6 passed (6 test files)**
-  - Test count: **54 passed (54 tests)**
+  - Test count: **55 passed (55 tests)**
   - Duration: ~1.0s
-- **End-to-End Suite (`npx playwright test`, `frontend/`):**
+- **End-to-End Suite (`npm --prefix frontend run test:e2e`):**
   - Runner: Playwright (desktop 1440×900 + mobile 390×844 projects, production build via `next start`)
-  - Result: **63 passed, 1 skipped** (desktop-only skip) — public routes, auth (including the URL-token rejection guard), marketing motion, app shell, 10-stage onboarding tours & contextual banners, motion suite, visual baselines
+  - Result: **73 passed, 1 skipped** (desktop-only skip) — public routes, auth, marketing motion, app shell, onboarding tours, full-stack integrated settings/billing/members/failure/telemetry flows, motion suite, visual baselines (`full-stack-flows.spec.ts` + 6 existing specs)
   - Baseline stability: Inter and JetBrains Mono are self-hosted through `next/font/local`, so screenshot metrics no longer depend on host fontconfig. Earlier CI runs failed only because the uninstalled `Inter` fell back to a wider host font.
 
 ### 3.3 Environment Preflight (`npm run doctor`)
