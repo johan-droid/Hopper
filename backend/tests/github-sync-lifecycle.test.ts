@@ -279,13 +279,20 @@ describe('GitHub Sync Credential Lifecycle & Durable Async Retry', () => {
   });
 
   it('enforces workspace authorization and prevents cross-workspace sync and active duplicate syncs', async () => {
-    const loginRes = await fetch(`${baseUrl}/api/auth/github/token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: 'ghp_mock_auth_boundary_test' }),
-    });
-    const loginData = (await loginRes.json()) as any;
-    const token = loginData.token as string;
+    const { createSessionToken } = await import('../src/lib/github/user-auth.js');
+    const token = createSessionToken(
+      {
+        id: 777001,
+        login: 'sync-owner',
+        name: 'Sync Owner',
+        email: null,
+        avatarUrl: 'https://github.com/octocat.png',
+        htmlUrl: 'https://github.com/octocat',
+      },
+      crypto.randomUUID(),
+      ownerProfileId,
+      ownerWorkspaceId
+    );
 
     // Cross-workspace sync must return 403
     const crossRes = await fetch(`${baseUrl}/api/auth/sync`, {
@@ -298,6 +305,13 @@ describe('GitHub Sync Credential Lifecycle & Durable Async Retry', () => {
     });
     expect(crossRes.status).toBe(403);
 
+    // Ensure active queued state on the test user's workspace (isolated from parallel suites)
+    await syncRepo.enqueueSyncState({
+      workspaceId: ownerWorkspaceId,
+      userProfileId: ownerProfileId,
+      syncRequestId: crypto.randomUUID(),
+    });
+
     // Active sync must return 409 SYNC_ALREADY_ACTIVE
     const activeRes = await fetch(`${baseUrl}/api/auth/sync`, {
       method: 'POST',
@@ -305,7 +319,7 @@ describe('GitHub Sync Credential Lifecycle & Durable Async Retry', () => {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ workspaceId: loginData.workspaceId }),
+      body: JSON.stringify({ workspaceId: ownerWorkspaceId }),
     });
     expect(activeRes.status).toBe(409);
     const activeBody = (await activeRes.json()) as any;

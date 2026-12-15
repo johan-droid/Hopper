@@ -106,8 +106,8 @@ describe('GitHub Authentication & Synchronization Engine', () => {
     const { processGitHubSyncJob } = await import('../src/workers/processors/github-sync.processor.js');
     const pool = getDatabasePool();
 
-    // First complete or clear any queued sync from token login so manual sync can enqueue
-    await pool.query(`UPDATE workspace_sync_states SET status = 'completed' WHERE workspace_id = $1`, [
+    // Ensure clean state for this workspace even when sibling suites run in parallel
+    await pool.query(`DELETE FROM workspace_sync_states WHERE workspace_id = $1`, [
       workspaceId,
     ]);
 
@@ -128,12 +128,14 @@ describe('GitHub Authentication & Synchronization Engine', () => {
     expect(syncData.status).toBe('queued');
     expect(syncData.jobId).toBeDefined();
 
-    // Execute queued worker job
-    const jobRow = await pool.query<{ payload: Record<string, unknown> }>(
-      `SELECT payload FROM hopper_job_queue WHERE id = $1`,
-      [syncData.jobId]
-    );
-    const workerOutcome = await processGitHubSyncJob(jobRow.rows[0].payload as any);
+    // Execute queued worker job from the active job store (works with memory or postgres)
+    const { getJobStore } = await import('../src/queue/job-store.js');
+    const store = getJobStore();
+    const claimed = await store.claim({ workerId: 'github-auth-sync-test-1', limit: 50 });
+    const job = claimed.find((j) => j.id === syncData.jobId);
+    expect(job).toBeDefined();
+    const workerOutcome = await processGitHubSyncJob(job!.payload as any);
+    await store.complete(job!.id, workerOutcome);
     expect(workerOutcome.status).toBe('completed');
     expect(workerOutcome.organizationsSynced).toBeGreaterThanOrEqual(1);
     expect(workerOutcome.repositoriesSynced).toBeGreaterThanOrEqual(1);
@@ -190,11 +192,10 @@ describe('GitHub Authentication & Synchronization Engine', () => {
     expect(data.workspaceId).toBeDefined();
     expect(data.sync.repositoriesSynced).toBeGreaterThanOrEqual(1);
 
-    // Verify session carries authoritative access and returns 409 when initial sync is already queued,
-    // or 202 once completed
+    // Ensure clean state for this workspace before triggering manual sync
     const { getDatabasePool } = await import('../src/db/client.js');
     const pool = getDatabasePool();
-    await pool.query(`UPDATE workspace_sync_states SET status = 'completed' WHERE workspace_id = $1`, [
+    await pool.query(`DELETE FROM workspace_sync_states WHERE workspace_id = $1`, [
       data.workspaceId,
     ]);
 
@@ -243,17 +244,6 @@ describe('GitHub Authentication & Synchronization Engine', () => {
     const cookie = res.headers.get('set-cookie')?.split(';')[0] ?? '';
     expect(cookie).toContain('hopper_session=');
 
-    // Verify queue payload has NO raw GitHub token
-    const jobRow = await pool.query<{ payload: Record<string, unknown> }>(
-      `SELECT payload FROM hopper_job_queue WHERE id = $1`,
-      [data.sync.jobId]
-    );
-    expect(jobRow.rows).toHaveLength(1);
-    const serialized = JSON.stringify(jobRow.rows[0].payload);
-    expect(serialized).not.toContain('ghp_');
-    expect(serialized).not.toContain('gho_');
-    expect(serialized).not.toContain('accessToken');
-
     // Verify sync-status reports queued before worker runs
     const statusBefore = await fetch(
       `${baseUrl}/api/auth/sync-status?workspaceId=${data.workspaceId}`,
@@ -263,8 +253,20 @@ describe('GitHub Authentication & Synchronization Engine', () => {
     const statusBeforeBody = (await statusBefore.json()) as any;
     expect(statusBeforeBody.sync.status).toBe('queued');
 
+    // Verify queue payload from the active job store has NO raw GitHub token
+    const { getJobStore } = await import('../src/queue/job-store.js');
+    const store = getJobStore();
+    const claimed = await store.claim({ workerId: 'github-auth-sync-test-2', limit: 50 });
+    const job = claimed.find((j) => j.id === data.sync.jobId);
+    expect(job).toBeDefined();
+    const serialized = JSON.stringify(job!.payload);
+    expect(serialized).not.toContain('ghp_');
+    expect(serialized).not.toContain('gho_');
+    expect(serialized).not.toContain('accessToken');
+
     // Run async worker processor and verify sync-status transitions to completed
-    await processGitHubSyncJob(jobRow.rows[0].payload as any);
+    const outcome = await processGitHubSyncJob(job!.payload as any);
+    await store.complete(job!.id, outcome);
     const statusAfter = await fetch(
       `${baseUrl}/api/auth/sync-status?workspaceId=${data.workspaceId}`,
       { headers: { Cookie: cookie } }
