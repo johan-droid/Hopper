@@ -71,8 +71,15 @@ const SecurityPage: React.FC = () => {
               ['Email', user?.email ?? '—'],
               ['User ID', user?.id ?? '—'],
               ['Auth provider', 'GitHub (OAuth / Personal Access Token)'],
-              ['Token type', session?.token_type ?? 'Bearer'],
-              ['Expires', session?.expires_at ? formatTimestamp(new Date(session.expires_at * 1000).toISOString()) : '—'],
+              ['Token type', session?.access_token === 'cookie-session' ? 'HttpOnly cookie' : (session?.token_type ?? '—')],
+              [
+                'Expires',
+                session?.expires_at
+                  ? formatTimestamp(new Date(session.expires_at * 1000).toISOString())
+                  : session?.access_token === 'cookie-session'
+                    ? 'Server-managed (7 days)'
+                    : '—',
+              ],
               ['Active workspace', workspace?.name ?? '—'],
             ].map(([label, value]) => (
               <div key={label} className="flex items-start justify-between gap-6 px-5 py-2.5">
@@ -96,7 +103,7 @@ const SecurityPage: React.FC = () => {
           <ul className="space-y-2.5 px-5 pb-5">
             {[
               'Authoritative GitHub identity is cryptographically verified on every request.',
-              'Every tenant query is scoped by workspace and repository; multi-tenant isolation is strictly enforced.',
+              'Every tenant query is scoped by workspace and repository and checked against membership; database RLS is a defense-in-depth layer for Supabase/PostgREST roles.',
               'GitHub and Stripe webhooks verify cryptographic signatures and never use a user session.',
               'Secrets are redacted from logs before storage and before any model call.',
               'The backend secret keys and GitHub App private key are never sent to the browser.',

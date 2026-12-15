@@ -2,7 +2,7 @@
 
 > **Repository:** `johan-droid/Hopper` (`main`)
 > **Date:** December 15, 2026
-> **Status:** Local verification gates green (Full-stack P0-P3 integration + migration `0017` completed); production deployment gated on external credentials (`Supabase`, `GitHub App`, `Stripe`).
+> **Status:** Local verification gates green after the December 15, 2026 remediation pass (cookie-only auth, protected metrics, migration `0021`, route/a11y coverage, local restore drill); production deployment gated on external credentials (`Supabase`, `GitHub App`, `Stripe`) and production PITR.
 
 ---
 
@@ -18,10 +18,10 @@ Hopper is an automated CI/CD failure diagnosis engine and SDLC lifecycle runner.
 |---|---|---|
 | **Frontend** | Next.js 16.5.0 (App Router, Turbopack), React 19, Tailwind CSS, TanStack Query v5, Zustand | `frontend/app/`, `frontend/src/features/` |
 | **Backend API** | Node.js 20+, Express 4, TypeScript, Zod | `backend/src/server/app.ts`, `backend/src/server/index.ts` |
-| **Database** | PostgreSQL 16 with `pgvector` (migrations `0001`–`0017`, `FORCE ROW LEVEL SECURITY` enforced) | `backend/supabase/migrations/` |
+| **Database** | PostgreSQL 16 with `pgvector` (migrations `0001`–`0021`, 38 tables, `FORCE ROW LEVEL SECURITY` enforced) | `backend/supabase/migrations/` |
 | **Queue & Outbox** | PostgreSQL durable outbox (`hopper_job_queue`, `hopper_job_dead_letters`) | `backend/src/queue/` |
 | **AI Intelligence** | Multi-provider gateway (Groq, NVIDIA NIM, Anthropic, OpenAI, deterministic fallback) + 6-stage bounded orchestrator | `backend/src/lib/ai/gateway/` |
-| **Auth & Billing** | GitHub OAuth + Supabase Auth; Stripe checkout & webhooks (`$0` Free, `$9` Pro, `$29` Team) | `backend/src/server/routes/auth.ts`, `billing.ts` |
+| **Auth & Billing** | GitHub OAuth (cookie-only browser session) + Supabase Auth; Stripe checkout & webhooks (`$0` Free, `$9` Pro, `$29` Team) | `backend/src/server/routes/auth.ts`, `billing.ts` |
 | **Design System** | Locked Hallmark-compliant `modern-minimal` system (`design.md`) | `design.md`, `frontend/src/styles/globals.css`, `docs/design/HOPPER_DESIGN_SYSTEM.md` |
 
 ---
@@ -42,10 +42,12 @@ All automated checks passed on `main`:
 | Gate | Command | Result |
 |---|---|---|
 | **Typecheck** | `npm run lint` | 0 errors (backend + frontend `tsc --noEmit`) |
-| **Backend Tests** | `npm test` | 49/49 test files passed (360/360 tests) |
-| **Frontend Tests** | `npm run test:frontend` | 6/6 test files passed (55/55 tests) |
-| **Production Build** | `npm run build` | Clean (`tsup` backend + Next.js 16.5.0, 20/20 routes) |
-| **E2E & Visual** | `npm --prefix frontend run test:e2e` | 73 passed, 1 skipped (mobile-only nav test on desktop) |
+| **Backend Tests** | `npm test` | 54/54 test files passed (385/385 tests) |
+| **Frontend Tests** | `npm run test:frontend` | 7/7 test files passed (62/62 tests) |
+| **Production Build** | `npm run build` | Clean (`tsup` backend + Next.js 16.5.0) |
+| **E2E & Visual** | `npm --prefix frontend run test:e2e` | 105 passed, 1 skipped (desktop + mobile; includes route coverage and axe) |
+| **Migrations** | `npm run migrate` ×2 | 21 migrations applied idempotently |
+| **Restore drill** | local `pg_dump`/`pg_restore` | 202 ms / 531 ms, 38 tables, 38 RLS-enabled |
 | **Hallmark Lint** | `sloplint.mjs` | 0 FAIL, 0 REFLEX, 0 WARN (50 files total) |
 
 ---

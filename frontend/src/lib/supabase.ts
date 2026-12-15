@@ -61,6 +61,8 @@ export const supabase = createClient(
       detectSessionInUrl: true,
       flowType: 'pkce',
       storageKey: 'hopper.auth',
+      // Keep Supabase sessions tab-scoped instead of persisting tokens in localStorage.
+      storage: typeof window !== 'undefined' ? window.sessionStorage : undefined,
     },
     realtime: {
       transport:

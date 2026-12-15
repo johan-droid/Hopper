@@ -2,7 +2,7 @@
 
 > **Method:** source review of the API, auth middleware, queue, migrations and frontend auth; plus a runtime role-isolation experiment against a disposable local PostgreSQL 16 instance.
 > **Scope:** `backend/src`, `backend/supabase/migrations`, `frontend/src`, `vercel.json`, CI workflows.
-> **Date:** December 5, 2026.
+> **Date:** December 15, 2026 (remediation update).
 > **Note:** no production credentials, accounts or infrastructure were used. Production-only claims are marked **NOT VERIFIED**.
 
 Severity: **Critical / High / Medium / Low / Informational**. Every finding lists evidence, scenario, impact, remediation and its verification state.
@@ -75,15 +75,15 @@ hopper_app queue rows:  ALLOWED
 
 ---
 
-## SEC-004 — Session JWT also stored in `localStorage` (Medium) — OPEN
+## SEC-004 — Session JWT also stored in `localStorage` (Medium) — FIXED
 
-**Affected:** `frontend/src/features/auth/useSession.ts`, `frontend/src/api/client.ts`.
+**Affected:** `frontend/src/features/auth/useSession.ts`, `frontend/src/api/client.ts`, `frontend/src/features/auth/tokenStore.ts`.
 
-**Evidence:** the backend sets an HttpOnly `hopper_session` cookie, but the client also persists `hopper_auth_token` in `localStorage` and sends it as `Authorization: Bearer`. Any XSS yields token theft.
+**Evidence:** the backend set an HttpOnly `hopper_session` cookie, but the client also persisted `hopper_auth_token` in `localStorage` and sent it as `Authorization: Bearer`. Any XSS could steal the token.
 
-**Mitigation already present:** HttpOnly cookie path exists; no `dangerouslySetInnerHTML` of log content (React escapes); CSP is absent (see SEC-006).
+**Remediation (implemented):** browser auth is cookie-only. The OAuth callback JSON no longer returns a token; programmatic tokens live in memory only (`tokenStore.ts`); Supabase session storage is tab-scoped `sessionStorage`; the legacy `hopper_auth_token` key is purged on bootstrap and never trusted; sign-out clears the TanStack Query cache, selected workspace, memory token, and session state.
 
-**Remediation:** drop the `localStorage` token and rely on the cookie for `/api` calls (same origin), or keep the token in memory only. Not implemented in this pass because it changes the auth data path and needs its own runtime verification of OAuth round-trips.
+**Verification:** `frontend/src/features/auth/auth.test.ts` (9 tests), `frontend/e2e/auth.spec.ts` (legacy-token purge/ignore), `backend/tests/github-auth-sync.test.ts` (callback sets HttpOnly cookie and returns no token). CI rejects new `localStorage/sessionStorage.setItem('hopper_auth_token')` calls in `frontend/src`.
 
 ---
 
@@ -94,15 +94,17 @@ hopper_app queue rows:  ALLOWED
 **Evidence:** the screen wrote any `?token=` query value into `localStorage` and redirected. The backend no longer returns tokens in URLs, so the branch was dead but exploitable as login CSRF / session fixation.
 **Fix (this pass):** every URL-token handoff was removed — `AuthScreen`, the `/auth` `LoginPage`, the global `useSessionBootstrap`, and the backend `/login/callback` HTML route (plus its `vercel.json` rewrite). The session now arrives only via the HttpOnly cookie set by `/api/auth/github/callback`; the JSON code-exchange response remains for the client exchange only. Regression guard: `auth.spec.ts › a URL-supplied token is ignored and never persisted`.
 
-**Remediation:** removed the branch. `SESSION_TOKEN_KEY` remains only for the genuine code-exchange response.
+**Remediation:** removed the branch. The genuine code-exchange response now sets the HttpOnly cookie and returns no token; `SESSION_TOKEN_KEY` is no longer used for browser persistence.
 
 ---
 
-## SEC-006 — No Content-Security-Policy (Low) — OPEN
+## SEC-006 — No Content-Security-Policy (Low) — FIXED (finding was stale)
 
-**Affected:** `backend/src/server/middleware/security.ts` (sets `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, HSTS in production, no CSP), Next.js frontend headers.
+**Affected:** `backend/src/server/middleware/security.ts`, `frontend/next.config.mjs`.
 
-**Remediation:** add a report-only CSP first (Next.js inline bootstrap requires a nonce or hash), verify in a preview, then enforce. Not implemented here because a wrong policy would break hydration and cannot be validated without a preview deployment.
+**Evidence:** the original audit inspected an older revision. The current code enforces a CSP in both the Next.js frontend headers and the API security middleware, alongside `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, and HSTS in production.
+
+**Verification:** header configuration is present in both files; the production build and browser suite pass with it enforced. A preview-deployment violation sweep is still recommended when staging exists.
 
 ---
 
@@ -111,6 +113,34 @@ hopper_app queue rows:  ALLOWED
 **Evidence:** `errorHandlerMiddleware` nested `requestId` under `error` while `AGENTS.md` requires a top-level `requestId`; webhook/adhoc routes returned bare `{ error: string }`.
 
 **Remediation:** top-level `requestId` added to the envelope (nested copy kept for compatibility); the ad-hoc route now throws `ApiError`. Webhook ingress keeps its bare shape deliberately — GitHub/Stripe do not consume it, and changing it risks their retry semantics. Documented as an accepted exception.
+
+---
+
+## SEC-009 — Production could run the deterministic mock AI provider (High) — FIXED
+
+**Affected:** `backend/src/server/app.ts` (`validateRuntimeConfig`).
+
+**Evidence:** `AI_PROVIDER=mock` was accepted in production, which would present deterministic fallback output as a live diagnosis.
+
+**Remediation:** production startup now rejects `AI_PROVIDER=mock` with a configuration error. Regression test: `backend/tests/runtime-config.test.ts` (4 tests).
+
+---
+
+## SEC-010 — Metrics endpoint could expose operational data (Medium) — FIXED
+
+**Affected:** `backend/src/server/routes/metrics.ts`.
+
+**Evidence:** a metrics endpoint without authentication would expose queue depth, database health, AI spend, and alert state.
+
+**Remediation:** `/api/metrics` requires `Authorization: Bearer <METRICS_TOKEN>` or `<CRON_SECRET>`; missing/incorrect credentials return `401`. Regression test: `backend/tests/metrics-api.test.ts` (3 tests).
+
+---
+
+## SEC-011 — RLS is not the API authorization boundary (Medium) — DOCUMENTED / ACCEPTED
+
+**Evidence:** backend pooled queries connect as `hopper_app` without setting a JWT claim, so PostgreSQL RLS does not scope API queries. API routes enforce workspace membership and tenant scoping; RLS blocks cross-tenant assigned rows when a claim is present (Supabase/PostgREST paths).
+
+**Remediation:** runtime-role probes prove the RLS behavior, and `docs/security/SECURITY_OVERVIEW.md` §3 states the boundary honestly. Do not claim kernel-level RLS for API queries. A future change could set a per-request tenant GUC, but that is not implemented.
 
 ---
 
@@ -131,8 +161,11 @@ hopper_app queue rows:  ALLOWED
 | `dev-login` forbidden in production | `routes/auth.ts` |
 | CORS allowlist; production refuses wildcard | `server/app.ts`, `validateRuntimeConfig` |
 | Bounded bodies (1 MB default, 256 KB urlencoded) with raw buffer only for HMAC | `server/app.ts` |
-| Security headers (nosniff, DENY framing, referrer, HSTS) | `server/middleware/security.ts` |
+| Security headers (nosniff, DENY framing, referrer, HSTS) + enforced CSP | `server/middleware/security.ts`, `frontend/next.config.mjs` |
 | Cron endpoint requires `CRON_SECRET` bearer | `routes/cron.ts` |
+| Metrics endpoint requires `METRICS_TOKEN`/`CRON_SECRET` | `routes/metrics.ts`, `metrics-api.test.ts` |
+| Production rejects `AI_PROVIDER=mock` | `server/app.ts`, `runtime-config.test.ts` |
+| Browser session is HttpOnly cookie; legacy localStorage token purged/ignored | `features/auth/tokenStore.ts`, `auth.test.ts`, `auth.spec.ts` |
 | Workspace RBAC middleware on mutating routes | `middleware/rbac.ts`, `workspaces.ts` |
 | Secret scrubbing before persistence or AI calls | `lib/parser/secret-scrubber.ts`, `scrubber.test.ts` |
 | Untrusted-log boundaries in prompts | `lib/ai/prompt*`, `ai-gateway.test.ts` |
@@ -141,5 +174,6 @@ hopper_app queue rows:  ALLOWED
 ## Honest scope limits
 
 - No pen-test of a deployed instance; no Supabase project was used. SEC-001 was proven against a local PostgreSQL with Supabase-equivalent roles and grants.
-- RLS is tested locally as `postgres` (superuser) in application tests, so application-level tests do not exercise RLS. `rls-coverage.test.ts` checks configuration; `SET ROLE` probes check behaviour.
+- RLS is tested locally as `postgres` (superuser) in application tests, so application-level tests do not exercise RLS. `rls-coverage.test.ts` checks configuration; `SET ROLE` probes check behaviour. Runtime-role probes with a JWT claim prove cross-tenant assigned rows are blocked, but pooled API queries do not set that claim — API authorization is the primary boundary (SEC-011).
+- Production CSP violation sweeps, live OAuth, Stripe, and provider calls remain **NOT VERIFIED** without staging credentials.
 - No production secrets were used or printed.

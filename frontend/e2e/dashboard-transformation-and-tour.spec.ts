@@ -41,13 +41,6 @@ async function setupDashboardMock(page: Page, options: { skipInitialWelcome?: bo
       ]
     : [];
 
-  await page.addInitScript(
-    ({ session }) => {
-      window.localStorage.setItem('hopper.auth', JSON.stringify(session));
-    },
-    { session: SESSION }
-  );
-
   await page.route('**/api/**', async (route) => {
     const req = route.request();
     const url = req.url();

@@ -172,9 +172,9 @@ Next.js App Router, `backend/src/queue/transport.ts` (PostgreSQL outbox +
 Vercel Queues), Vercel-first CI and the Vercel environment register.
 
 Verified on the rollback branch: `npm ci`; `npm run lint`; `npm test`
-(48 files / 347 tests); `npm run test:frontend` (6 files / 52 tests);
+(54 files / 385 tests); `npm run test:frontend` (7 files / 62 tests);
 `npm run build` (`next build` — 20 routes, plus backend `tsup`); Playwright
-(59 passed, 1 skipped); `vercel.json` service/rewrite validation; and absence
+(105 passed, 1 skipped); `vercel.json` service/rewrite validation; and absence
 of every retired Cloudflare artifact.
 
 **To complete the rollback:** review the branch, merge it into `main` with

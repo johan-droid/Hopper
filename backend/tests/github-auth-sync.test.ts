@@ -73,7 +73,7 @@ describe('GitHub Authentication & Synchronization Engine', () => {
     expect(Array.isArray(meData.workspaces)).toBe(true);
   });
 
-  it('handles GitHub OAuth callback and returns session payload', async () => {
+  it('handles GitHub OAuth callback with an HttpOnly session cookie and no token in JSON', async () => {
     const res = await fetch(`${baseUrl}/api/auth/github/callback?code=mock_oauth_code_123&format=json`, {
       method: 'GET',
       headers: { Accept: 'application/json' },
@@ -82,9 +82,13 @@ describe('GitHub Authentication & Synchronization Engine', () => {
     expect(res.status).toBe(200);
     const data = (await res.json()) as any;
     expect(data.success).toBe(true);
-    expect(data.token).toBeDefined();
+    expect(data.token).toBeUndefined();
     expect(data.user.login).toBe('johan-droid');
     expect(data.workspaceId).toBeDefined();
+    const setCookie = res.headers.get('set-cookie') || '';
+    expect(setCookie).toContain('hopper_session=');
+    expect(setCookie).toContain('HttpOnly');
+    expect(setCookie).toContain('SameSite=Lax');
   });
 
   it('executes GitHub resource sync and discovers organizations and repositories', async () => {

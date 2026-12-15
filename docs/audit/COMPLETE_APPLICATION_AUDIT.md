@@ -1,6 +1,6 @@
 # Hopper — Complete Application Audit
 
-> **Baseline:** `main` @ `a11d2b9` (motion work) + audit commit.
+> **Baseline:** `main` after the December 15, 2026 remediation pass (cookie-only auth, metrics, retention, route/a11y coverage, restore drill).
 > **Method:** source inspection of the real files, script execution, migration application against PostgreSQL 16, and Playwright against the production build.
 > **Companion documents:** `DATABASE_MATURITY_AUDIT.md`, `SECURITY_AUDIT.md`, `FRONTEND_UX_ACCESSIBILITY_AUDIT.md`, `ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`, `../design/MOTION_IMPLEMENTATION_AUDIT.md`.
 
@@ -15,25 +15,25 @@ This audit separates **verified facts** (a command was run, a browser assertion 
 | Layout | npm workspaces: `backend`, `frontend` |
 | Backend | Express 4, TypeScript, entry `backend/src/server/index.ts`, serverless entry `backend/api/index.ts` |
 | Frontend | Next.js 16.5 App Router, React 19, Tailwind, TanStack Query v5, Zustand, `react-router-dom` via `src/lib/router-compat.tsx` |
-| Database | PostgreSQL 16 + `pgvector`, 16 migrations, 24 tables |
+| Database | PostgreSQL 16 + `pgvector`, 21 migrations, 38 tables, 130 indexes, 64 RLS policies |
 | Queue | PostgreSQL outbox + `SKIP LOCKED`, optional Vercel Queues push, cron drain backstop |
 | AI | Gateway over Groq / NVIDIA NIM / Anthropic / OpenAI + deterministic fallback |
 | Billing | Stripe checkout + signed webhook |
-| Auth | GitHub OAuth → Hopper session JWT (HMAC) + HttpOnly cookie; Supabase JWT accepted |
+| Auth | GitHub OAuth → HttpOnly `hopper_session` cookie (HMAC state); browser tokens memory-only; Supabase JWT accepted |
 | Deploy | `vercel.json` services: backend container + frontend Next app; `/api/*` rewritten to backend |
 | CI | `.github/workflows/ci.yml` (typecheck, tests, builds, e2e), `database-migrations.yml`, `security.yml` |
 | Retired tech | No Redis, BullMQ, Cloudflare, Wrangler anywhere (doctor verifies) |
 
 **No dead second frontend, no second motion system, no duplicate auth implementation.**
 
-## 2. API inventory (35 routes)
+## 2. API inventory (36 routes)
 
 Legend for **Access**: `Public` (no session), `Auth` (session required), `Auth+RBAC` (workspace role check), `Signature` (HMAC/signature), `Secret` (bearer secret).
 
 | Method & path | Access | Notes | Tests |
 |---|---|---|---|
 | `GET /api/auth/github` | Public | OAuth start, signed state | `github-auth-sync.test.ts` |
-| `GET /api/auth/github/callback` | Public | Code exchange, HttpOnly cookie, no token in URL | same |
+| `GET /api/auth/github/callback` | Public | Code exchange, HttpOnly cookie, JSON response contains no token | same |
 | `POST /api/auth/github/token` | Public | JSON exchange path | same |
 | `POST /api/auth/logout` | Public | Clears cookie | same |
 | `POST /api/auth/dev-login` | Public (non-prod only) | 403 in production | `auth-gaps.test.ts` |
@@ -65,6 +65,7 @@ Legend for **Access**: `Public` (no session), `Auth` (session required), `Auth+R
 | `POST /api/webhooks/stripe` | Signature | Stripe verification | `stripe-billing.test.ts` |
 | `POST /api/cron/queue-drain` | Secret | `CRON_SECRET` bearer | `cron-api.test.ts` |
 | `GET /api/health` | Public | DB/queue/coordination health, 10 s cache | `backend-smoke.test.ts` |
+| `GET /api/metrics` | Secret | `METRICS_TOKEN` or `CRON_SECRET`; HTTP/DB/queue/AI telemetry, alerts, SLOs | `metrics-api.test.ts` |
 
 **Validation:** every body-using route validates required fields and returns `ApiError`; the ad-hoc route additionally bounds log size (500 KB). Zod schemas validate frontend responses at the boundary (`frontend/src/api/schema.ts`).
 
@@ -105,7 +106,7 @@ All are wrapped by `app/app/layout.tsx` → `RequireAuth` → `WorkspaceProvider
 | `/app/settings/billing` | billing | checkout, usage | shared | 🟡 |
 | `/app/settings/security` | security | Supabase session, sign-out | shared | 🟡 |
 
-**Honest classification:** Overview, Repositories, Diagnoses, Settings (general/members/billing), the failures error state and Onboarding are exercised by the browser suite. Activity, Investigations, Trends, Integrations, repository detail and security settings share the same query and primitive layer but are not individually asserted. They render, navigate and compile; they are **not** claimed as feature-complete against a product spec that does not exist in the repo.
+**Honest classification:** every authenticated route is now exercised by `route-coverage.spec.ts` in populated, empty, error, and sign-out states on desktop and mobile, in addition to the deeper journey specs. This proves rendering, data wiring, and state handling; it does not prove product completeness against a spec that does not exist in the repo.
 
 ## 5. Failure → fix pipeline
 
@@ -156,14 +157,16 @@ All are wrapped by `app/app/layout.tsx` → `RequireAuth` → `WorkspaceProvider
 | SEC-001 | Anonymous PostgREST access to 6 infrastructure tables + `auth.uid() IS NULL` escape | Critical | Fixed + regression test | SECURITY |
 | SEC-002 | `/api/diagnose/adhoc` public, spends AI budget | High | Fixed + regression test | SECURITY |
 | SEC-003 | Default `hopper_app` password in migration | Medium | Open (rotate) | SECURITY |
-| SEC-004 | Session JWT duplicated in `localStorage` | Medium | Open | SECURITY |
+| SEC-004 | Session JWT duplicated in `localStorage` | Medium | **Fixed** — cookie-only, memory token, legacy purge | SECURITY |
 | SEC-005 | `?token=` login injection branch | Medium | Fixed | SECURITY |
-| SEC-006 | No CSP | Low | Open | SECURITY |
+| SEC-006 | No CSP | Low | **Fixed** — enforced CSP in Next config and API headers | SECURITY |
 | SEC-007 | Error envelope missing top-level `requestId` | Low | Fixed | SECURITY |
-| DB-001 | No restore/backup drill, no retention for AI/audit tables | High (ops) | Open | DATABASE |
-| DB-002 | No `CHECK` on member role; no duplicate-member partial index | Low | Open | DATABASE |
-| BE-001 | Application tests connect as superuser, so they do not exercise RLS | Medium | Mitigated (`rls-coverage.test.ts` + probes) | DATABASE |
-| FE-001 | Activity, investigations, trends, integrations, repository detail and security settings lack dedicated browser tests | Medium | Open | FRONTEND |
+| SEC-009 | Production could run `AI_PROVIDER=mock` | High | **Fixed** — `validateRuntimeConfig` rejects it | SECURITY |
+| SEC-010 | Metrics endpoint could leak operational data | Medium | **Fixed** — bearer `METRICS_TOKEN`/`CRON_SECRET` | SECURITY |
+| DB-001 | No restore/backup drill, no retention for AI/audit tables | High (ops) | **Partially fixed** — local drill + `0017`/`0021`; production PITR blocked | DATABASE |
+| DB-002 | No `CHECK` on member role; no duplicate-member partial index | Low | **Resolved** — constraints already present in `0004`; audit item was stale | DATABASE |
+| BE-001 | Application tests connect as superuser, so they do not exercise RLS | Medium | Mitigated — runtime-role probes + documented API boundary | DATABASE |
+| FE-001 | Authenticated routes lacked dedicated browser tests | Medium | **Fixed** — `route-coverage.spec.ts` + `a11y.spec.ts` | FRONTEND |
 | FE-002 | No video capture; motion proof is computed-style + screenshots | Low | Accepted | MOTION |
 | DOC-001 | README/`CURRENT_STATE` stale counts, “Next.js 14”, “no LICENSE” | Medium | Fixed | README, CURRENT_STATE |
 
@@ -171,12 +174,12 @@ All are wrapped by `app/app/layout.tsx` → `RequireAuth` → `WorkspaceProvider
 
 | Layer | Count | Notes |
 |---|---|---|
-| Backend unit/integration | 48 files / 347 tests | includes adversarial, billing security, tenant isolation, queue lifecycle, AI reliability |
-| Frontend unit | 6 files / 52 tests | health verdicts, filters, schema, auth, onboarding lifecycle |
-| Playwright | 60 scenarios (59 passed, 1 desktop-only skip) | app shell, motion, onboarding, public routes, auth, marketing, visual baselines |
-| Database | migration apply + `rls-coverage` + queue Postgres tests | real PostgreSQL service in CI |
+| Backend unit/integration | 54 files / 385 tests | includes adversarial, billing security, tenant isolation, queue lifecycle, AI reliability, metrics, runtime config |
+| Frontend unit | 7 files / 62 tests | health verdicts, filters, schema, auth (cookie/memory/legacy purge), onboarding lifecycle |
+| Playwright | 106 scenarios (105 passed, 1 desktop-only skip) | app shell, route coverage, axe, motion, onboarding, public routes, auth, marketing, visual baselines |
+| Database | migration apply + `rls-coverage` + queue Postgres tests | real PostgreSQL service in CI; 21 migrations idempotent |
 | Load/stress | none | `performance-benchmark.test.ts` is in-process only |
-| Accessibility | none automated (no axe) | manual semantic review only |
+| Accessibility | axe WCAG 2.0/2.1/2.2 A/AA on login, overview, settings | `a11y.spec.ts`, desktop + mobile |
 
 ## 10. Deployment and operations
 
@@ -185,8 +188,9 @@ All are wrapped by `app/app/layout.tsx` → `RequireAuth` → `WorkspaceProvider
 | `vercel.json` | Two services, `/api/*` → backend container, `/auth` → backend, rest → frontend. The legacy `/login/callback` HTML token shim was removed (session fixation). |
 | Env validation | `validateRuntimeConfig` throws in production on missing DB/webhook/private-key/JWT/CORS |
 | Health | `/api/health` checks DB, coordination, queue; cached 10 s |
-| Observability | structured console logs with request id; no APM/metrics/tracing integration |
+| Observability | structured JSON request logs with request id; protected `/api/metrics` (HTTP/DB/queue/AI/alerts/SLOs); no APM/tracing or alert delivery yet |
 | Cron | `/api/cron/queue-drain` protected by `CRON_SECRET`; `vercel.json` declares no `crons` entry |
+| Backup/restore | local `pg_dump`/`pg_restore` drill passed (202 ms / 531 ms, 38 tables, 38 RLS); production Supabase PITR **NOT VERIFIED** |
 | Rollback | documented in `docs/deployment/VERCEL_ROLLBACK_RUNBOOK.md`; not executed |
 | Verified environments | local only. Preview/production **NOT VERIFIED** |
 
@@ -199,7 +203,13 @@ All are wrapped by `app/app/layout.tsx` → `RequireAuth` → `WorkspaceProvider
 5. Regression tests: `rls-coverage.test.ts`, `adhoc-auth.test.ts`, plus updated migration and ad-hoc journey tests.
 6. Marketing + auth motion implemented and browser-verified; motion docs written.
 7. Documentation reconciled (README, CURRENT_STATE, KNOWN_ISSUES, TASKS_AND_GAPS, DATA_MODEL, TESTING, SECURITY_OVERVIEW, DESIGN_SYSTEM).
+8. Cookie-only browser auth: OAuth callback JSON no longer returns a token; legacy `localStorage` JWT purged/ignored; sign-out clears query cache and workspace selection.
+9. Production fail-closed AI config: `AI_PROVIDER=mock` rejected in production.
+10. Protected `/api/metrics` with HTTP/DB/queue/AI telemetry, computed alerts, and proposed SLOs.
+11. Migration `0021` extends bounded 90-day retention and indexes; wired into the cron drain.
+12. Route-level Playwright coverage (`route-coverage.spec.ts`) and axe scans (`a11y.spec.ts`); three real accessible-name mismatches fixed.
+13. Local backup/restore drill executed and recorded; operational runbook rewritten to the current architecture.
 
 ## 12. Release verdict
 
-**Not production-ready.** The application is a credible, coherent M3 product with strong unit/integration coverage and a fixed critical data-exposure class. It is not M4 because: no production deployment was verified, no restore drill exists, no live GitHub App/Stripe/provider run was performed, and several authenticated routes lack individual browser verification. Those are the gates in `ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`.
+**READY FOR STAGING — not production-ready.** The application is a coherent M3 product with strong unit/integration/browser coverage, cookie-only auth, protected metrics, bounded retention, and a proven local restore procedure. It is not M4 because production deployment, live GitHub App/Stripe/provider runs, production Supabase PITR, and alert delivery remain unverified. Those are the remaining gates in `ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`.

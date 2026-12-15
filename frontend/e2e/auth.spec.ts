@@ -91,6 +91,40 @@ test.describe('authentication experience', () => {
     expect(await page.evaluate(() => localStorage.getItem('hopper_auth_token'))).toBeNull();
   });
 
+  test('a legacy localStorage token is purged and ignored when the server session is anonymous', async ({
+    page,
+  }) => {
+    await page.unroute('**/api/**');
+    await page.route('**/api/**', (route) => {
+      if (new URL(route.request().url()).pathname === '/api/auth/session') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ success: true, authenticated: false, user: null, profile: null, workspaces: [] }),
+        });
+      }
+      return route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: false, error: { code: 'UNAVAILABLE', message: 'stubbed' } }),
+      });
+    });
+
+    const header = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url');
+    const payload = Buffer.from(
+      JSON.stringify({ sub: 'forged', login: 'forged', exp: Math.floor(Date.now() / 1000) + 3600 })
+    ).toString('base64url');
+    const forged = `${header}.${payload}.sig`;
+
+    await page.addInitScript((token) => {
+      window.localStorage.setItem('hopper_auth_token', token);
+    }, forged);
+
+    await page.goto('/app/overview');
+    await expect(page).toHaveURL(/\/(login|signup)/);
+    expect(await page.evaluate(() => localStorage.getItem('hopper_auth_token'))).toBeNull();
+  });
+
   test('reduced motion keeps the authentication content visible', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/login');

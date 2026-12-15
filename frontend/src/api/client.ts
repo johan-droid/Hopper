@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { getMemoryAuthToken } from '../features/auth/tokenStore';
 import {
   HealthSchema,
   HealthData,
@@ -104,14 +105,13 @@ export class ApiError extends Error {
 }
 
 /**
- * Access tokens come from the Hopper GitHub session in localStorage,
- * falling back to Supabase if configured.
+ * Browser sessions authenticate with the HttpOnly `hopper_session` cookie.
+ * A bearer token is only attached for programmatic/explicit token sessions
+ * held in memory, or for a configured Supabase session.
  */
 async function getAccessToken(): Promise<string | null> {
-  if (typeof window !== 'undefined') {
-    const localToken = localStorage.getItem('hopper_auth_token');
-    if (localToken) return localToken;
-  }
+  const memoryToken = getMemoryAuthToken();
+  if (memoryToken) return memoryToken;
 
   if (!isSupabaseConfigured) return null;
   try {

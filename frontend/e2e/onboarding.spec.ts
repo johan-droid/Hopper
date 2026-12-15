@@ -44,13 +44,6 @@ async function setupMockApi(
         },
       ];
 
-  await page.addInitScript(
-    ({ session, userId }) => {
-      window.localStorage.setItem('hopper.auth', JSON.stringify({ ...session, user: { ...session.user, id: userId } }));
-    },
-    { session: SESSION, userId: activeUserId }
-  );
-
   await page.route('**/api/**', async (route) => {
     const req = route.request();
     const url = req.url();

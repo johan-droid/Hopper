@@ -164,6 +164,13 @@ The schema is managed through forward-only, idempotent migrations in `backend/su
 | **0014** | `0014_ai_gateway_and_circuit_breakers.sql` | `ai_gateway_requests`, `ai_circuit_breakers` — provider telemetry and breaker state |
 | **0015** | `0015_onboarding_guidance_state.sql` | `user_onboarding_states` — per-user tours, suppression and expiry |
 | **0016** | `0016_close_anonymous_access_and_cover_infrastructure_tables.sql` | Revokes `anon`/`authenticated` grants on `public`, enables RLS on the six infrastructure tables, adds `hopper_app` policies |
+| **0017** | `0017_audit_logs_and_telemetry.sql` | Audit logs, telemetry events, and bounded retention |
+| **0018** | `0018_revoked_sessions_and_security_hardening.sql` | Revoked-session tracking and security hardening |
+| **0019** | `0019_feedback_and_security_disclosures.sql` | Feedback, notifications, and security disclosures |
+| **0020** | `0020_auth_identity_linking.sql` | Verified auth identity linking |
+| **0021** | `0021_extended_operational_retention.sql` | `hopper_prune_extended_records()` and retention indexes for GitHub audit events, dead letters, and stale rate limits |
+
+Current local measurements: **38 public tables**, **130 indexes**, **64 RLS policies**, **54 foreign keys**, and **38/38 tables with RLS enabled**.
 
 ---
 
@@ -227,6 +234,6 @@ Hopper implements strict Row-Level Security:
 1. **FORCE ROW LEVEL SECURITY:** Enabled on all core tenant and leaf tables: `organizations`, `repositories`, `failure_signatures`, `workflow_failures`, `diagnostic_reports`, `workspaces`, `workspace_members`, `user_profiles`.
 2. **Workspace-Scoped Policies:** Users can only query rows belonging to workspaces where they hold an active membership in `workspace_members`.
 3. **Denormalized Leaf RLS:** Migration `0011` denormalized `workspace_id` onto `failure_signatures`, `workflow_failures`, and `diagnostic_reports` so queries filter directly on `workspace_id = current_setting('app.current_workspace_id', true)::uuid` without requiring expensive multi-table joins.
-4. **Dedicated Runtime Role:** Migration `0008` established `hopper_app`, a dedicated non-superuser PostgreSQL role. Connections set transaction-local context (`SET LOCAL app.current_user_id` and `SET LOCAL app.current_workspace_id`), preventing tenant context leakage across pooled database connections.
+4. **Dedicated Runtime Role:** Migration `0008` established `hopper_app`, a dedicated non-superuser PostgreSQL role (`NOBYPASSRLS`). Tenant context is set by Supabase/PostgREST claims or test harnesses (`SET LOCAL app.current_user_id` / `app.current_workspace_id`); ordinary pooled API queries do **not** set these GUCs, so API authorization remains the primary tenant boundary and RLS is defense-in-depth. See `docs/security/SECURITY_OVERVIEW.md` §3.
 5. **Infrastructure Table Coverage:** Migration `0016` enables RLS on `hopper_job_queue`, `hopper_job_dead_letters`, `hopper_webhook_deliveries`, `hopper_rate_limits`, `hopper_processed_events`, and `hopper_diagnosis_locks`, with explicit `TO hopper_app` policies.
 6. **No PostgREST Table Access:** Migration `0016` revokes all `public`-schema table, sequence, and function grants from `anon` and `authenticated` (including default privileges). The Express API is the sole data path; the frontend uses Supabase only for session management. `backend/tests/rls-coverage.test.ts` guards this configuration.

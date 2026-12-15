@@ -2,7 +2,7 @@
 
 > **Surfaces:** public marketing, authentication, authenticated application shell and 15 routes.
 > **Verified in:** Playwright Chromium against the production build at desktop `1440×900` and mobile `390×844`.
-> **Not verified:** real devices, screen readers, 1920/1280/1024/768 breakpoints as separate projects, Lighthouse/a11y tooling.
+> **Not verified:** real devices, screen readers, 1920/1280/1024/768 breakpoints as separate projects, Lighthouse budgets. Automated axe scans now cover login, overview, and settings.
 
 ---
 
@@ -13,7 +13,7 @@
 - Redirect stubs are correct: `/app` → `overview`, `/app/settings` → `general`.
 - No orphan routes: every `app/**/page.tsx` maps to a feature component.
 
-**Issue (FE-IA-1):** the sidebar exposes 8 destinations, but dedicated behavioural specs exist only for overview, diagnoses, repositories, settings general/members/billing, the failures error state and onboarding. Activity, investigations, trends, integrations, repository detail and security settings are covered by compilation and shared primitives, not by route-specific assertions.
+**Resolved (FE-IA-1):** the sidebar exposes 8 destinations, and every authenticated route now has dedicated browser coverage in `route-coverage.spec.ts` (populated, empty, error, sign-out) plus deeper journey specs for settings, billing, members, failures, and telemetry.
 
 ## 2. Visual system and hierarchy
 
@@ -34,7 +34,7 @@
 | Error | `ErrorState` + toast; API errors parsed from the envelope | shared usage |
 | Saving | button busy state + toast | settings/billing (code) |
 | Auth | idle / redirecting / exchanging / error | ✅ `auth.spec.ts` |
-| Offline/health degraded | `/api/health` surfaced on Integrations | code only |
+| Offline/health degraded | `/api/health` surfaced on Integrations | route coverage + code |
 
 ## 4. Accessibility review (WCAG 2.2 AA target)
 
@@ -60,7 +60,7 @@
 
 | ID | Gap | Impact | Recommendation |
 |---|---|---|---|
-| A11Y-01 | No automated axe/WCAG scan in CI | regressions go unnoticed | add `@axe-core/playwright` on 4 key routes |
+| A11Y-01 | ~~No automated axe/WCAG scan in CI~~ | **Resolved** — `@axe-core/playwright` + `a11y.spec.ts` scan login, overview, settings | keep extending to new routes |
 | A11Y-02 | Contrast is not measured programmatically | possible AA misses in muted text on raised surfaces | run a contrast check over tokens; document ratios |
 | A11Y-03 | No screen-reader manual pass | SR flow unverified | one NVDA/VoiceOver pass on login + dialog + tour |
 | A11Y-04 | Only 2 viewport projects | tablet/1280 layouts unverified | add 768×1024 and 1280×800 projects |
@@ -89,7 +89,7 @@ Full component-by-component classification is in `docs/design/MOTION_IMPLEMENTAT
 
 | ID | Finding | Severity | Status |
 |---|---|---|---|
-| UX-01 | Activity, investigations, trends, integrations, repository detail and security settings lack dedicated browser verification | Medium | Open |
+| UX-01 | Activity, investigations, trends, integrations, repository detail and security settings lacked dedicated browser verification | Medium | **Resolved** — `route-coverage.spec.ts` |
 | UX-02 | Onboarding cannot complete a real GitHub App install in a test environment | Medium | Blocked by credentials (expected) |
 | UX-03 | Marketing hero demonstration is illustrative — clearly labelled and asserted | — | Resolved |
 | UX-04 | No dark/light toggle on marketing (fixed dark theme) | Informational | Accepted |
@@ -97,4 +97,4 @@ Full component-by-component classification is in `docs/design/MOTION_IMPLEMENTAT
 
 ## 9. Verdict
 
-**M3 (Controlled).** The interface is coherent, keyboard-operable on the paths that were exercised, reduced-motion safe, and its floating layers have correct focus/scroll behaviour. It is not M4 because accessibility is not continuously verified, responsive coverage is two viewports, and most authenticated routes have no behavioural regression test.
+**M3 → M4 (Controlled → Production-ready on the frontend dimension).** The interface is coherent, keyboard-operable, reduced-motion safe, route-covered, and axe-scanned on key surfaces; floating layers have correct focus/scroll behaviour. It is not fully M4 because contrast is not measured programmatically, there is no screen-reader pass, responsive coverage is two viewports, and list filters are not URL state.

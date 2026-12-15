@@ -139,9 +139,9 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
         type="button"
         onClick={() => setCommandPaletteOpen(true)}
         className="flex h-8 items-center gap-2 rounded-md border border-hairline bg-inset px-2.5 text-xs text-ink-muted transition-[color,border-color,background-color] duration-fast ease-standard hover:border-ink-muted/50 hover:bg-overlay/60 hover:text-ink"
-        aria-label="Open command palette"
       >
         <Search className="h-3.5 w-3.5" aria-hidden />
+        <span className="sr-only">Open command palette</span>
         <span className="hidden xl:inline">Search routes, actions…</span>
         <span className="hidden items-center gap-0.5 xl:flex">
           <Kbd>⌘</Kbd>

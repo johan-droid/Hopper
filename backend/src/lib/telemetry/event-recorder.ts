@@ -137,3 +137,31 @@ export async function pruneOperationalTelemetry(
     return { deletedTelemetry: 0, deletedAudit: 0, deletedGateway: 0 };
   }
 }
+
+/**
+ * Bounded retention cleanup for lower-volume operational tables added after
+ * 0018 (GitHub integration audit trail, dead letters, stale rate-limit rows).
+ * Runs from the authenticated cron drain; returns zero counts when the
+ * migration has not yet been applied.
+ */
+export async function pruneExtendedRecords(
+  retentionDays: number = 90,
+  executor?: DatabaseExecutor
+): Promise<{ deletedGithubAudit: number; deletedDeadLetters: number; deletedRateLimits: number }> {
+  try {
+    const db = executor || getDatabaseExecutor();
+    const res = await db.query<{
+      deleted_github_audit: string | number;
+      deleted_dead_letters: string | number;
+      deleted_rate_limits: string | number;
+    }>('SELECT * FROM public.hopper_prune_extended_records($1)', [retentionDays]);
+    const row = res.rows[0];
+    return {
+      deletedGithubAudit: Number(row?.deleted_github_audit || 0),
+      deletedDeadLetters: Number(row?.deleted_dead_letters || 0),
+      deletedRateLimits: Number(row?.deleted_rate_limits || 0),
+    };
+  } catch {
+    return { deletedGithubAudit: 0, deletedDeadLetters: 0, deletedRateLimits: 0 };
+  }
+}

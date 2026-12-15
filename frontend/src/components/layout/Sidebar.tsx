@@ -129,7 +129,6 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
           <NavLink
             to={ROUTES.overview}
             data-tour="hopper-logo"
-            aria-label="Hopper overview"
             className={cn(
               'group flex min-w-0 items-center gap-2.5 rounded-md px-1 py-1 transition-colors duration-fast hover:bg-overlay/60',
               collapsed && 'md:gap-1 md:px-0'
@@ -208,7 +207,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                 type="button"
                 aria-haspopup="listbox"
                 aria-expanded={workspaceMenuOpen}
-                aria-label="Active workspace"
+                aria-label={`Active workspace: ${workspace?.name ?? 'none selected'}`}
                 title={collapsed ? workspace?.name ?? 'Select workspace' : undefined}
                 onClick={() => setWorkspaceMenuOpen((open) => !open)}
                 className={cn(

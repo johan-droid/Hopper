@@ -144,8 +144,12 @@ const FailureDetailPage: React.FC = () => {
 
       <Card className="mb-4 p-5">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={failure.exitCode === 0 ? 'success' : 'danger'}>
-            Exit {failure.exitCode ?? 1}
+          <Badge
+            tone={
+              failure.exitCode === 0 ? 'success' : failure.exitCode != null ? 'danger' : 'neutral'
+            }
+          >
+            Exit {failure.exitCode ?? '—'}
           </Badge>
           {failure.errorCategory ? <Badge tone="neutral" mono>{failure.errorCategory}</Badge> : null}
           {failure.flakinessScore !== null && failure.flakinessScore !== undefined ? (

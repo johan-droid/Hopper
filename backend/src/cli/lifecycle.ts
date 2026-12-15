@@ -89,7 +89,7 @@ export async function runEntireLifecycle(rootDir: string = process.cwd()): Promi
         specExists = true;
       }
 
-      return `Spec Ledger verified (PostgreSQL 16 + pgvector, BullMQ, 3 Tiers, HMAC Ingress)`;
+      return `Spec Ledger verified (PostgreSQL 16 + pgvector durable outbox, 3 Tiers, HMAC Ingress)`;
     });
 
     // -------------------------------------------------------------------------
@@ -247,7 +247,7 @@ export async function runEntireLifecycle(rootDir: string = process.cwd()): Promi
         throw new Error('Dockerfile or docker-compose.yml missing');
       }
 
-      return `Multi-stage Alpine Dockerfile & Docker Compose (Postgres+pgvector, Redis, API) verified`;
+      return `Multi-stage Alpine Dockerfile & Docker Compose (Postgres+pgvector, API) verified`;
     });
 
   } catch (err: any) {

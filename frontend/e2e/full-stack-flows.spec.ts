@@ -31,20 +31,6 @@ const SESSION = {
 };
 
 async function seedApiEnvironment(page: Page) {
-  const token = [
-    Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url'),
-    Buffer.from(
-      JSON.stringify({
-        sub: USER_ID,
-        login: 'gracehopper',
-        email: SESSION.user.email,
-        name: 'Grace Hopper',
-        exp: Math.floor(Date.now() / 1000) + 3600,
-      })
-    ).toString('base64url'),
-    'e2e',
-  ].join('.');
-
   let profile = {
     id: PROFILE_ID,
     user_id: USER_ID,
@@ -92,9 +78,7 @@ async function seedApiEnvironment(page: Page) {
   ];
 
   await page.addInitScript(
-    ({ session, token, wsId }) => {
-      window.localStorage.setItem('hopper.auth', JSON.stringify(session));
-      window.localStorage.setItem('hopper_auth_token', token);
+    ({ wsId }) => {
       // Mark tour completed so modal overlay does not block interactive tests
       window.localStorage.setItem(
         `hopper_onboarding_state_v1:${wsId}`,
@@ -105,7 +89,7 @@ async function seedApiEnvironment(page: Page) {
         })
       );
     },
-    { session: SESSION, token, wsId: WS_ID }
+    { wsId: WS_ID }
   );
 
   await page.route('**/api/**', async (route) => {
@@ -461,9 +445,21 @@ test.describe('Full-stack integrated user flows', () => {
     await expect(page.getByText(/Updated teammate to admin/i)).toBeVisible();
 
     await page.getByRole('button', { name: 'Remove Alan Turing' }).click();
+    const nativeDialog = page.getByRole('dialog');
     await expect(page.getByRole('heading', { name: 'Remove workspace member?' })).toBeVisible();
+    await expect(nativeDialog).toBeVisible();
+    // Native dialog uses the shared modal motion token and locks page scroll.
+    await expect
+      .poll(() => nativeDialog.evaluate((el) => getComputedStyle(el).animationName))
+      .toContain('native-dialog-enter');
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.style.overflow))
+      .toBe('hidden');
     await page.getByRole('button', { name: 'Remove member' }).click();
     await expect(page.getByText(/Removed teammate from workspace/i)).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.style.overflow))
+      .not.toBe('hidden');
   });
 
   test('renders workspace telemetry on Integrations and audit logs on Security page', async ({ page }) => {

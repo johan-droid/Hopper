@@ -24,8 +24,8 @@ Execute tests across the repository using these commands:
 
 | Command | Subsystem | Description | Target / Suite Count |
 |---|---|---|---|
-| `npm test` | Backend | Runs all Vitest backend suites | 48 test files / 347 tests |
-| `npm run test:frontend` | Frontend | Runs all Vitest frontend unit tests | 6 test files / 52 tests |
+| `npm test` | Backend | Runs all Vitest backend suites | 54 test files / 385 tests |
+| `npm run test:frontend` | Frontend | Runs all Vitest frontend unit tests | 7 test files / 62 tests |
 | `npm run test:smoke` | Backend | Rapid smoke test for backend API | `tests/backend-smoke.test.ts` |
 | `npm run test:e2e` (in `frontend/`) | Frontend | Playwright end-to-end browser tests | Browser user flows & visual regression |
 | `npm --prefix backend run simulate -- -s <type>` | Engine | Offline synthetic diagnosis simulation | `-s jest`, `-s timeout`, `-s oom` |
@@ -37,7 +37,7 @@ Execute tests across the repository using these commands:
 
 Backend tests are implemented with **Vitest** in `backend/tests/`. All tests run in-process with minimal mocking to ensure genuine subsystem fidelity.
 
-### 3.1 Suite Inventory & Categorization (48 Test Files / 347 Tests)
+### 3.1 Suite Inventory & Categorization (54 Test Files / 385 Tests)
 
 | Category | Test File | Test Count | Key Invariants Verified |
 |---|---|:---:|---|
@@ -51,27 +51,29 @@ Backend tests are implemented with **Vitest** in `backend/tests/`. All tests run
 | **Billing & Quota** | `stripe-billing.test.ts`<br>`quota-guard.test.ts` | 13 | Stripe webhook signature, checkout sessions, tier limit enforcement (30, 250, 1000) |
 | **Workspace & Journey** | `workspace-api.test.ts`<br>`workspace-org-bridge.test.ts`<br>`user-journeys-e2e.test.ts`<br>`phase15-journeys-h-to-j.test.ts` | 16 | Multi-workspace invitations, user journeys from auth to diagnosis, bridge linking |
 | **Smoke & Performance** | `backend-smoke.test.ts`<br>`performance-benchmark.test.ts`<br>`remediation-hardening.test.ts` | 10 | API boot health, sub-100ms endpoint response times, remediation regression guards |
-| **Gap Closure & Lifecycle** | `ai-gateway.test.ts`<br>`auth-gaps.test.ts`<br>`cron-api.test.ts`<br>`ingestion-engine.test.ts`<br>`log-fetcher.test.ts`<br>`queue-consumer.test.ts`<br>`queue-job-store-postgres.test.ts`<br>`queue-lifecycle.test.ts`<br>`slack-alert.test.ts`<br>`user-profile-api.test.ts`<br>`worker-loop.test.ts`<br>`adhoc-auth.test.ts`<br>`billing-security.test.ts`<br>`onboarding-api.test.ts`<br>`rls-coverage.test.ts` | 120 | Multi-provider gateway routing, JWT/auth edge branches, cron drain auth, webhook ingestion validation, log tail extraction, outbox claim/defer/dead-letter, Slack alert dispatch, profile/workspace API, worker loop lifecycle, authenticated ad-hoc diagnosis, checkout hardening, onboarding state, RLS/grant coverage |
+| **Gap Closure & Lifecycle** | `ai-gateway.test.ts`<br>`auth-gaps.test.ts`<br>`cron-api.test.ts`<br>`ingestion-engine.test.ts`<br>`log-fetcher.test.ts`<br>`queue-consumer.test.ts`<br>`queue-job-store-postgres.test.ts`<br>`queue-lifecycle.test.ts`<br>`slack-alert.test.ts`<br>`user-profile-api.test.ts`<br>`worker-loop.test.ts`<br>`adhoc-auth.test.ts`<br>`billing-security.test.ts`<br>`onboarding-api.test.ts`<br>`rls-coverage.test.ts`<br>`metrics-api.test.ts`<br>`runtime-config.test.ts` | 128 | Multi-provider gateway routing, JWT/auth edge branches, cron drain auth, webhook ingestion validation, log tail extraction, outbox claim/defer/dead-letter, Slack alert dispatch, profile/workspace API, worker loop lifecycle, authenticated ad-hoc diagnosis, checkout hardening, onboarding state, RLS/grant coverage, protected metrics, production mock-AI rejection |
 
 ---
 
 ## 4. Frontend Test Architecture (`frontend/`)
 
-### 4.1 Vitest Unit Tests (6 Test Files / 52 Tests)
+### 4.1 Vitest Unit Tests (7 Test Files / 62 Tests)
 Located alongside source files in `frontend/src/`:
 - `src/lib/filters.test.ts` (10 tests): Validates search, category filters, and flakiness threshold sorting.
 - `src/lib/format.test.ts` (8 tests): Validates relative timestamp formatting, duration strings, and badge color mappings.
 - `src/api/schema.test.ts` (11 tests): Validates Zod schema parsers for incoming API payloads (`DiagnosticReport`, `FailureSignature`, `AdhocDiagnoseResponse`).
-- `src/features/auth/auth.test.ts` (8 tests): Validates session storage token persistence and auth state initialization.
+- `src/features/auth/auth.test.ts` (9 tests): Validates cookie-session hydration, memory-only programmatic tokens, legacy `localStorage` purge/ignore, and sign-out cache/workspace cleanup.
 - `src/features/onboarding/lifecycle.test.ts` (9 tests): Validates onboarding suppression, expiry and checklist state.
 - `src/features/overview/health.test.ts` (6 tests): Validates the Overview health verdict logic and metric parsing.
 
 ### 4.2 Playwright E2E Tests
-Located in `frontend/e2e/` (desktop 1440×900 + mobile 390×844 projects, 60 scenarios: 59 passed / 1 desktop-only skip, all green in CI):
+Located in `frontend/e2e/` (desktop 1440×900 + mobile 390×844 projects, 106 scenarios: 105 passed / 1 desktop-only skip):
 - `public-routes.spec.ts` — public routes and not-found.
-- `auth.spec.ts` — login/signup entrance, OAuth error and code-exchange states, reduced motion, and rejection of a URL-supplied `?token=`.
+- `auth.spec.ts` — login/signup entrance, OAuth error and code-exchange states, reduced motion, rejection of a URL-supplied `?token=`, and legacy-token purge/ignore.
 - `marketing.spec.ts` — hero sequence, labelled illustrative demo, reveal, FAQ keyboard operation, mobile drawer, reduced motion.
-- `app-shell.spec.ts` — authenticated navigation and route content.
+- `app-shell.spec.ts` — authenticated navigation and route content with mocked cookie session.
+- `route-coverage.spec.ts` — every authenticated route in populated, empty, error, and sign-out states.
+- `a11y.spec.ts` — axe WCAG 2.0/2.1/2.2 A/AA scans on login, overview, and settings.
 - `motion.spec.ts` — scroll lock, focus restore, sidebar duration, dropdowns, dialogs, palette, toasts.
 - `onboarding.spec.ts` — welcome modal, spotlight tours, remeasurement, missing-target retry.
 - `visual.spec.ts` — landing and route screenshot baselines. Host-independent: Inter / JetBrains Mono are
@@ -119,7 +121,7 @@ npm run lifecycle
 The lifecycle runner validates:
 1. **System Doctor & Preflight:** Checks Node version, environment variables, and Docker status.
 2. **SDLC Specification Verification:** Validates architecture contracts and component baselines.
-3. **Database Migration & DDL Check:** Verifies all 14 migrations apply cleanly.
+3. **Database Migration & DDL Check:** Verifies all 21 migrations apply cleanly.
 4. **Static Quality & Secret Audit:** Runs strict TypeScript compilation (`tsc --noEmit`).
 5. **Automated Test Suite:** Executes backend and frontend Vitest suites.
 6. **Production Compilation:** Builds production bundles for backend (`tsup`).

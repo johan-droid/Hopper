@@ -21,12 +21,17 @@ This document tracks all actionable remaining engineering tasks and operational 
 | **TASK-201** | **P2** | GitHub App | Automated Branching & Code Fix PR Creation | **PLANNED** | TASK-101 |
 | **TASK-202** | **P2** | QA / CI | Incorporate Playwright E2E Suite into GitHub Actions CI | **DONE** (green run 47489981989) | None |
 | **TASK-203** | **P2** | Database | Automated Signature Archival & Partitioning Policy | **PLANNED** | High Volume |
-| **TASK-301** | **P1** | Operations | Backup Policy + One Recorded Restore Drill (RPO ≤ 24 h, RTO ≤ 1 h) | **READY** | TASK-005 |
-| **TASK-302** | **P1** | Operations | Metrics, Tracing and Alerts for API, queue depth and diagnosis outcomes | **READY** | TASK-005 |
-| **TASK-303** | **P1** | Auth | Remove `localStorage` session token; cookie-only API auth | **READY** | None |
-| **TASK-304** | **P2** | QA | Per-route Playwright coverage for the 12 unverified authenticated routes | **READY** | TASK-202 |
-| **TASK-305** | **P2** | Accessibility | `@axe-core/playwright` + contrast checks on landing, login, overview and dialog | **READY** | None |
-| **TASK-306** | **P2** | Security | Report-only CSP, fix violations, then enforce | **READY** | TASK-005 |
+| **TASK-301** | **P1** | Operations | Backup Policy + One Recorded Restore Drill (RPO ≤ 24 h, RTO ≤ 1 h) | **PARTIALLY DONE** — local drill passed; production PITR blocked | TASK-005 |
+| **TASK-302** | **P1** | Operations | Metrics, Tracing and Alerts for API, queue depth and diagnosis outcomes | **PARTIALLY DONE** — `/api/metrics` + structured logs; alert delivery blocked | TASK-005 |
+| **TASK-303** | **P1** | Auth | Remove `localStorage` session token; cookie-only API auth | **DONE** — verified by `auth.test.ts`, `auth.spec.ts`, `github-auth-sync.test.ts` | None |
+| **TASK-304** | **P2** | QA | Per-route Playwright coverage for authenticated routes | **DONE** — `route-coverage.spec.ts` populated/empty/error/sign-out, desktop + mobile | TASK-202 |
+| **TASK-305** | **P2** | Accessibility | `@axe-core/playwright` + contrast checks on landing, login, overview and dialog | **DONE** — `a11y.spec.ts`; three label/name mismatches fixed | None |
+| **TASK-306** | **P2** | Security | Report-only CSP, fix violations, then enforce | **DONE** — enforced CSP already present in `frontend/next.config.mjs` and API headers; stale audit finding corrected | TASK-005 |
+| **TASK-307** | **P1** | Security / DB | Prove and document the API-vs-RLS tenant boundary | **DONE** — runtime-role cross-tenant tests + honest limitation in `SECURITY_OVERVIEW.md` §3 | None |
+| **TASK-308** | **P1** | Operations | Production Supabase PITR + credential recovery drill | **BLOCKED** | TASK-002 |
+| **TASK-309** | **P1** | Operations | Route `/api/metrics` alerts to a production channel | **BLOCKED** | TASK-005 |
+| **TASK-310** | **P2** | Frontend | Adopt URL state for list filters/search/pagination | **READY** | None |
+| **TASK-311** | **P2** | AI | Build a sanitized evaluation dataset and measure root-cause/evidence accuracy | **READY** | Live provider key |
 
 ---
 
@@ -43,7 +48,7 @@ This document tracks all actionable remaining engineering tasks and operational 
 - **Acceptance Criteria:**
   - Supabase project created in appropriate region (e.g. AWS `us-east-1` or `ap-south-1`).
   - Pooled database URL (`DATABASE_URL`) and direct DDL URL (`DIRECT_URL`) configured in Vercel.
-  - Migrations `0001` through `0016` applied cleanly via `npm run migrate`.
+  - Migrations `0001` through `0021` applied cleanly via `npm run migrate`.
   - Row-Level Security policies active under non-superuser role `hopper_app`.
 - **Verification:** Run `backend/tests/database.test.ts` against the live connection string.
 
@@ -100,6 +105,27 @@ This document tracks all actionable remaining engineering tasks and operational 
   - When a diagnosis completes for an organization with `slack_webhook_url` or `discord_webhook_url` set, enqueue a `slack_alert` job.
   - Processor dispatches formatted message with failure summary and PR link.
 - **Verification:** Unit test asserting webhook payload dispatch when URLs are configured.
+
+### TASK-301: Backup Policy + One Recorded Restore Drill — PARTIALLY DONE
+- **Completed:** local disposable `pg_dump`/`pg_restore` drill on December 15, 2026: 202 ms dump, 531 ms restore, 594,328 bytes, 38 tables, 38 RLS-enabled, `pgvector` and `hopper_prune_extended_records` present. Recorded in `docs/operations/OPERATIONAL_RUNBOOK.md` §5.
+- **Remaining:** production Supabase PITR, credential recovery, and RTO under production volume. Blocked on TASK-002.
+
+### TASK-302: Metrics, Tracing and Alerts — PARTIALLY DONE
+- **Completed:** protected `/api/metrics` (HTTP latency/status, DB health, queue/dead letters, AI gateway 24h, computed alerts, proposed SLOs), structured JSON request logs with request ids, `metrics-api.test.ts`.
+- **Remaining:** alert delivery channel and production dashboards. Blocked on TASK-005.
+
+### TASK-303: Cookie-Only API Auth — DONE
+- **Completed:** OAuth callback JSON no longer returns a token; browser uses HttpOnly `hopper_session`; programmatic tokens are memory-only; Supabase session storage is tab-scoped; legacy `hopper_auth_token` is purged/ignored; sign-out clears query cache and selected workspace.
+- **Verification:** `frontend/src/features/auth/auth.test.ts`, `frontend/e2e/auth.spec.ts`, `backend/tests/github-auth-sync.test.ts`.
+
+### TASK-304: Per-Route Playwright Coverage — DONE
+- **Completed:** `frontend/e2e/route-coverage.spec.ts` covers Activity, Repository Detail, Diagnoses, Investigations, Signature Detail, Trends, Integrations, Security, populated/empty/error states, and sign-out. Runs on desktop and mobile.
+
+### TASK-305: Automated Accessibility — DONE
+- **Completed:** `@axe-core/playwright` + `frontend/e2e/a11y.spec.ts` scan login, overview, and settings with WCAG 2.0/2.1/2.2 A/AA tags. Fixed sidebar logo, workspace selector, and command-palette accessible-name mismatches.
+
+### TASK-306: CSP — DONE
+- **Completed:** enforced CSP and security headers already exist in `frontend/next.config.mjs` and `backend/src/server/middleware/security.ts`; the audit's “no CSP” finding was stale and has been corrected.
 
 ### TASK-103: Validate Automated Daily Queue-Drain Cron on Vercel
 - **Context:** On Vercel Hobby, cron jobs run once daily.

@@ -15,7 +15,7 @@ describe('Database Migrations', () => {
     const result = await runMigrations(executor, process.cwd());
 
     expect(result.applied).toBe(true);
-    expect(executed).toHaveLength(20);
+    expect(executed).toHaveLength(21);
     expect(executed[9]).toContain('hopper_job_queue');
     expect(executed[9]).toContain('hopper_claim_jobs');
     expect(executed[10]).toContain('0011_denormalize_workspace_id_and_leaf_rls.sql');
@@ -43,6 +43,10 @@ describe('Database Migrations', () => {
     expect(executed[18]).toContain('hopper_notifications');
     expect(executed[19]).toContain('user_auth_identities');
     expect(executed[19]).toContain('email_verified');
+    expect(executed[20]).toContain('0021_extended_operational_retention.sql');
+    expect(executed[20]).toContain('hopper_prune_extended_records');
+    expect(executed[20]).toContain('github_integration_audit_events');
+    expect(executed[20]).toContain('hopper_job_dead_letters');
     expect(executed[13]).toContain('ai_circuit_breakers');
     expect(executed[0]).toContain('CREATE TABLE IF NOT EXISTS organizations');
     expect(executed[1]).toContain('CREATE INDEX CONCURRENTLY IF NOT EXISTS');

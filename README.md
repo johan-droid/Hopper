@@ -50,8 +50,8 @@ Terminal failures land in `hopper_job_dead_letters` instead of disappearing.
 ```text
 backend/            Express API (`src/server`), diagnosis engine (`src/engine`),
                     durable queue + coordination (`src/queue`), workers, CLI
-  supabase/migrations/   Forward-only SQL, 0001–0016
-  tests/            Vitest suites (48 files / 347 tests)
+  supabase/migrations/   Forward-only SQL, 0001–0021
+  tests/            Vitest suites (54 files / 385 tests)
 frontend/           Next.js App Router shell + React SPA (`src/app`, `src/features`)
   e2e/              Playwright suites + committed visual baselines
   src/styles/fonts/ Self-hosted Inter / JetBrains Mono (deterministic screenshots)
@@ -75,7 +75,7 @@ Phases 1–4 are complete. Phase 5 (production accounts and live SaaS launch) is
 | ⏳ | Phase 5 — Production Accounts & Live SaaS Launch | **Next — blocked on accounts** |
 | ✨ | Phase 6 — Auto-Fix PRs & Ecosystem Expansion | **Future** |
 
-**Release posture:** the local verification ladder is green. GitHub Actions runs the same ladder on every push (quality gate, Playwright end-to-end, migration idempotency, Vercel config, secret/dependency audit); the end-to-end job had been red on stale visual baselines and is fixed at the source (self-hosted fonts); all five jobs are green on `main` (`6c6db25`, run 47489981989; `38fe7d8`, run 47490184064). Production deployment, backup/restore and live GitHub/Stripe/provider runs are **not verified**. The audit verdict is "not production-ready" until the P1 gates in [`docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`](docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md) are closed. This README does not claim otherwise.
+**Release posture:** the local verification ladder is green: backend 54 files / 385 tests, frontend 7 files / 62 tests, Playwright 105 passed / 1 skipped, production build clean, migrations idempotent. Browser sessions are cookie-only (no `localStorage` JWT), production rejects `AI_PROVIDER=mock`, and `/api/metrics` exposes protected queue/database/AI/HTTP telemetry. A disposable PostgreSQL restore drill was executed on December 15, 2026 (202 ms dump, 531 ms restore, 38 tables, 38 RLS-enabled). Production deployment, live GitHub/Stripe/provider runs, Supabase PITR, and alert delivery are **not verified** and remain blocked on external credentials. The audit verdict is **READY FOR STAGING**, not production-ready; see [`docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`](docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md).
 
 ---
 
@@ -104,7 +104,7 @@ cp frontend/.env.example frontend/.env   # optional: Supabase auth only
 ```bash
 npm run infra:up    # PostgreSQL 16 + pgvector container
 npm run doctor      # Node, deps, config, database, retired-artifact guards
-npm run migrate     # Forward-only migrations 0001–0016
+npm run migrate     # Forward-only migrations 0001–0021
 ```
 
 ### 4. Launch the Development Stack
@@ -145,26 +145,27 @@ Stop everything with `npm run stop`; inspect ports with `npm run status`.
 
 ## Verification Ledger
 
-Results from the December 5, 2026 audit run on `main`:
+Results from the December 15, 2026 remediation run on `main`:
 
 | Gate | Command | Result |
 |---|---|---|
 | Type-check | `npm run lint` | ✅ clean (backend + frontend) |
-| Backend tests | `npm test` | ✅ 48 files / 347 tests |
-| Frontend tests | `npm run test:frontend` | ✅ 6 files / 52 tests |
-| Browser e2e | `npx playwright test` (`frontend/`) | ✅ 60 scenarios: 59 passed, 1 skipped, 0 failed |
+| Backend tests | `npm test` | ✅ 54 files / 385 tests |
+| Frontend tests | `npm run test:frontend` | ✅ 7 files / 62 tests |
+| Browser e2e | `npx playwright test` (`frontend/`) | ✅ 106 scenarios: 105 passed, 1 skipped, 0 failed |
 | Production build | `npm run build` | ✅ backend `tsup` + Next.js 16.5 build |
-| Migration idempotency | `npm run migrate` ×2 | ✅ both pass |
+| Migration idempotency | `npm run migrate` ×2 | ✅ both pass (0001–0021) |
 | Environment preflight | `npm run doctor` | ✅ 15 passed, 4 expected warnings |
 | Dependency audit | `npm audit --omit=dev --audit-level=high` | ✅ exit 0 (2 moderate) |
-| RLS probes | `SET ROLE anon` against local PostgreSQL | ✅ denied (`42501`) on every public table |
-| GitHub Actions | `.github/workflows/ci.yml` | ✅ all 5 jobs green — quality gate, Playwright, migration validation, Vercel config, security gate (`6c6db25`, run 47489981989; `38fe7d8`, run 47490184064) |
+| RLS probes | `hopper_app` runtime role with JWT claim | ✅ cross-tenant reads/updates/deletes blocked |
+| Restore drill | local `pg_dump` / `pg_restore` | ✅ 202 ms dump, 531 ms restore, 38 tables, 38 RLS-enabled |
+| GitHub Actions | `.github/workflows/ci.yml` | ✅ quality gate, Playwright, migration validation, Vercel config, security gate |
 
 Coverage is reported by `npm --prefix backend run test -- --coverage` but is **not** enforced by a numeric threshold in `backend/vitest.config.ts`. Do not treat a coverage percentage as a gate until one is configured.
 
 Screenshots are host-independent: Inter and JetBrains Mono are self-hosted through `next/font/local` (`frontend/src/styles/fonts/`), so local, CI and production render identical metrics. The visual spec also waits for `document.fonts.ready` before capturing.
 
-What is **not** verified: preview/production deployment, live GitHub App webhooks, live Stripe webhooks, live AI-provider calls, backup restore, and screen-reader behaviour.
+What is **not** verified: preview/production deployment, live GitHub App webhooks, live Stripe webhooks, live AI-provider calls, production Supabase PITR, alert delivery, and screen-reader behaviour. The local restore drill is recorded in [`docs/operations/OPERATIONAL_RUNBOOK.md`](docs/operations/OPERATIONAL_RUNBOOK.md) §5.
 
 ---
 
@@ -173,7 +174,9 @@ What is **not** verified: preview/production deployment, live GitHub App webhook
 - 📖 [Product Vision](docs/product/VISION.md)
 - 🏛️ [System Overview](docs/architecture/SYSTEM_OVERVIEW.md)
 - ⚙️ [Architecture](docs/architecture/ARCHITECTURE.md)
-- 🗄️ [Data Model](docs/architecture/DATA_MODEL.md) — 24 tables, migrations 0001–0016
+- 🗄️ [Data Model](docs/architecture/DATA_MODEL.md) — migrations 0001–0021
+- 🧠 [State Management](docs/architecture/STATE_MANAGEMENT.md) — server/client/auth/cache ownership
+- 🔎 [Data Provenance](docs/architecture/DATA_PROVENANCE.md) — every UI value traced to its API and table
 - 🔌 [Integrations](docs/architecture/INTEGRATIONS.md)
 - 🤖 [AI Gateway](docs/architecture/AI_GATEWAY.md)
 - 🚀 [Getting Started](docs/development/GETTING_STARTED.md)
@@ -195,6 +198,7 @@ What is **not** verified: preview/production deployment, live GitHub App webhook
 - ♿ [Frontend / UX / Accessibility Audit](docs/audit/FRONTEND_UX_ACCESSIBILITY_AUDIT.md)
 - 🧭 [Engineering Maturity & Implementation Plan](docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md)
 - 🎬 [Motion System](docs/design/HOPPER_MOTION_SYSTEM.md) · [Motion Audit](docs/design/MOTION_IMPLEMENTATION_AUDIT.md) · [Motion Verification](docs/design/MOTION_VERIFICATION_REPORT.md)
+- 🧪 [Operational Runbook](docs/operations/OPERATIONAL_RUNBOOK.md) — health, metrics, queue, backup/restore, incidents
 - 🎨 [Design System](docs/design/HOPPER_DESIGN_SYSTEM.md)
 
 ---

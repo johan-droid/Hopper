@@ -1,10 +1,25 @@
 import { useEffect } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { create } from 'zustand';
 import { api } from '../../api/client';
 import { queryKeys } from '../../api/hooks';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { ROUTES } from '../../lib/routes';
+import { useUiStore } from '../../store/useAppStore';
+import {
+  clearMemoryAuthToken,
+  purgeLegacyStoredAuthToken,
+  setMemoryAuthToken,
+} from './tokenStore';
+
+let sessionQueryClient: QueryClient | null = null;
+
+function clearSessionScopedState(queryClientOverride?: QueryClient | null): void {
+  clearMemoryAuthToken();
+  purgeLegacyStoredAuthToken();
+  (queryClientOverride ?? sessionQueryClient)?.clear();
+  useUiStore.getState().setSelectedWorkspaceId(null);
+}
 
 export type SessionStatus = 'loading' | 'authenticated' | 'anonymous' | 'unconfigured';
 
@@ -149,23 +164,43 @@ export function buildHopperSession(
 }
 
 /**
- * Synchronously persists a Hopper JWT and updates the session store so route
- * guards immediately see `authenticated` without waiting for a re-bootstrap.
+ * Updates the session store from a programmatic token response. The token is
+ * held in memory only; browser persistence is the HttpOnly cookie.
  */
 export function completeTokenSession(token: string, profileUser?: Record<string, any>): HopperSession {
-  if (typeof window !== 'undefined') {
-    localStorage.setItem('hopper_auth_token', token);
-  }
+  setMemoryAuthToken(token);
+  purgeLegacyStoredAuthToken();
   const session = buildHopperSession(token, profileUser);
   useSessionStore.getState().setSession(session);
   return session;
 }
 
 /**
- * Boots session state from either:
- * 1. OAuth callback query parameter (?token=...)
- * 2. Stored Hopper JWT in localStorage
- * 3. Supabase Auth session fallback if configured
+ * Re-reads the authoritative cookie session from the backend. Used after an
+ * OAuth authorization-code exchange when the API response does not expose a
+ * token to browser JavaScript.
+ */
+export async function completeCookieSession(): Promise<HopperSession | null> {
+  purgeLegacyStoredAuthToken();
+  const authSession = await api.getAuthSession();
+  if (!authSession.authenticated || !authSession.user) {
+    return null;
+  }
+  const resolvedWorkspaceId = authSession.currentWorkspaceId ?? authSession.currentWorkspace?.id ?? null;
+  const session = buildHopperSession(
+    'cookie-session',
+    authSession.user,
+    authSession.profile,
+    resolvedWorkspaceId
+  );
+  useSessionStore.getState().setSession(session);
+  return session;
+}
+
+/**
+ * Boots session state from the authoritative HttpOnly cookie session, with a
+ * Supabase Auth fallback only when Supabase is explicitly configured. Retired
+ * localStorage JWT state is ignored and purged.
  */
 export function useSessionBootstrap(): void {
   const queryClient = useQueryClient();
@@ -173,12 +208,15 @@ export function useSessionBootstrap(): void {
 
   useEffect(() => {
     let active = true;
+    sessionQueryClient = queryClient;
 
     async function initializeSession() {
+      purgeLegacyStoredAuthToken();
+
       // 1. Check for an OAuth authorization code in the URL.
       // A raw `?token=` is deliberately not accepted: a URL-supplied session
-      // token is a session-fixation vector. The callback already sets an
-      // HttpOnly cookie and exchanges codes server-side.
+      // token is a session-fixation vector. The callback sets an HttpOnly cookie
+      // and exchanges codes server-side; the JSON response carries no token.
       if (typeof window !== 'undefined') {
         const urlParams = new URLSearchParams(window.location.search);
         const callbackCode = urlParams.get('code');
@@ -195,15 +233,11 @@ export function useSessionBootstrap(): void {
             const callbackUrl = `/api/auth/github/callback?code=${encodeURIComponent(callbackCode)}${callbackState ? `&state=${encodeURIComponent(callbackState)}` : ''}`;
             const res = await fetch(callbackUrl, { headers: { Accept: 'application/json' } });
             if (res.ok) {
-              const data = await res.json();
-              if (data.token) {
-                localStorage.setItem('hopper_auth_token', data.token);
-                urlParams.delete('code');
-                urlParams.delete('state');
-                urlParams.delete('iss');
-                const cleanSearch = urlParams.toString() ? `?${urlParams.toString()}` : '';
-                window.history.replaceState({}, '', `${window.location.pathname}${cleanSearch}`);
-              }
+              urlParams.delete('code');
+              urlParams.delete('state');
+              urlParams.delete('iss');
+              const cleanSearch = urlParams.toString() ? `?${urlParams.toString()}` : '';
+              window.history.replaceState({}, '', `${window.location.pathname}${cleanSearch}`);
             }
           } catch {
             // Let fallback or login page handle error
@@ -211,19 +245,23 @@ export function useSessionBootstrap(): void {
         }
       }
 
-      // 2. Authoritative check: verify session with backend via HttpOnly cookie or stored token.
+      // 2. Authoritative check: verify session with backend via HttpOnly cookie.
       // Uses non-throwing `/api/auth/session` so anonymous public visitors do not trigger console 401s.
-      const storedToken = typeof window !== 'undefined' ? localStorage.getItem('hopper_auth_token') : null;
       try {
         const authSession = await api.getAuthSession();
         if (active && authSession.authenticated && authSession.user) {
           const resolvedWorkspaceId = authSession.currentWorkspaceId ?? authSession.currentWorkspace?.id ?? null;
           const hopperSession = buildHopperSession(
-            storedToken || 'cookie-session',
+            'cookie-session',
             authSession.user,
             authSession.profile,
             resolvedWorkspaceId
           );
+
+          const previousUserId = useSessionStore.getState().user?.id;
+          if (previousUserId && previousUserId !== hopperSession.user.id) {
+            queryClient.clear();
+          }
 
           // Seed React Query cache from /api/auth/session so WorkspaceProvider renders immediately without extra roundtrips
           if (authSession.workspaces && authSession.workspaces.length > 0) {
@@ -243,21 +281,12 @@ export function useSessionBootstrap(): void {
           setSession(hopperSession);
           return;
         }
-        if (storedToken && typeof window !== 'undefined') {
-          localStorage.removeItem('hopper_auth_token');
-        }
+        clearMemoryAuthToken();
+        purgeLegacyStoredAuthToken();
       } catch {
-        // If server verification fails, clear any stale stored token unless still unexpired locally
-        if (storedToken && typeof window !== 'undefined') {
-          const claims = parseJwtPayload(storedToken);
-          if (claims && claims.exp && claims.exp > Date.now() / 1000) {
-            if (active) {
-              setSession(buildHopperSession(storedToken));
-              return;
-            }
-          }
-          localStorage.removeItem('hopper_auth_token');
-        }
+        // Never trust a client-cached token when server verification fails.
+        clearMemoryAuthToken();
+        purgeLegacyStoredAuthToken();
       }
 
       // 3. Fallback to Supabase if configured
@@ -281,6 +310,7 @@ export function useSessionBootstrap(): void {
               },
               expires_at: data.session.expires_at,
             };
+            setMemoryAuthToken(data.session.access_token);
             setSession(hopperSession);
             return;
           }
@@ -304,6 +334,7 @@ export function useSessionBootstrap(): void {
         if (!active) return;
         if (sbSession) {
           const sbUser = sbSession.user;
+          setMemoryAuthToken(sbSession.access_token);
           setSession({
             access_token: sbSession.access_token,
             token_type: sbSession.token_type,
@@ -320,7 +351,7 @@ export function useSessionBootstrap(): void {
             expires_at: sbSession.expires_at,
           });
         } else if (event === 'SIGNED_OUT') {
-          queryClient.clear();
+          clearSessionScopedState();
           setSession(null);
         }
       });
@@ -330,6 +361,7 @@ export function useSessionBootstrap(): void {
     return () => {
       active = false;
       unsubscribeSupabase();
+      if (sessionQueryClient === queryClient) sessionQueryClient = null;
     };
   }, [queryClient, setSession]);
 }
@@ -359,7 +391,8 @@ export async function initiateGitHubOAuth(redirectNext?: string): Promise<void> 
  */
 export async function signInWithDevAccount(login?: string): Promise<HopperSession> {
   const result = await api.loginDev(login);
-  localStorage.setItem('hopper_auth_token', result.token);
+  setMemoryAuthToken(result.token);
+  purgeLegacyStoredAuthToken();
   const session = buildHopperSession(result.token, result.user);
   useSessionStore.getState().setSession(session);
   return session;
@@ -371,7 +404,8 @@ export async function signInWithDevAccount(login?: string): Promise<HopperSessio
  */
 export async function signInWithGitHubToken(token: string): Promise<HopperSession> {
   const result = await api.loginWithGitHubToken(token);
-  localStorage.setItem('hopper_auth_token', result.token);
+  setMemoryAuthToken(result.token);
+  purgeLegacyStoredAuthToken();
   const session = buildHopperSession(result.token, result.user);
   useSessionStore.getState().setSession(session);
   return session;
@@ -384,13 +418,15 @@ export async function syncGitHub(payload?: { githubToken?: string; workspaceId?:
   return api.syncGitHub(payload);
 }
 
-export async function signOut(): Promise<void> {
-  if (typeof window !== 'undefined') {
-    localStorage.removeItem('hopper_auth_token');
+export async function signOut(queryClient?: QueryClient): Promise<void> {
+  try {
+    if (isSupabaseConfigured) {
+      await supabase.auth.signOut().catch(() => undefined);
+    }
+    await api.logout().catch(() => undefined);
+  } finally {
+    // Always clear every session-scoped client artifact, even if logout fails.
+    clearSessionScopedState(queryClient);
+    useSessionStore.getState().setSession(null);
   }
-  if (isSupabaseConfigured) {
-    await supabase.auth.signOut().catch(() => undefined);
-  }
-  await api.logout().catch(() => undefined);
-  useSessionStore.getState().setSession(null);
 }

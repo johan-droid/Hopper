@@ -1,11 +1,15 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { QueryClient } from '@tanstack/react-query';
 import {
   sanitizeRedirectPath,
   useSessionStore,
   initiateGitHubOAuth,
   buildHopperSession,
   completeTokenSession,
+  signOut,
 } from './useSession';
+import { getMemoryAuthToken, setMemoryAuthToken } from './tokenStore';
+import { useUiStore } from '../../store/useAppStore';
 import { ROUTES } from '../../lib/routes';
 
 describe('Auth Security & Session Management', () => {
@@ -130,10 +134,10 @@ describe('Auth Security & Session Management', () => {
       expect(session.user.currentWorkspaceId).toBe('ws-456');
     });
 
-    it('synchronously persists token and marks session authenticated', () => {
+    it('keeps programmatic tokens in memory only and purges legacy localStorage tokens', () => {
       const originalWindow = (globalThis as any).window;
       const originalLocalStorage = (globalThis as any).localStorage;
-      const store = new Map<string, string>();
+      const store = new Map<string, string>([['hopper_auth_token', 'legacy-jwt']]);
       const storageMock = {
         getItem: (k: string) => store.get(k) ?? null,
         setItem: (k: string, v: string) => void store.set(k, v),
@@ -144,7 +148,8 @@ describe('Auth Security & Session Management', () => {
 
       try {
         const session = completeTokenSession('jwt-abc', { login: 'octocat', profile_id: 'p-1' });
-        expect(store.get('hopper_auth_token')).toBe('jwt-abc');
+        expect(getMemoryAuthToken()).toBe('jwt-abc');
+        expect(store.has('hopper_auth_token')).toBe(false);
         expect(session.user.id).toBe('p-1');
         expect(useSessionStore.getState().status).toBe('authenticated');
       } finally {
@@ -158,6 +163,63 @@ describe('Auth Security & Session Management', () => {
         } else {
           delete (globalThis as any).localStorage;
         }
+        setMemoryAuthToken(null);
+      }
+    });
+  });
+
+  describe('signOut isolation', () => {
+    it('clears query cache, selected workspace, memory token and legacy storage', async () => {
+      const originalWindow = (globalThis as any).window;
+      const originalLocalStorage = (globalThis as any).localStorage;
+      const store = new Map<string, string>([['hopper_auth_token', 'legacy-jwt']]);
+      const storageMock = {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+        removeItem: (k: string) => void store.delete(k),
+      };
+      (globalThis as any).window = { localStorage: storageMock };
+      (globalThis as any).localStorage = storageMock;
+
+      const fetchMock = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ success: true, message: 'Logged out' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      try {
+        setMemoryAuthToken('jwt-abc');
+        useSessionStore.getState().setSession({
+          access_token: 'jwt-abc',
+          token_type: 'bearer',
+          user: { id: 'u1', userId: 'u1', login: 'dev', email: null, name: 'Dev' },
+        });
+        useUiStore.getState().setSelectedWorkspaceId('ws-sensitive');
+        const queryClient = new QueryClient();
+        queryClient.setQueryData(['diagnoses', 'ws-sensitive'], [{ id: 'diag-1' }]);
+
+        await signOut(queryClient);
+
+        expect(queryClient.getQueryData(['diagnoses', 'ws-sensitive'])).toBeUndefined();
+        expect(getMemoryAuthToken()).toBeNull();
+        expect(store.has('hopper_auth_token')).toBe(false);
+        expect(useUiStore.getState().selectedWorkspaceId).toBeNull();
+        expect(useSessionStore.getState().status).toBe('anonymous');
+      } finally {
+        vi.unstubAllGlobals();
+        if (originalWindow !== undefined) {
+          (globalThis as any).window = originalWindow;
+        } else {
+          delete (globalThis as any).window;
+        }
+        if (originalLocalStorage !== undefined) {
+          (globalThis as any).localStorage = originalLocalStorage;
+        } else {
+          delete (globalThis as any).localStorage;
+        }
+        useUiStore.getState().setSelectedWorkspaceId(null);
       }
     });
   });

@@ -1,9 +1,9 @@
 # Hopper — Database Maturity Audit
 
 > **Engine:** PostgreSQL 16 + `pgvector` (Docker locally, Supabase in production).
-> **Verified against:** a disposable local database with all migrations applied (`npm run migrate`), December 5, 2026.
-> **Migrations:** `backend/supabase/migrations/0001…0016`.
-> **Measured:** 24 tables in `public`, 80 indexes, 48 RLS policies, 0 tables without RLS.
+> **Verified against:** the local PostgreSQL 16 database with all migrations applied (`npm run migrate`), December 15, 2026.
+> **Migrations:** `backend/supabase/migrations/0001…0021`.
+> **Measured:** 38 tables in `public`, 130 indexes, 64 RLS policies, 54 foreign keys, 0 tables without RLS.
 
 ---
 
@@ -26,7 +26,12 @@
 | 0013 | `github_integration_and_rate_limiting` | GitHub rate limits, audit events, publication attempts |
 | 0014 | `ai_gateway_and_circuit_breakers` | Gateway request log, circuit breakers |
 | 0015 | `onboarding_guidance_state` | Per-user onboarding state |
-| 0016 | `close_anonymous_access_and_cover_infrastructure_tables` | Revokes PostgREST grants, RLS on infrastructure tables **(this audit)** |
+| 0016 | `close_anonymous_access_and_cover_infrastructure_tables` | Revokes PostgREST grants, RLS on infrastructure tables |
+| 0017 | `audit_logs_and_telemetry` | Audit logs, telemetry, bounded retention |
+| 0018 | `revoked_sessions_and_security_hardening` | Revoked-session tracking and security hardening |
+| 0019 | `feedback_and_security_disclosures` | Feedback, notifications, security disclosures |
+| 0020 | `auth_identity_linking` | Verified auth identity linking |
+| 0021 | `extended_operational_retention` | 90-day pruning for GitHub audit, dead letters, stale rate limits + indexes |
 
 Ordering is enforced by the migrator; re-running `npm run migrate` is a no-op (verified). CI has a dedicated `Database Migration Validation` workflow that applies migrations to a fresh `pgvector/pgvector:pg16` service.
 
@@ -35,16 +40,16 @@ Ordering is enforced by the migrator; re-running `npm run migrate` is a no-op (v
 - Primary keys are UUID (`uuid-ossp` extension present).
 - Foreign keys exist on tenant relationships; leaf tables (`failure_signatures`, `workflow_failures`, `diagnostic_reports`) carry a denormalised `workspace_id` maintained by triggers (`trg_populate_*_workspace_id`) so RLS needs no join.
 - Queue uniqueness: `uq_hopper_job_queue_idempotency (queue_name, idempotency_key)`.
-- Indexes: 80 total, including the HNSW vector index, queue readiness (`queue_name, priority DESC, available_at`), lock expiry, and per-tenant lookup paths.
-- `CHECK` constraints exist for status columns (queue status, publication status); role enums are validated in application code and by policy predicates.
+- Indexes: 130 total, including the HNSW vector index, queue readiness (`queue_name, priority DESC, available_at`), lock expiry, per-tenant lookup paths, and the `0021` retention indexes.
+- `CHECK` constraints exist for status columns (queue status, publication status). `workspace_members.role` is constrained by a `CHECK` and membership uniqueness by a unique constraint, both present since `0004`; the earlier audit item was stale.
 
-**Gaps:** no `CHECK` constraint on `workspace_members.role`; rely on API validation. No partial unique index preventing duplicate active memberships (handled by insert conflict logic). Recorded as P2.
+**Gaps:** no measured query plans at production scale; no per-tenant storage quotas.
 
 ## 3. Tenant isolation
 
 | Layer | Control | Verified |
 |---|---|---|
-| RLS enabled | 24/24 public tables | yes (`pg_tables`) |
+| RLS enabled | 38/38 public tables | yes (`pg_class.relrowsecurity`) |
 | `FORCE ROW LEVEL SECURITY` | tenant tables (0008) | yes |
 | Denormalised tenant key | leaf tables + triggers | yes |
 | Membership helpers | `get_user_workspace_ids`, `is_workspace_member/admin/owner` (`SECURITY DEFINER`, fixed `search_path`) | yes |
@@ -54,7 +59,7 @@ Ordering is enforced by the migrator; re-running `npm run migrate` is a no-op (v
 
 **Critical finding fixed:** the six infrastructure tables had no RLS and the tenant policies' `auth.uid() IS NULL` escape matched anonymous PostgREST traffic. See `SECURITY_AUDIT.md` SEC-001 for the before/after runtime proof.
 
-**Honest limit:** application tests connect as `postgres` (superuser, bypasses RLS), so they prove the API guard, not RLS. RLS behaviour was proven separately with `SET ROLE` probes and is now guarded by `rls-coverage.test.ts`.
+**Honest limit:** application tests connect as `postgres` (superuser, bypasses RLS), so they prove the API guard, not RLS. RLS behaviour was proven separately with `SET ROLE` probes and is now guarded by `rls-coverage.test.ts`. Runtime-role probes with a JWT claim show cross-tenant assigned rows are blocked, but pooled API queries do not set that claim; API authorization remains the primary boundary (SEC-011).
 
 ## 4. Transaction safety
 
@@ -98,16 +103,16 @@ Measured configuration only — no production workload was available.
 
 | Concern | Current state |
 |---|---|
-| Backups | Provided by the hosting platform (Supabase). **No backup policy is defined in this repository.** |
-| Restore testing | **Not performed.** No restore drill exists. |
+| Backups | Platform-provided (Supabase). No repository-level backup schedule; production PITR **NOT VERIFIED**. |
+| Restore testing | Local disposable `pg_dump`/`pg_restore` drill passed December 15, 2026: 202 ms dump, 531 ms restore, 594,328 bytes, 38 tables, 38 RLS-enabled, `pgvector` and `hopper_prune_extended_records` present. Recorded in `docs/operations/OPERATIONAL_RUNBOOK.md` §5. |
 | PITR | Platform capability; not configured/verified here. |
-| Retention | `hopper_prune_queue_coordination(24h)` prunes coordination rows; no retention job for `ai_gateway_requests`, `github_integration_audit_events`, `diagnostic_reports`. |
+| Retention | `hopper_prune_queue_coordination(24h)` prunes coordination rows; `0017`/`0021` add bounded 90-day pruning for AI gateway requests, GitHub audit events, dead letters, and stale rate limits, invoked by the cron drain. |
 | Deletion | Workspace/org deletion cascades; user-profile deletion path exists but no GDPR export/erase runbook. |
 | Connection pooling | `DB_POOL_MAX=10`; production uses the Supabase pooler. No exhaustion test. |
 | Audit trail | `github_integration_audit_events`; no general security audit log. |
 
-**Proposed measurable objectives (not yet met):** RPO ≤ 24 h with daily backups + PITR; RTO ≤ 1 h; restore drill quarterly; retention 90 days for AI request logs, 30 days for dead letters after triage.
+**Objectives:** RPO ≤ 24 h with daily backups + PITR; RTO ≤ 1 h; restore drill quarterly; retention 90 days for AI request logs and operational audit rows. Retention is implemented; production PITR and RTO under production volume remain unverified.
 
 ## 8. Verdict
 
-**M2 → M3 (Functional → Controlled).** The schema is relational, indexed, migration-validated in CI and now has complete RLS coverage with anonymous PostgREST access removed. It is **not** M4: restore/recovery is unproven, no production query plans were measured, and retention/deletion policies are undefined.
+**M3 (Controlled).** The schema is relational, indexed, migration-validated in CI, has complete RLS coverage with anonymous PostgREST access removed, bounded retention, and a proven local restore procedure. It is **not** M4: production PITR/RTO are unverified, no production query plans were measured, and GDPR export/erase is not implemented.

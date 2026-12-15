@@ -284,9 +284,9 @@ Run against the built app (`next build` + `next start`), locked by root `design.
 
 ```bash
 npm run lint                          # backend + frontend tsc --noEmit, clean
-npm run test:frontend                 # 6 files / 52 tests passing
-npm run build                         # backend + 20 Next.js routes generated
-npm --prefix frontend run test:e2e    # 59 passed, 1 skipped (visual baselines updated)
+npm run test:frontend                 # 7 files / 62 tests passing
+npm run build                         # backend tsup + Next.js 16.5 build
+npm --prefix frontend run test:e2e    # 105 passed, 1 skipped (desktop + mobile)
 ```
 
 Screenshots in `docs/design/screenshots/after/` were captured from that build
@@ -297,9 +297,8 @@ layout, hierarchy and overflow — not backend behaviour. 53 captures across
 console errors; the only reported 4xx is the 404 document request made by the
 not-found page itself.
 
-`npx playwright test` covers the behaviour contract: 59 passed, 1 skipped
-(including the visual baselines, regenerated with `--update-snapshots` for this
-intentional redesign).
+`npx playwright test` covers the behaviour contract: 105 passed, 1 skipped
+(including route coverage, axe scans, and the visual baselines).
 
 Known limitations (unchanged, documented in-product): no workspace-wide
 activity endpoint (Activity is per repository), no repository health/last-sync

@@ -22,8 +22,8 @@ Hopper/
 │   │   ├── queue/                    # PostgreSQL outbox, consumer, coordination, transport
 │   │   ├── server/                   # Express application factory, routes, and middleware
 │   │   └── workers/                  # Queue processors (workflow-job, slack-alert)
-│   ├── supabase/migrations/          # Idempotent forward-only SQL migrations (0001 to 0014)
-│   └── tests/                        # 48 Vitest suites covering all subsystems (347 tests)
+│   ├── supabase/migrations/          # Idempotent forward-only SQL migrations (0001 to 0021)
+│   └── tests/                        # 54 Vitest suites covering all subsystems (385 tests)
 ├── frontend/                         # Next.js 16 App Router + React 19 Application
 │   ├── app/                          # Next.js App Router (layout, providers, 20 routes)
 │   ├── src/
@@ -34,7 +34,7 @@ Hopper/
 │   │   │                             # investigations, repositories, settings, auth, marketing
 │   │   ├── lib/                      # Route helpers, formatters, filters, auth clients
 │   │   └── store/                    # Zustand client application store (useAppStore.ts)
-│   └── e2e/                          # Playwright E2E specs (3 files / 28 tests; unit tests colocated in src/)
+│   └── e2e/                          # Playwright E2E specs (desktop + mobile; 105 passed / 1 skipped)
 ├── scripts/                          # Local orchestration, doctor, infra, recovery scripts
 ├── docs/                             # Authoritative technical documentation
 ├── vercel.json                       # Multi-service routing configuration
@@ -65,9 +65,10 @@ graph LR
    - `X-Frame-Options: DENY`
    - `X-XSS-Protection: 0`
    - `Referrer-Policy: strict-origin-when-cross-origin`
+   - `Content-Security-Policy` (enforced; mirrored in `frontend/next.config.mjs`)
 2. **CORS Middleware:** Allows matching origins configured in `CORS_ALLOWED_ORIGINS`. In production, wildcard `*` is strictly refused. Exposes `x-request-id` for correlation.
 3. **Bounded Request Body (`express.json`):** Limits incoming payloads to `1mb` (configurable via `MAX_REQUEST_BODY`) and preserves the raw unparsed buffer in `req.rawBody` for constant-time cryptographic HMAC verification.
-4. **Authentication (`auth.ts`):** Validates Bearer JWTs minted during GitHub OAuth or Supabase Auth. Supports HS256, RS256, and ES256 algorithms with strict validation. Fails closed in production if JWT secrets are missing.
+4. **Authentication (`auth.ts`):** Validates the HttpOnly `hopper_session` cookie (browser) or Bearer JWT (programmatic) minted during GitHub OAuth or Supabase Auth. Supports HS256, RS256, and ES256 with strict validation; fails closed in production if JWT secrets are missing. The OAuth callback JSON never returns a token; legacy localStorage JWTs are purged and ignored.
 5. **Role-Based Access Control (`rbac.ts`):** Enforces organization and workspace roles (`owner`, `admin`, `developer`, `viewer`).
 6. **Error Handler (`error-handler.ts`):** Intercepts exceptions and wraps them in a uniform envelope:
    ```json
@@ -97,7 +98,8 @@ All routes are mounted under `/api` in `backend/src/server/app.ts`:
 | `/api/repositories`| `createRepositoriesRouter`| Connected repository listing, failure feed, workspace repository linking |
 | `/api/workspaces` | `createWorkspaceRouter` | Workspace CRUD, member invitations, active workspace selection |
 | `/api/user` | `createUserRouter` | User profile retrieval, settings, active workspace persistence |
-| `/api/cron` | `createCronRouter` | Daily queue-drain backstop, stale lock reaping (`CRON_SECRET` authorized) |
+| `/api/cron` | `createCronRouter` | Daily queue-drain backstop, stale lock reaping, extended retention pruning (`CRON_SECRET` authorized) |
+| `/api/metrics` | `createMetricsRouter` | Protected HTTP/DB/queue/AI telemetry, computed alerts, proposed SLOs (`METRICS_TOKEN` or `CRON_SECRET`) |
 
 ---
 

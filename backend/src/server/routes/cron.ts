@@ -3,7 +3,7 @@ import { Router, Request, Response } from 'express';
 import { drainQueue } from '../../queue/consumer.js';
 import { getJobStore } from '../../queue/job-store.js';
 import { pruneCoordination } from '../../queue/coordination.js';
-import { pruneOperationalTelemetry } from '../../lib/telemetry/event-recorder.js';
+import { pruneExtendedRecords, pruneOperationalTelemetry } from '../../lib/telemetry/event-recorder.js';
 
 function isValidBearerToken(headerValue: string, expectedSecret: string): boolean {
   const expectedHeader = `Bearer ${expectedSecret}`;
@@ -37,6 +37,7 @@ export function createCronRouter(): Router {
       });
       const pruned = await pruneCoordination(24);
       const retentionPruned = await pruneOperationalTelemetry(90);
+      const extendedRetentionPruned = await pruneExtendedRecords(90);
       const metrics = await store.metrics();
       const deadLetters = await store.deadLetterCount();
 
@@ -46,6 +47,7 @@ export function createCronRouter(): Router {
         ...drained,
         pruned,
         retentionPruned,
+        extendedRetentionPruned,
         metrics,
         deadLetters,
       });

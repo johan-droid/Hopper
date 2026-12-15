@@ -217,9 +217,10 @@ export function createAuthRouter(
       );
 
       if (wantsJson) {
+        // Browser sessions are cookie-only: never expose the session JWT in the
+        // OAuth callback JSON body. Programmatic token endpoints remain explicit.
         res.json({
           success: true,
-          token,
           user: ghUser,
           profileId: profile.id,
           workspaceId: activeWorkspaceId,

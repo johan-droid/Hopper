@@ -71,6 +71,14 @@ describe('Cron API (/api/cron/queue-drain)', () => {
     expect(typeof body.failed).toBe('number');
     expect(typeof body.deferred).toBe('number');
     expect(typeof body.pruned).toBe('number');
+    expect(body.retentionPruned).toBeTypeOf('object');
+    expect(body.extendedRetentionPruned).toEqual(
+      expect.objectContaining({
+        deletedGithubAudit: expect.any(Number),
+        deletedDeadLetters: expect.any(Number),
+        deletedRateLimits: expect.any(Number),
+      })
+    );
     expect(body.metrics).toBeTypeOf('object');
     expect(typeof body.deadLetters).toBe('number');
   });

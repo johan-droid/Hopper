@@ -3,19 +3,19 @@
 > **Environment:** Linux, Node.js 24.22.1, npm workspaces monorepo.
 > **Browser:** Playwright Chromium against the production Next.js build served on `http://127.0.0.1:4173`.
 > **Viewports:** desktop `1440×900`, mobile `390×844` (two Playwright projects).
-> **Baseline:** `main` at `a11d2b9` + audit fixes.
+> **Baseline:** `main` after the December 15, 2026 remediation pass.
 
 ## 1. Commands run
 
 | Gate | Command | Result |
 |---|---|---|
 | Typecheck | `npm run lint` | clean (backend + frontend `tsc --noEmit`) |
-| Backend tests | `npm test` | **48 files / 347 tests passed** |
-| Frontend tests | `npm run test:frontend` | **6 files / 52 tests passed** |
-| Production build | `npm run build` | backend `tsup` + Next.js 16.5 build, 20 routes, 0 errors |
-| Browser suite | `npx playwright test` (in `frontend/`) | **55 passed, 1 skipped** (desktop-only skip), 0 failed |
+| Backend tests | `npm test` | **54 files / 385 tests passed** |
+| Frontend tests | `npm run test:frontend` | **7 files / 62 tests passed** |
+| Production build | `npm run build` | backend `tsup` + Next.js 16.5 build, 0 errors |
+| Browser suite | `npx playwright test` (in `frontend/`) | **105 passed, 1 skipped** (desktop-only skip), 0 failed |
 | Environment preflight | `npm run doctor` | 15 passed, 4 warnings (all expected: webhook secret, AI key, API/frontend not running) |
-| Migration apply | `npm run migrate` | 16 migrations applied, re-run idempotent |
+| Migration apply | `npm run migrate` | 21 migrations applied, re-run idempotent |
 
 ## 2. Motion-specific assertions
 
@@ -27,6 +27,7 @@
 - Sidebar: computed `transition-duration` > 0.1 s normally; ≤ 0.001 s under `prefers-reduced-motion: reduce`; collapse does not detach the toggle.
 - Dropdown (workspace/account): opens, Escape closes, focus restored.
 - Toast: appears, is announced, disappears after its lifetime.
+- Native `<dialog>` modal (full-stack flows): body scroll locks while open, restores on close, `native-dialog-enter` animation class applied; `Button` exposes `aria-busy` while loading.
 - No console errors during the flows.
 
 `frontend/e2e/marketing.spec.ts`
@@ -79,3 +80,5 @@
 2. Under reduced motion the sidebar still animated its width — fixed in CSS and re-asserted (`≤ 0.001 s`).
 3. Collapsed sidebar header overlapped the brand and toggle — fixed by widening the rail and compacting the header.
 4. Two test defects (strict-mode alert match against Next's route announcer, and a hydration race in the marketing scroll test) — fixed in the specs; no product change was needed for either.
+5. `NativeModal` did not lock background scroll or animate on open — fixed with scroll lock, restore, and `native-dialog-enter`; asserted in `full-stack-flows.spec.ts`.
+6. Loading buttons did not expose `aria-busy` — fixed in the shared `Button` primitive.

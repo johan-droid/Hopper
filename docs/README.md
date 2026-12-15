@@ -16,7 +16,9 @@ docs/
 ├── architecture/
 │   ├── SYSTEM_OVERVIEW.md              # High-level architecture, event flows, delivery guarantees
 │   ├── ARCHITECTURE.md                 # Frontend and backend subsystems, queue and parser details
-│   ├── DATA_MODEL.md                   # Database schema, ERD, migrations 0001-0016, RLS policies
+│   ├── DATA_MODEL.md                   # Database schema, ERD, migrations 0001-0021, RLS policies
+│   ├── STATE_MANAGEMENT.md             # Server/client/auth/URL/form state ownership and cache lifecycle
+│   ├── DATA_PROVENANCE.md              # Real-data provenance matrix for every authenticated route
 │   ├── INTEGRATIONS.md                 # GitHub App, Stripe, Groq, NVIDIA NIM, Vercel, and AI providers
 │   └── AI_GATEWAY.md                   # Multi-provider AI gateway, routing, resilience, and orchestrator
 │
@@ -77,8 +79,9 @@ docs/
 ### For AI Coding Agents
 1. Begin with [`AGENTS.md`](../AGENTS.md) in the repository root.
 2. Review [`CURRENT_STATE.md`](project/CURRENT_STATE.md) for current implementation evidence and blockers.
-3. Review [`SYSTEM_OVERVIEW.md`](architecture/SYSTEM_OVERVIEW.md) and [`DATA_MODEL.md`](architecture/DATA_MODEL.md) before making structural changes.
+3. Review [`SYSTEM_OVERVIEW.md`](architecture/SYSTEM_OVERVIEW.md), [`DATA_MODEL.md`](architecture/DATA_MODEL.md), and [`STATE_MANAGEMENT.md`](architecture/STATE_MANAGEMENT.md) before making structural changes.
 4. Read the latest programme audit in [`audit/`](audit/) and verify all work against [`TESTING.md`](development/TESTING.md).
+5. Use [`DATA_PROVENANCE.md`](architecture/DATA_PROVENANCE.md) before adding any business-facing UI value; no fabricated metrics are permitted.
 
 ### For Human Developers & Contributors
 1. Begin with the root [`README.md`](../README.md) for a project overview.

@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import { IconButton } from './primitives';
+import { useScrollLock } from './motion';
 import { cn } from '../../lib/cn';
 
 export interface NativeModalProps {
@@ -29,6 +30,10 @@ export const NativeModal: React.FC<NativeModalProps> = ({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const descriptionId = useId();
+
+  // Native <dialog> already makes the rest of the page inert; lock page scroll
+  // as well so wheel/touch overscroll cannot move the backdrop content.
+  useScrollLock(open);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -77,6 +82,7 @@ export const NativeModal: React.FC<NativeModalProps> = ({
       }}
       className={cn(
         'w-full rounded-xl border border-hairline-strong bg-raised p-0 text-ink shadow-modal backdrop:bg-canvas/80',
+        open && 'native-dialog-enter',
         className
       )}
     >

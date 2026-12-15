@@ -28,18 +28,21 @@
 | **ISSUE-020** | HIGH | Security / Billing | Unauthenticated `POST /api/billing/checkout` & Unvalidated Redirect URLs | **RESOLVED** | Added `requireAuth`, org/workspace membership check, Zod validation, and origin allowlist in `billing.ts` |
 | **ISSUE-021** | CRITICAL | Database / Security | Anonymous PostgREST reach to infrastructure tables + `auth.uid() IS NULL` escape | **RESOLVED** | Migration `0016` revokes `anon`/`authenticated` grants and enables RLS; guarded by `rls-coverage.test.ts` |
 | **ISSUE-022** | HIGH | API | Unauthenticated AI-spending `POST /api/diagnose/adhoc` | **RESOLVED** | `requireAuth` + shared DB rate limit; guarded by `adhoc-auth.test.ts` |
-| **ISSUE-023** | MEDIUM | Auth | Session JWT duplicated in `localStorage` | **ACTIVE** | SEC-004; cookie-only migration pending |
+| **ISSUE-023** | MEDIUM | Auth | Session JWT duplicated in `localStorage` | **RESOLVED** | Cookie-only browser flow; OAuth callback JSON has no token; legacy key purged/ignored; sign-out clears query cache (`auth.test.ts`, `auth.spec.ts`, `github-auth-sync.test.ts`) |
 | **ISSUE-024** | MEDIUM | Security | Default `hopper_app` password committed in migration `0008` | **ACTIVE** | SEC-003; rotate out-of-band, never edit applied migrations |
-| **ISSUE-025** | LOW | Security | No Content-Security-Policy | **ACTIVE** | SEC-006; add report-only CSP first |
-| **ISSUE-026** | MEDIUM | QA | Several authenticated routes (activity, investigations, trends, integrations, repo detail, security) lack dedicated browser tests | **PARTIALLY RESOLVED** | `full-stack-flows.spec.ts` now covers `/app/failures/:id`, `/app/settings/*`, `/app/integrations`, and `/app/settings/security` |
-| **ISSUE-027** | MEDIUM | Accessibility | No automated axe/contrast scan in CI | **ACTIVE** | P2-2 in the audit programme |
+| **ISSUE-025** | LOW | Security | No Content-Security-Policy | **RESOLVED** | Enforced CSP in `frontend/next.config.mjs` and API security headers; stale audit finding corrected |
+| **ISSUE-026** | MEDIUM | QA | Several authenticated routes (activity, investigations, trends, integrations, repo detail, security) lack dedicated browser tests | **RESOLVED** | `route-coverage.spec.ts` covers populated, empty, error, and sign-out states; `full-stack-flows.spec.ts` covers settings/billing/members/failure/telemetry |
+| **ISSUE-027** | MEDIUM | Accessibility | No automated axe/contrast scan in CI | **RESOLVED** | `@axe-core/playwright` + `a11y.spec.ts` scan login, overview, and settings on desktop/mobile; three label/name mismatches fixed |
 | **ISSUE-028** | CRITICAL | Security / API | Fail-open `else { hasAccess = true; }` branches when `workspace_id` was `NULL` across `dashboard.ts`, `repositories.ts`, `signatures.ts`, and `billing.ts` | **RESOLVED** | Replaced with fail-closed `tenant-access.ts` checks (`canAccessOrganization`, `canAccessRepository`); guarded by `security-tenant-isolation.test.ts` + `full-stack-integration.test.ts` |
 | **ISSUE-029** | MEDIUM | API / Frontend | Disconnected `/app/failures/:id`, `GET /api/organizations`, signature hash routing (`22P02` UUID error), and read-only Settings/Billing/Members pages | **RESOLVED** | Added `failures.ts`, `organizations.ts`, `telemetry.ts`, hash lookup in `signatures.ts`, and wired all corresponding UI forms and modals |
 | **LIMIT-001** | LOW | Deployment | Vercel Hobby Cron Frequency Limited to Daily | **ACTIVE** | Backstop only; primary path is push delivery |
 | **LIMIT-002** | LOW | Queue | Vercel Queues Lacks Native Dead-Letter Queue | **ACTIVE** | Application-level DLQ in PostgreSQL |
 | **LIMIT-003** | LOW | Dev / CI | Local Offline Runs Rely on Mock AI by Default | **ACTIVE** | By design; live keys optional |
 | **LIMIT-004** | LOW | Deployment Docs | `docs/deployment/` Describes Retired Vite/Serverless Setup | **ACTIVE** | Rewrite to multi-service `vercel.json` architecture pending |
-| **LIMIT-005** | MEDIUM | Database / Ops | No backup/restore drill; retention policy added for telemetry/audit/AI gateway (`0017`), backup/restore drill still pending | **PARTIALLY RESOLVED** | `0017` adds 90d bounded pruning in `/api/cron/queue-drain`; platform PITR + recorded restore drill still pending |
+| **LIMIT-005** | MEDIUM | Database / Ops | Production backup/PITR not verified; local restore drill and extended retention completed | **PARTIALLY RESOLVED** | `0017`/`0021` add bounded 90-day pruning; local `pg_dump`/`pg_restore` drill recorded in `docs/operations/OPERATIONAL_RUNBOOK.md` §5 (202 ms / 531 ms, 38 tables, 38 RLS). Production Supabase PITR/RTO remains blocked on credentials |
+| **LIMIT-006** | MEDIUM | Security / Database | Pooled API queries do not set a JWT claim, so PostgreSQL RLS is not the API authorization boundary | **ACCEPTED RISK (documented)** | API routes enforce workspace membership; RLS blocks cross-tenant assigned rows when a claim is present. Do not claim kernel-level RLS for API queries. See `docs/security/SECURITY_OVERVIEW.md` §3 |
+| **LIMIT-007** | LOW | Frontend | List filters/search/pagination are local state, not URL state | **ACTIVE** | P2 task; `useSearchParams` exists but is not yet adopted for Activity/Diagnoses/Repositories/Trends |
+| **LIMIT-008** | LOW | Operations | Metrics alerts have no delivery channel (email/Slack/PagerDuty) | **ACTIVE** | `/api/metrics` computes alerts; production alert routing is a P1 task |
 
 ---
 
@@ -65,10 +68,10 @@
 - **Impact:** Following those guides would misconfigure a deployment; the authoritative config is the root `vercel.json` and `docs/architecture/SYSTEM_OVERVIEW.md`.
 - **Mitigation:** Treat the deployment guides as historical until rewritten; `VERCEL_MIGRATION_EXECUTION.md` is an execution record and stays as-is.
 
-### LIMIT-005: No Backup, Restore or Retention Policy
-- **Description:** Backups depend entirely on the hosting platform. No restore drill has been executed and no retention job exists for `ai_gateway_requests`, `github_integration_audit_events` or `diagnostic_reports`; only queue coordination rows are pruned (24 h).
-- **Impact:** Recovery time/point objectives are undefined and unproven; storage grows without a documented policy.
-- **Mitigation:** P1-1 in `docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md` — define RPO/RTO, schedule backups + PITR, execute one recorded restore drill, then add retention jobs.
+### LIMIT-005: Production Backup/PITR Not Verified
+- **Description:** A local disposable restore drill passed on December 15, 2026, and `0017`/`0021` provide bounded 90-day retention for telemetry, audit, AI gateway, GitHub audit, dead-letter, and stale rate-limit rows. Production Supabase PITR, credential recovery, and RTO under production volume are not verified.
+- **Impact:** Production RPO/RTO remain unproven; storage growth is bounded but not contractually configured per tenant.
+- **Mitigation:** Execute the production restore procedure in `docs/operations/OPERATIONAL_RUNBOOK.md` §5 when Supabase access exists; record actual RPO/RTO and integrity checks.
 
 ---
 

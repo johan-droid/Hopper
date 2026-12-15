@@ -70,6 +70,15 @@ jobs:
       - name: Frontend typecheck
         run: npm --prefix frontend run lint
 
+      - name: Verify browser auth tokens are not persisted
+        run: |
+          set -euo pipefail
+          if grep -rnE "(local|session)Storage\.setItem\(['\"]hopper_auth_token" frontend/src; then
+            echo "::error::Browser session tokens must not be persisted to web storage"
+            exit 1
+          fi
+          echo "No browser session token persistence found."
+
       - name: Run database migrations
         run: npm --prefix backend run migrate
 
@@ -184,7 +193,7 @@ jobs:
           SELECT to_regclass('public.workspace_audit_logs');
           SELECT to_regclass('public.system_telemetry_events');
           SELECT to_regclass('public.hopper_revoked_tokens');
-          SELECT proname FROM pg_proc WHERE proname IN ('hopper_claim_jobs','hopper_consume_rate_limit','hopper_prune_operational_records');
+          SELECT proname FROM pg_proc WHERE proname IN ('hopper_claim_jobs','hopper_consume_rate_limit','hopper_prune_operational_records','hopper_prune_extended_records');
           SELECT indexname FROM pg_indexes WHERE indexname = 'idx_failure_signatures_embedding_hnsw';
           SQL
 

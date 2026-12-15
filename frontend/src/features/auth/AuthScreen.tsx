@@ -7,7 +7,6 @@ import { Github, Loader2, Moon, Sun } from 'lucide-react';
 import { HopperBadge, HopperMark } from '../marketing/brand';
 import { initiateGitHubOAuth } from './useSession';
 
-const SESSION_TOKEN_KEY = 'hopper_auth_token';
 const THEME_KEY = 'hopper_auth_theme';
 
 type AuthTheme = 'light' | 'dark';
@@ -99,11 +98,11 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
         }
         return res.json();
       })
-      .then((data: { token?: string }) => {
-        if (!data.token) {
-          throw new Error('No session token returned from GitHub authorization.');
+      .then((data: { success?: boolean }) => {
+        if (data && data.success === false) {
+          throw new Error('GitHub authorization did not establish a session.');
         }
-        localStorage.setItem(SESSION_TOKEN_KEY, data.token);
+        // The backend set the HttpOnly `hopper_session` cookie; never persist a token in JS storage.
         window.location.replace(redirectRef.current);
       })
       .catch((err: Error) => {

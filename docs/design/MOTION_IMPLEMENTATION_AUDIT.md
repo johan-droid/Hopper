@@ -1,7 +1,7 @@
 # Hopper Motion — Implementation Audit
 
 > **Method:** every classification below comes from reading the current source on `main` and, where stated, a Playwright run against the production build.
-> **Baseline commit:** `a11d2b9` (marketing/auth motion) plus the audit branch.
+> **Baseline:** `main` after the December 15, 2026 remediation pass.
 > **Classification key:** ✅ implemented + runtime verified · 🟡 implemented, not runtime verified · 🟠 partial · ❌ missing · 🔴 broken.
 
 A component is only ✅ when a behavioural assertion (state, attribute, focus, computed style) passed in a browser. Class-presence checks do not count.
@@ -55,6 +55,7 @@ A component is only ✅ when a behavioural assertion (state, attribute, focus, c
 | Component | Source | State | Evidence |
 |---|---|---|---|
 | Dialog | `ui/Dialog.tsx` | ✅ | `motion.spec.ts` — enter/exit presence, backdrop, focus trap, Escape, focus restore, body scroll locked and restored. |
+| Native dialog | `ui/NativeModal.tsx` | ✅ | `full-stack-flows.spec.ts` — body scroll locked while open, restored on close, native dialog enter animation class applied. |
 | Command palette | `ui/CommandPalette.tsx` | ✅ | `motion.spec.ts` — opens, Escape closes, scroll lock released, focus restored. |
 | Toasts | `ui/feedback.tsx` | ✅ | `motion.spec.ts` — toast appears, announces, auto-dismisses. |
 | Tooltips | `ui/Tooltip.tsx` | ✅ | Focus/hover driven; covered by app-shell interactions. |
@@ -70,6 +71,8 @@ A component is only ✅ when a behavioural assertion (state, attribute, focus, c
 | Marketing page had no entrance/scroll language and the hero illustration was static. | Shared `.seq-enter`/`Reveal` primitives, staged demonstration, sticky header, animated drawer, FAQ accordion. |
 | Auth screen was static and had no state feedback. | Entrance sequence plus redirecting/exchanging/success/error states without touching OAuth. |
 | Landing anchor targets hid under the fixed header. | `scroll-margin-top` on `section[id]`. |
+| Native `<dialog>` modals did not lock background scroll or animate on open. | `NativeModal` now locks scroll, restores it, and applies the `native-dialog-enter` animation (asserted in `full-stack-flows.spec.ts`). |
+| Buttons did not expose busy state to assistive tech during async work. | `Button` now sets `aria-busy` when loading. |
 
 ## 6. Remaining limitations (not defects hidden)
 

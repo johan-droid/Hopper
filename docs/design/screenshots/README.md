@@ -65,4 +65,4 @@ Each capture ran with `colorScheme: dark`, `timezoneId: UTC`, and asserted
 - The only console errors reported were the 404 document request made by the
   not-found page itself, which is the page under test.
 - Behaviour (navigation, menus, dialogs, keyboard and reduced motion, filters,
-  toasts) is covered separately by `frontend/e2e/*.spec.ts`: 59 passed, 1 skipped.
+  toasts) is covered separately by `frontend/e2e/*.spec.ts`: 105 passed, 1 skipped.

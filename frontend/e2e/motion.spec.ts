@@ -24,28 +24,9 @@ const SESSION = {
 };
 
 const seedAuthenticatedShell = async (page: Page) => {
-  const token = [
-    Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url'),
-    Buffer.from(
-      JSON.stringify({
-        sub: SESSION.user.id,
-        login: 'octocat',
-        email: SESSION.user.email,
-        name: 'Octo Cat',
-        exp: Math.floor(Date.now() / 1000) + 3600,
-      })
-    ).toString('base64url'),
-    'e2e',
-  ].join('.');
-
-  await page.addInitScript(
-    ({ session, token }) => {
-      window.localStorage.setItem('hopper.auth', JSON.stringify(session));
-      window.localStorage.setItem('hopper_auth_token', token);
-      window.localStorage.setItem('hopper_onboarding_welcome_dismissed', 'true');
-    },
-    { session: SESSION, token }
-  );
+  await page.addInitScript(() => {
+    window.localStorage.setItem('hopper_onboarding_welcome_dismissed', 'true');
+  });
 
   await page.route('**/api/**', async (route) => {
     const url = route.request().url();

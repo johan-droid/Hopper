@@ -34,9 +34,10 @@ const IntegrationsPage: React.FC = () => {
   const telemetryQuery = useTelemetryOverviewQuery(workspaceId);
   const orgsQuery = useOrganizationsQuery(workspaceId);
   const telemetry = telemetryQuery.data;
-  const orgCount = orgsQuery.data?.organizations.length ?? 0;
+  const orgCount = orgsQuery.data?.organizations.length;
 
   const dependency = (key: 'database' | 'coordination' | 'queue') => health?.dependencies?.[key];
+  const queueDependency = dependency('queue');
 
   const rows: Array<{
     name: string;
@@ -73,8 +74,12 @@ const IntegrationsPage: React.FC = () => {
       state: dependency('queue')?.isHealthy ? 'verified' : 'unverified',
       detail: telemetry
         ? `Pending: ${formatNumber(telemetry.queue.pending)}, Processing: ${formatNumber(telemetry.queue.processing)}, Completed: ${formatNumber(telemetry.queue.completed)}, Dead letters: ${formatNumber(telemetry.queue.deadLetters)}.`
-        : dependency('queue')?.isHealthy
-          ? `Transport ${dependency('queue')?.backend ?? 'postgres'}, ${formatNumber(dependency('queue')?.pending ?? 0)} pending`
+        : queueDependency?.isHealthy
+          ? `Transport ${queueDependency.backend ?? 'postgres'}, ${
+              queueDependency.pending !== undefined
+                ? `${formatNumber(queueDependency.pending)} pending`
+                : 'pending count not reported by health'
+            }`
           : 'Queue health is reported by the API; delivery requires the queue consumer on the deployed worker.',
     },
     {
@@ -94,11 +99,14 @@ const IntegrationsPage: React.FC = () => {
       name: 'GitHub App',
       purpose: 'Webhook ingress, installation tokens, PR comments',
       icon: GithubIcon,
-      state: orgCount > 0 ? 'verified' : 'unverified',
-      detail:
-        orgCount > 0
+      state: orgsQuery.isLoading ? 'unverified' : orgCount && orgCount > 0 ? 'verified' : orgsQuery.isError ? 'unavailable' : 'unverified',
+      detail: orgsQuery.isLoading
+        ? 'Loading linked GitHub organizations…'
+        : orgCount && orgCount > 0
           ? `${orgCount} linked GitHub ${orgCount === 1 ? 'organization' : 'organizations'} synced in this workspace.`
-          : 'Credentials are server-side only, so this page cannot read them. Confirm delivery in the GitHub App’s Recent Deliveries.',
+          : orgsQuery.isError
+            ? 'Organization inventory could not be loaded, so GitHub App installation status is unavailable.'
+            : 'No linked GitHub organizations synced yet. Credentials are server-side only; confirm delivery in the GitHub App’s Recent Deliveries.',
     },
     {
       name: 'Stripe',

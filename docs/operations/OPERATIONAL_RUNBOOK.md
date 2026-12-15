@@ -1,195 +1,250 @@
 # Hopper — Operational & Production Reliability Runbook
 
 **Service:** Hopper CI/CD Failure Diagnosis & Intelligence Platform  
-**Target Environment:** Production / Multi-Tenant Cloud & On-Premises  
-**Primary Architect:** Principal Systems & Infrastructure Architect  
-**Version:** 1.0.0-production-ready  
-**Last Updated:** November 2026  
+**Architecture:** Vercel multi-service (Next.js frontend + Express container API), PostgreSQL 16 + pgvector, PostgreSQL durable outbox + Vercel Queues  
+**Last Updated:** December 15, 2026  
+**Status:** Local operations verified; production deployment and live integrations remain blocked on external credentials.
 
 ---
 
-## 1. System Topology & Architectural Invariants
+## 1. System Topology & Invariants
 
-Hopper operates as a high-throughput, asynchronous failure intelligence platform consisting of four decoupled tiers:
-
-```
-[ GitHub Actions / Webhooks ]
-             │ (Sub-50ms HMAC-SHA256 Ingress)
-             ▼
-[ Express API Gateway Tier ] ────► [ Redis 7 / Token-Bucket Rate Limiter ]
-             │
-             │ (Job Dispatch)
-             ▼
-   [ BullMQ Job Queue ]
-             │
-             │ (Concurrent Worker Pool)
-             ▼
-   [ Hopper Engine Worker ] ─────► [ Claude 3.5 Haiku / AI Diagnosis Engine ]
-             │                            │
-             │                            │ ($500 Budget Cap & Moat Cache)
-             ▼                            ▼
-[ PostgreSQL 16 + pgvector ] ◄──── [ Cloud Moat Fingerprint Ledger ]
-             │
-             ▼
-[ GitHub PR Sticky Comments / Developer Workspace ]
+```text
+GitHub Actions webhook
+        │  HMAC-SHA256 verified, durable accept
+        ▼
+Express API (Vercel container) ──► PostgreSQL outbox (hopper_job_queue)
+        │                                  │
+        │                                  ▼
+        │                         Vercel Queues push / worker
+        │                                  │
+        │                                  ▼
+        │                    Parser → scrubber → fingerprinter
+        │                                  │
+        │                                  ▼
+        │                    AI gateway (Groq → NVIDIA NIM → Anthropic → OpenAI)
+        │                                  │
+        ▼                                  ▼
+Dashboard / API ◄──────────── PostgreSQL records + sticky PR comment
 ```
 
-### Critical Operational Invariants
-1. **Webhook Ingress Latency:** Must acknowledge GitHub webhooks in $< 50\text{ms}$ (measured baseline: $4.14\text{ms}$).
-2. **Strict Passive-Data Principle:** Logs inside `<UNTRUSTED_CI_LOG>` are strictly data; workers never execute shell commands, mutate repositories, or auto-apply fixes.
-3. **Secret Scrubbing Before Egress:** High-entropy tokens, passwords, and private keys are scrubbed before logs reach AI models or database storage.
-4. **Deterministic Fallback:** If the external AI provider is unavailable, times out, or fails authentication, the engine falls back immediately ($0.2\text{ms}$) to deterministic pattern synthesis without failing CI pipelines.
-5. **Commercial Safeguard:** Paid monetization is strictly deferred; no live checkout sessions or credit card processing are permitted during the validation discovery phase.
+### Critical invariants
+
+1. **No silent job loss.** Webhook acceptance writes to the durable outbox in the same transaction as delivery deduplication. Terminal failures land in `hopper_job_dead_letters`.
+2. **Secrets before egress.** `SecretScrubber` runs before persistence and before any model call.
+3. **Evidence over invention.** AI output is validated; deterministic fallback is labelled `isFallback` and never presented as a live model diagnosis.
+4. **Tenant isolation.** Every API query is authorized against workspace membership. Database RLS is defense-in-depth for Supabase/PostgREST roles; pooled backend queries do not set a JWT claim.
+5. **Production fails closed.** `AI_PROVIDER=mock` is rejected in production; missing Stripe configuration returns `503`; missing mandatory secrets prevent startup.
+6. **No retired infrastructure.** Redis, BullMQ, Cloudflare Workers/Pages, Wrangler, and Cloudflare Workers AI are not part of the runtime.
 
 ---
 
 ## 2. Infrastructure Pre-Flight & Health Checks
 
-### Required Dependencies
-- **PostgreSQL:** Version 16+ with extensions `uuid-ossp` and `vector` (pgvector).
-- **Redis:** Version 7+ (used for webhook deduplication, token-bucket rate limiting, BullMQ queue, and matrix burst locks).
-- **Node.js:** Version 20.x or 22.x LTS.
+### Required dependencies
 
-### Quick Health Verification Commands
+- PostgreSQL 16+ with `pgvector` (Supabase in production; Docker locally).
+- Node.js 20+ (local verification used Node 24).
+- Vercel project with the multi-service `vercel.json` configuration.
+- GitHub App credentials, Stripe credentials, and at least one live AI provider key for production.
+
+### Health and metrics
+
 ```bash
-# 1. Probe API Gateway, DB pool, and Redis connectivity
+# Public liveness/readiness (DB, coordination, queue probes)
 curl -s http://localhost:3000/api/health | jq .
 
-# 2. Check Redis ping and memory consumption
-docker exec -i hopper-redis redis-cli ping
-docker exec -i hopper-redis redis-cli info memory
+# Protected operational metrics (requires METRICS_TOKEN or CRON_SECRET)
+curl -s -H "Authorization: Bearer $METRICS_TOKEN" \
+  http://localhost:3000/api/metrics | jq .
 
-# 3. Check PostgreSQL connection pool and pgvector extension
-docker exec -i hopper-postgres psql -U postgres -d hopper_db -c "SELECT extname, extversion FROM pg_extension WHERE extname IN ('uuid-ossp', 'vector');"
+# PostgreSQL + pgvector
+docker exec -i hopper-postgres psql -U postgres -d hopper_db \
+  -c "SELECT extname, extversion FROM pg_extension WHERE extname = 'vector';"
+
+# Queue and dead-letter depth
+docker exec -i hopper-postgres psql -U postgres -d hopper_db \
+  -c "SELECT status, count(*) FROM hopper_job_queue GROUP BY status ORDER BY status;" \
+  -c "SELECT count(*) AS dead_letters FROM hopper_job_dead_letters;"
 ```
+
+`/api/metrics` returns process HTTP latency/status counts, database health, queue depth, dead letters, 24-hour AI gateway totals, computed alerts, and **proposed** SLO targets. It fails closed with `503` when no token is configured and `401` for an invalid bearer.
 
 ---
 
 ## 3. Database Migration & Schema Maintenance
 
-Hopper uses sequential idempotent migrations managed by `backend/src/db/migrator.ts`.
+Migrations are forward-only and idempotent; `backend/src/db/migrator.ts` applies every `.sql` file in order. Do not edit an applied migration.
 
-### Migration Execution
 ```bash
-# Apply all pending migrations in order
 npm --prefix backend run migrate
-
-# Run database tests to verify DDL integrity
 npm --prefix backend test tests/migrations.test.ts
 ```
 
-### Migration History
-1. `0001_initial_schema.sql`: Core tables (`organizations`, `repositories`, `failure_signatures`, `workflow_failures`, `diagnostic_reports`).
-2. `0002_hnsw_index.sql`: Approximate Nearest Neighbor vector search on failure embeddings.
-3. `0004_workspace_tables.sql`: Multi-tenant workspace entities (`user_profiles`, `workspaces`, `workspace_members`).
-4. `0005_rls_policies.sql`: Row-Level Security isolation across tenants and workspaces.
-5. `0006_fix_rls_security_definer.sql`: Non-recursive workspace resolution helpers.
-6. `0007_link_workspace_organizations.sql`: Unified bridge linking GitHub organizations to workspace tenancies with automatic repository inheritance.
+Current range: `0001` through `0021_extended_operational_retention.sql`.
+
+Key milestones:
+
+- `0004`: workspace tables, membership role check, unique membership.
+- `0005`/`0006`: RLS policies and non-recursive workspace helpers.
+- `0008`: dedicated `hopper_app` runtime role and RLS hardening.
+- `0010`: durable queue, dead letters, coordination locks.
+- `0011`: denormalized `workspace_id` on leaf tables.
+- `0016`: anonymous/authenticated grants revoked; infrastructure tables covered by RLS.
+- `0017`/`0018`: audit/telemetry retention and revoked-token cleanup.
+- `0019`/`0020`: feedback/security disclosures and auth identity linking.
+- `0021`: extended retention for GitHub integration audit events, dead letters, and stale rate-limit rows; adds supporting indexes and `hopper_prune_extended_records(INT)`.
+
+Retention is invoked by the authenticated cron drain (`/api/cron/queue-drain`) with a 90-day default. The function deletes in bounded batches (2,000 rows per table per call).
 
 ---
 
-## 4. Incident Response & Troubleshooting Playbooks
+## 4. Incident Response Playbooks
 
-### Playbook 1: GitHub Webhook Rejection (401 / 429 / 503)
+### Playbook 1: GitHub webhook rejection (401 / 429 / 503)
 
-**Symptoms:**
-- GitHub Actions webhook delivery logs report HTTP 401 Unauthorized or HTTP 429 Too Many Requests.
-- PR sticky comments are not appearing on failing builds.
-
-**Triage Steps:**
-1. Check webhook signature secret:
-   ```bash
-   # Ensure GITHUB_APP_WEBHOOK_SECRET matches GitHub App settings
-   docker exec -i hopper-api printenv GITHUB_APP_WEBHOOK_SECRET | wc -c
+1. Verify `GITHUB_APP_WEBHOOK_SECRET` matches the GitHub App configuration.
+2. Check the database-backed rate limiter:
+   ```sql
+   SELECT * FROM hopper_rate_limits ORDER BY updated_at DESC LIMIT 10;
    ```
-2. Verify Redis tenant rate limiter:
-   - Hopper restricts each tenant to 120 requests/minute.
-   - Inspect active rate keys in Redis:
-     ```bash
-     docker exec -i hopper-redis redis-cli keys "rate:*"
-     ```
-   - If a misconfigured CI matrix is flooding webhooks, temporarily raise the limit or clear the specific key:
-     ```bash
-     docker exec -i hopper-redis redis-cli del "rate:acme-corp"
-     ```
-3. Check delivery replay deduplication:
-   - Replay protection deduplicates `x-github-delivery` for 24 hours. Duplicate webhook deliveries will receive `{ "status": "duplicate_ignored" }` with HTTP 200, which is normal.
+3. Check delivery deduplication:
+   ```sql
+   SELECT delivery_id, received_at FROM hopper_webhook_deliveries
+   ORDER BY received_at DESC LIMIT 10;
+   ```
+   A duplicate delivery returns HTTP 200 with `duplicate_ignored`; this is expected.
+4. If the API is returning `503`, inspect `/api/health` and the API logs for database/coordination failures.
+
+### Playbook 2: AI provider outage or degradation
+
+1. Inspect `/api/metrics` → `aiGateway24h` and `alerts` for failure rate/latency.
+2. Check circuit breakers:
+   ```sql
+   SELECT provider_id, state, consecutive_failures, last_failure_at
+   FROM ai_circuit_breakers ORDER BY provider_id;
+   ```
+3. The gateway fails over across configured providers. If all fail, deterministic diagnosis is returned with `isFallback: true`; the UI labels it explicitly.
+4. Verify provider keys are server-side only. Never expose them to the browser or logs.
+5. In production, `AI_PROVIDER=mock` is rejected at startup; do not attempt to “fix” an outage by selecting mock.
+
+### Playbook 3: Queue stalls, expired leases, or dead letters
+
+1. Inspect queue state:
+   ```sql
+   SELECT status, count(*), min(created_at) AS oldest
+   FROM hopper_job_queue GROUP BY status;
+   ```
+2. Inspect expired locks and dead letters:
+   ```sql
+   SELECT * FROM hopper_diagnosis_locks WHERE expires_at < NOW();
+   SELECT id, job_id, queue_name, attempts, last_error, created_at
+   FROM hopper_job_dead_letters ORDER BY created_at DESC LIMIT 20;
+   ```
+3. Run the authenticated backstop drain:
+   ```bash
+   curl -s -H "Authorization: Bearer $CRON_SECRET" \
+     https://<host>/api/cron/queue-drain | jq .
+   ```
+   The response includes `reaped`, `claimed`, `completed`, `failed`, `deferred`, `retentionPruned`, `extendedRetentionPruned`, queue metrics, and dead-letter count.
+4. Re-drive a dead letter only after identifying the root cause; preserve the original payload and error for audit.
+
+### Playbook 4: PostgreSQL connection pool saturation
+
+1. Check active connections and long-running queries:
+   ```sql
+   SELECT count(*), state FROM pg_stat_activity GROUP BY state;
+   SELECT pid, now() - query_start AS duration, query
+   FROM pg_stat_activity WHERE state <> 'idle'
+   ORDER BY duration DESC LIMIT 5;
+   ```
+2. Keep the application pool below PostgreSQL `max_connections` (default 100).
+3. Check `/api/metrics` for database latency and HTTP 5xx alerts.
+
+### Playbook 5: Suspected cross-tenant access
+
+1. Treat as a security incident; preserve logs and request ids.
+2. Verify the route uses `tenant-access.ts` checks and workspace-scoped queries.
+3. Run the tenant isolation suites:
+   ```bash
+   npm --prefix backend test tests/security-tenant-isolation.test.ts tests/rls-coverage.test.ts
+   ```
+4. Do not rely on frontend route guards as a security boundary.
 
 ---
 
-### Playbook 2: AI Provider Downtime / Anthropic Outage
+## 5. Backup, Restore, and Disaster Recovery
 
-**Symptoms:**
-- Worker logs report `[AI] Anthropic provider failed... Falling back to deterministic analysis`.
-- Telemetry shows `provider: 'deterministic'` with `isFallback: true`.
+### Proposed objectives (not yet production-verified)
 
-**Resolution & Invariant:**
-- **Zero CI Interruption:** The diagnostic engine automatically switches to deterministic rule-based analysis. Diagnoses continue to be produced and posted in $<1\text{ms}$.
-- Verify provider credentials:
-  ```bash
-  # Check if ANTHROPIC_API_KEY is configured and valid
-  docker exec -i hopper-api printenv ANTHROPIC_API_KEY | cut -c 1-10
-  ```
-- If Anthropic rate limits (429) persist:
-  - The monthly \$500 budget cap controller rejects outbound paid calls once the application-side ceiling is reached, automatically preserving deterministic triage.
+- **RPO:** ≤ 24 hours for standard plans; ≤ 5 minutes with Supabase PITR.
+- **RTO:** ≤ 1 hour for a full restore into a replacement database.
+- **Backups:** daily automated snapshots plus provider PITR where available.
+- **Retention:** align backup retention with the 90-day operational retention policy and contractual requirements.
 
----
+### Local restore drill — December 15, 2026 (executed)
 
-### Playbook 3: BullMQ Worker Stalls or Parallel Matrix Deadlock
+Command shape:
 
-**Symptoms:**
-- Jobs accumulate in `waiting` state in BullMQ.
-- Worker logs show `DelayedError` loops.
+```bash
+docker exec hopper-postgres pg_dump -U postgres -d hopper_db -Fc -f /tmp/hopper_drill.dump
+docker exec hopper-postgres psql -U postgres -d postgres -c "CREATE DATABASE hopper_restore_drill;"
+docker exec hopper-postgres pg_restore -U postgres -d hopper_restore_drill --no-owner --no-privileges /tmp/hopper_drill.dump
+```
 
-**Root Cause:**
-- Parallel matrix builds with identical failure signatures compete for the matrix burst lock (`lock:diagnose:<repoId>:<signatureHash>`) so only one LLM call is paid for while others read the cached result.
+Measured result against the local development database:
 
-**Triage Steps:**
-1. Inspect Redis queue lengths:
-   ```bash
-   docker exec -i hopper-redis redis-cli llen "bull:ci-workflow-jobs:wait"
-   docker exec -i hopper-redis redis-cli zcard "bull:ci-workflow-jobs:delayed"
-   ```
-2. Inspect active diagnosis locks:
-   ```bash
-   docker exec -i hopper-redis redis-cli keys "lock:diagnose:*"
-   ```
-3. If an orphaned lock exists after an abrupt worker crash:
-   - Locks have an automatic 30-second TTL.
-   - If manual eviction is required:
-     ```bash
-     docker exec -i hopper-redis redis-cli del "lock:diagnose:<repoId>:<signatureHash>"
-     ```
+| Check | Result |
+|---|---|
+| Dump time | 202 ms |
+| Restore time | 531 ms |
+| Dump size | 594,328 bytes |
+| Public tables restored | 38 |
+| RLS-enabled tables | 38 |
+| `pgvector` extension | present |
+| `hopper_prune_extended_records` | present |
+| Row counts | workspaces 899, repositories 158, workflow_failures 79, diagnostic_reports 79 |
 
----
+The disposable database and dump were removed after verification. This proves the dump/restore procedure and schema integrity on local PostgreSQL; it does **not** prove production Supabase PITR, credential recovery, or RTO under production volume. Those remain blocked on production access.
 
-### Playbook 4: PostgreSQL Connection Pool Saturation
+### Production restore procedure (to execute when access exists)
 
-**Symptoms:**
-- `/api/health` reports status `degraded`.
-- Error logs report `remaining connection slots are reserved for non-replication superuser connections`.
-
-**Triage Steps:**
-1. Check active database connections:
-   ```bash
-   docker exec -i hopper-postgres psql -U postgres -d hopper_db -c "SELECT count(*), state FROM pg_stat_activity GROUP BY state;"
-   ```
-2. Inspect long-running or stalled queries:
-   ```bash
-   docker exec -i hopper-postgres psql -U postgres -d hopper_db -c "SELECT pid, now() - query_start AS duration, query FROM pg_stat_activity WHERE state != 'idle' ORDER BY duration DESC LIMIT 5;"
-   ```
-3. Ensure pool limits in `backend/src/db/client.ts` do not exceed PostgreSQL `max_connections` (default: 100).
+1. Create an isolated replacement database/project.
+2. Restore the latest snapshot or PITR point.
+3. Run `npm --prefix backend run migrate` to confirm schema compatibility.
+4. Verify `/api/health`, `/api/metrics`, queue depth, and a read-only tenant query.
+5. Rotate any credentials exposed during the incident.
+6. Record actual RPO/RTO and integrity checks in this runbook.
 
 ---
 
-## 5. Routine Verification & Operational Commands
+## 6. Observability and SLOs
 
-| Task | Command | Expected Output |
+- **Structured logs:** one JSON line per API request (`event: http_request`, request id, method, path, status, duration). Query strings and bodies are not logged.
+- **Metrics:** `/api/metrics` (protected) exposes process HTTP metrics, DB health, queue/dead-letter depth, AI gateway 24h totals, and alerts.
+- **Correlation:** `x-request-id` is returned on responses and included in logs.
+- **Proposed SLOs:** API availability 99.5% rolling 30 days; webhook durable-accept p95 < 500 ms; queue processing age p95 < 5 minutes; zero silent job loss; zero cross-tenant exposure. These are targets, not measured guarantees.
+- **Alerting:** the metrics payload computes warnings for failed jobs, dead letters, 5xx responses, AI failure rate, and database health. A production alert delivery channel (email/Slack/PagerDuty) is **not configured**; this is an open P1 task.
+
+---
+
+## 7. Routine Verification
+
+| Task | Command | Current result |
 |---|---|---|
-| Complete Backend Test Suite | `npm run test:backend` | 27 passed files, 150 passed tests |
-| Complete Frontend Test Suite | `npm run test:frontend` | 1 passed file, 9 passed tests |
-| Frontend Production Build | `npm --prefix frontend run build` | Built in ~3.16s (0 errors) |
-| Backend TypeScript Lint | `npm --prefix backend run lint` | 0 errors (Exit code 0) |
-| 50-Case AI Evaluation | `npx tsx backend/src/lib/ai/evaluation/run-baseline.ts` | 100% Category, 100% Schema |
-| Performance Microbenchmarks | `npm --prefix backend test tests/performance-benchmark.test.ts` | All benchmarks green |
+| Backend typecheck | `npm --prefix backend run lint` | clean |
+| Frontend typecheck | `npm --prefix frontend run lint` | clean |
+| Backend tests | `npm test` | 54 files / 385 tests passed |
+| Frontend tests | `npm run test:frontend` | 7 files / 62 tests passed |
+| Browser E2E | `npm --prefix frontend run test:e2e` | 105 passed, 1 skipped |
+| Production build | `npm run build` | clean |
+| Migration idempotency | `npm --prefix backend run migrate` ×2 | clean |
+| Environment preflight | `npm run doctor` | run before deployment |
 
+---
+
+## 8. Deployment and Rollback
+
+- Deployment is performed by Vercel Git integration; CI is verification-only.
+- Rollback: use `docs/deployment/VERCEL_ROLLBACK_RUNBOOK.md`; do not rewrite published git history.
+- Production deployment, live GitHub App/Stripe/AI calls, and Supabase PITR remain **BLOCKED** on external credentials and approval.

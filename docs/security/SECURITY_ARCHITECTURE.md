@@ -8,7 +8,7 @@
 
 ## 1. Platform & Trust Boundaries
 
-Hopper operates on Vercel Multi-Service (`vercel.json`) with Next.js `16.5.0` App Router (`frontend/`), Express `4.21` (`backend/`), and PostgreSQL 16 + `pgvector` (Migrations `0001`–`0018`, `FORCE ROW LEVEL SECURITY`). Retired systems (Redis, BullMQ, Cloudflare Workers/Pages, Wrangler) remain absent and enforced by CI guards.
+Hopper operates on Vercel Multi-Service (`vercel.json`) with Next.js `16.5.0` App Router (`frontend/`), Express `4.21` (`backend/`), and PostgreSQL 16 + `pgvector` (Migrations `0001`–`0021`, `FORCE ROW LEVEL SECURITY`). Retired systems (Redis, BullMQ, Cloudflare Workers/Pages, Wrangler) remain absent and enforced by CI guards.
 
 1. **Boundary A — Browser ↔ Next.js (`frontend/next.config.mjs`)**: Serves CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and production HSTS headers across `/(.*)`.
 2. **Boundary B — Browser / API Client ↔ Express (`backend/src/server/app.ts`)**:

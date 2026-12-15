@@ -50,7 +50,7 @@ The repository is structured as an npm workspaces monorepo:
 |---|---|---|
 | **Frontend** | Next.js 16 (App Router), React 19, Tailwind CSS, TanStack Query v5, Zustand | `frontend/` (entry: `frontend/app/layout.tsx`, `frontend/app/page.tsx`) |
 | **Backend API** | Node.js 20+, Express 4, TypeScript, Zod | `backend/` (entry: `backend/src/server/app.ts`, `backend/src/server/index.ts`) |
-| **Database & Search** | PostgreSQL 16 with `pgvector` extension (Supabase in production, Docker in dev) | `backend/supabase/migrations/0001_initial_schema.sql` .. `0016_*.sql` |
+| **Database & Search** | PostgreSQL 16 with `pgvector` extension (Supabase in production, Docker in dev) | `backend/supabase/migrations/0001_initial_schema.sql` .. `0021_*.sql` |
 | **Queue & Outbox** | PostgreSQL durable outbox (`hopper_job_queue`, `hopper_job_dead_letters`) + Vercel Queues push delivery | `backend/src/queue/` (`job-store.ts`, `consumer.ts`, `transport.ts`) |
 | **AI Intelligence** | Multi-provider Agentic AI Gateway: Groq (Primary), NVIDIA NIM (Secondary), Anthropic, OpenAI, Deterministic Fallback | `backend/src/lib/ai/gateway/`, `backend/src/lib/ai/diagnose.ts` |
 | **Agent Orchestrator** | 6-stage bounded diagnostic orchestrator with safe read-only tools and line-grounded validation | `backend/src/lib/ai/gateway/orchestration/` |
@@ -73,6 +73,8 @@ docs/
 │   ├── SYSTEM_OVERVIEW.md              # System topology, event flows, and delivery guarantees
 │   ├── ARCHITECTURE.md                 # Backend & frontend structural design and subsystems
 │   ├── DATA_MODEL.md                   # Complete database schema, ERD, RLS policies, functions
+│   ├── STATE_MANAGEMENT.md             # Server/client/auth/URL/form state ownership and cache lifecycle
+│   ├── DATA_PROVENANCE.md              # Real-data provenance matrix for every authenticated route
 │   ├── INTEGRATIONS.md                 # GitHub App, Stripe, Groq, NVIDIA NIM, Vercel, and AI providers
 │   └── AI_GATEWAY.md                   # Multi-provider AI gateway, routing, resilience, and orchestrator
 ├── development/
@@ -121,16 +123,19 @@ Every agent change must pass the following verification ladder before being cons
 # 1. Typecheck & static validation (backend + frontend)
 npm run lint
 
-# 2. Backend test suite (48 test files / 347 tests)
+# 2. Backend test suite (54 test files / 385 tests)
 npm test
 
-# 3. Frontend test suite (6 test files / 52 tests)
+# 3. Frontend test suite (7 test files / 62 tests)
 npm run test:frontend
 
 # 4. Production build check
 npm run build
 
-# 5. Full 8-stage SDLC lifecycle run (no root script; workspace command)
+# 5. Browser E2E (desktop + mobile, production build; 105 passed / 1 skipped)
+npm --prefix frontend run test:e2e
+
+# 6. Full 8-stage SDLC lifecycle run (no root script; workspace command)
 npm --prefix backend run lifecycle
 ```
 

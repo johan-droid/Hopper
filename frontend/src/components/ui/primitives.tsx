@@ -43,6 +43,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function 
     <button
       ref={ref}
       disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={cn(
         'inline-flex items-center justify-center rounded-md font-medium transition-[color,background-color,border-color,transform,box-shadow] duration-instant ease-standard',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
@@ -355,7 +356,7 @@ export const ErrorState: React.FC<{
     <div className="flex items-start gap-2">
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden />
       <div>
-        <p className="text-sm font-semibold text-ink">{title}</p>
+        <h2 className="text-sm font-semibold text-ink">{title}</h2>
         <p className="mt-0.5 text-xs leading-relaxed text-ink-secondary">{message}</p>
       </div>
     </div>

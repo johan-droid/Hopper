@@ -42,9 +42,9 @@ graph TD
 ## 2. Authentication & Session Management
 
 ### 2.1 Dual-Mode Authentication Architecture
-1. **Hopper Session JWTs:** Issued upon successful GitHub OAuth token exchange. Encodes verified user identity (`userId`, `username`, `currentWorkspaceId`) strictly without leaking upstream GitHub access tokens. Delivered to browsers via secure `HttpOnly; SameSite=Lax; Path=/` cookies (`hopper_session`) or `Authorization: Bearer <token>` headers.
-4. **Supabase Auth JWTs:** Fully supported for cloud-native installations. Verified via `SUPABASE_JWT_SECRET` (symmetric HS256) or `SUPABASE_JWT_PUBLIC_KEY` (asymmetric RS256/ES256).
-5. **Dual Storage Caveat (SEC-004):** the backend sets an HttpOnly cookie, but the client also persists `hopper_auth_token` in `localStorage` and sends it as a bearer token. Any XSS can read it. Cookie-only storage is tracked as P1-4 in `docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`.
+1. **Hopper Session JWTs:** Issued upon successful GitHub OAuth token exchange. Encodes verified user identity (`userId`, `username`, `currentWorkspaceId`) strictly without leaking upstream GitHub access tokens. Browser sessions are delivered only via secure `HttpOnly; SameSite=Lax; Path=/` cookies (`hopper_session`). Programmatic clients may use `Authorization: Bearer <token>`; the browser keeps such tokens in memory only.
+2. **Supabase Auth JWTs:** Fully supported for cloud-native installations. Verified via `SUPABASE_JWT_SECRET` (symmetric HS256) or `SUPABASE_JWT_PUBLIC_KEY` (asymmetric RS256/ES256).
+3. **No Browser Token Persistence (SEC-004 fixed):** the OAuth callback JSON returns no token; `localStorage` is never used for session JWTs; the legacy `hopper_auth_token` key is purged and ignored; Supabase session storage is tab-scoped `sessionStorage`. Sign-out clears the query cache, selected workspace, memory token, and session state.
 
 ### 2.2 Minimal OAuth Scope Enforcement & App Boundary
 GitHub OAuth is restricted to minimal identity scopes:
@@ -81,18 +81,15 @@ When Stripe credentials are not provisioned in production, `/api/billing/checkou
 
 ## 3. Multi-Tenant Isolation & Row-Level Security (RLS)
 
-Hopper guarantees that no tenant can inspect, modify, or delete another tenant's repositories, failure signatures, or diagnostic reports.
+Hopper guarantees tenant isolation through **API authorization as the primary boundary**, with PostgreSQL RLS as defense-in-depth for Supabase/PostgREST and any future claim-scoped access.
 
-### 3.1 PostgreSQL Engine Enforcement
+### 3.1 Authorization Boundary (honest)
+- **API authorization is primary:** every tenant query is scoped to the authenticated user's workspace and membership-checked (`requireWorkspaceRole`, repository scoping). Cross-tenant attempts are rejected by the API (`security-tenant-isolation.test.ts`, `authorization-matrix.test.ts`).
+- **Pooled API queries do not set a JWT claim.** The backend connects as `hopper_app` without `SET LOCAL app.current_user_id` / `app.current_workspace_id`, so PostgreSQL RLS does not scope ordinary API queries. Do not claim kernel-level RLS for the API path.
+- **RLS is defense-in-depth:** when a JWT claim is present (Supabase/PostgREST or a future per-request GUC), RLS blocks cross-tenant assigned rows. Runtime-role probes prove this behavior.
 - **`FORCE ROW LEVEL SECURITY`:** Enabled on all multi-tenant tables (`organizations`, `repositories`, `workspaces`, `workspace_members`, `failure_signatures`, `workflow_failures`, `diagnostic_reports`).
-- **Dedicated Runtime Role (`hopper_app`):** The application connects using a non-superuser database role. It cannot bypass RLS even if application code omits an explicit `WHERE` clause.
-- **Transaction-Local Scoping:** Every pooled connection sets tenant context within a local transaction:
-  ```sql
-  SET LOCAL app.current_user_id = '...';
-  SET LOCAL app.current_workspace_id = '...';
-  ```
-  Because context is set with `SET LOCAL`, it is automatically discarded when the transaction completes, preventing context leakage across pooled connections.
-- **Infrastructure RLS (`0016`):** `hopper_job_queue`, `hopper_job_dead_letters`, `hopper_webhook_deliveries`, `hopper_rate_limits`, `hopper_processed_events` and `hopper_diagnosis_locks` now have RLS enabled with `TO hopper_app` policies.
+- **Dedicated Runtime Role (`hopper_app`):** Non-superuser, `NOBYPASSRLS`; it cannot bypass RLS when a policy applies.
+- **Infrastructure RLS (`0016`):** `hopper_job_queue`, `hopper_job_dead_letters`, `hopper_webhook_deliveries`, `hopper_rate_limits`, `hopper_processed_events` and `hopper_diagnosis_locks` have RLS enabled with `TO hopper_app` policies.
 - **PostgREST Exposure Removed (`0016`):** All `public`-schema table, sequence and function grants are revoked from `anon` and `authenticated`, including default privileges. Supabase's public anon key can no longer read any table. Verified with `SET ROLE anon` probes (`42501`) and `backend/tests/rls-coverage.test.ts`.
 
 ### 3.2 Denormalized Leaf RLS
@@ -164,7 +161,10 @@ The full evidence-based review lives in [`docs/audit/SECURITY_AUDIT.md`](../audi
 | SEC-001 | Anonymous PostgREST access to infrastructure tables + `auth.uid() IS NULL` escape | Critical | **Fixed** in migration `0016` |
 | SEC-002 | Unauthenticated AI-spending `/api/diagnose/adhoc` | High | **Fixed** (auth + DB rate limit) |
 | SEC-003 | Default `hopper_app` password committed in migration `0008` | Medium | **Open** — rotate out-of-band |
-| SEC-004 | Session JWT duplicated in `localStorage` | Medium | **Open** — cookie-only pending |
+| SEC-004 | Session JWT duplicated in `localStorage` | Medium | **Fixed** — cookie-only, memory token, legacy purge |
 | SEC-005 | `?token=` login injection branch | Medium | **Fixed** (all URL-token handoffs removed; cookie-only callback) |
-| SEC-006 | No Content-Security-Policy | Low | **Open** — report-only CSP first |
+| SEC-006 | No Content-Security-Policy | Low | **Fixed** — enforced in Next config and API headers (finding was stale) |
 | SEC-007 | Error envelope missing top-level `requestId` | Low | **Fixed** |
+| SEC-009 | Production could run `AI_PROVIDER=mock` | High | **Fixed** — startup rejects it |
+| SEC-010 | Metrics endpoint could leak operational data | Medium | **Fixed** — bearer `METRICS_TOKEN`/`CRON_SECRET` |
+| SEC-011 | RLS is not the API authorization boundary | Medium | **Documented / accepted** — API authorization is primary; RLS is defense-in-depth |

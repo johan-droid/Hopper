@@ -31,20 +31,6 @@ async function setupFeedbackE2E(
   page: Page,
   options: { isFeedbackAdmin?: boolean; isSecurityReviewer?: boolean } = {}
 ) {
-  const token = [
-    Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url'),
-    Buffer.from(
-      JSON.stringify({
-        sub: USER_ID,
-        login: 'gracehopper',
-        email: SESSION.user.email,
-        name: 'Grace Hopper',
-        exp: Math.floor(Date.now() / 1000) + 3600,
-      })
-    ).toString('base64url'),
-    'e2e',
-  ].join('.');
-
   const submissions: any[] = [];
   const messagesBySub: Record<string, any[]> = {};
   const secReports: any[] = [
@@ -77,15 +63,13 @@ async function setupFeedbackE2E(
   ];
 
   await page.addInitScript(
-    ({ session, token: authToken, wsId }) => {
-      window.localStorage.setItem('hopper.auth', JSON.stringify(session));
-      window.localStorage.setItem('hopper_auth_token', authToken);
+    ({ wsId }) => {
       window.localStorage.setItem(
         `hopper_onboarding_state_v1:${wsId}`,
         JSON.stringify({ tourVersion: 1, status: 'completed', dismissedGuides: [] })
       );
     },
-    { session: SESSION, token, wsId: WS_ID }
+    { wsId: WS_ID }
   );
 
   await page.route('**/api/**', async (route) => {

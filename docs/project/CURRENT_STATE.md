@@ -11,7 +11,9 @@
 
 Hopper is a fully functional, verified, and architecturally consolidated multi-tenant CI/CD failure diagnosis engine. The core application logic, database schemas, background workers, security verifiers, and user interfaces are completed, typechecked, and verified by automated test suites.
 
-The local development environment is 100% self-contained (requiring only PostgreSQL 16 + pgvector via Docker). Application code and CI gates are complete. Production readiness is **not** established: deployment, live provider/integration runs, backup/restore and observability remain unverified. See `docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`.
+The local development environment is 100% self-contained (requiring only PostgreSQL 16 + pgvector via Docker). Application code and CI gates are complete. The December 2026 remediation pass closed the browser-token, production-mock-AI, route-coverage, accessibility, observability, retention, and local restore-drill gaps. Production readiness is **not** established: deployment, live provider/integration runs, production Supabase PITR, and alert delivery remain unverified. See `docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`.
+
+> **December 15, 2026 remediation update:** browser sessions are cookie-only (the OAuth callback JSON no longer returns a token; `localStorage` JWT is purged and ignored); sign-out clears the TanStack Query cache and selected workspace; production rejects `AI_PROVIDER=mock`; `/api/metrics` is protected and exposes real queue/DB/AI/HTTP telemetry; migration `0021` extends bounded retention; route-level Playwright and axe suites were added; a disposable PostgreSQL restore drill was executed. Verified counts: backend 54 files / 385 tests, frontend 7 files / 62 tests, Playwright 105 passed / 1 skipped, build clean.
 
 > **Architecture rollback (December 5, 2026):** the incomplete Cloudflare
 > Workers + Vite migration was reverted on branch `rollback/vercel-restore`
@@ -74,7 +76,7 @@ The local development environment is 100% self-contained (requiring only Postgre
 | **Agent Orchestrator** | **WORKING** | `backend/src/lib/ai/gateway/orchestration/` | 6-stage bounded workflow tested in `ai-gateway.test.ts` |
 | **Sticky PR Reporting** | **WORKING** | `backend/src/lib/github/pr-reporter.ts` | Comment upsert & gating tested in `pr-reporter.test.ts` |
 | **Workspaces & RBAC** | **WORKING** | `backend/src/server/routes/workspaces.ts` | Multi-tenant tests in `workspace-api.test.ts` |
-| **Row-Level Security (RLS)** | **WORKING** | `backend/supabase/migrations/0005`, `0011`, `0016`, `0017` | Cross-tenant rejection & fail-closed BOLA checks in `security-tenant-isolation.test.ts` + `full-stack-integration.test.ts`; RLS coverage + revoked `anon`/`authenticated` grants in `rls-coverage.test.ts` |
+| **Row-Level Security (RLS)** | **WORKING (defense-in-depth)** | `backend/supabase/migrations/0005`, `0011`, `0016`, `0017` | Cross-tenant rejection & fail-closed BOLA checks in `security-tenant-isolation.test.ts` + `full-stack-integration.test.ts`; RLS coverage + revoked `anon`/`authenticated` grants in `rls-coverage.test.ts`. Runtime-role tests set a JWT claim; pooled API queries do not, so API authorization is the primary boundary. |
 | **Single Failure & Org APIs** | **WORKING** | `backend/src/server/routes/{failures,organizations,signatures,dashboard}.ts`, `frontend/src/features/failures/FailureDetailPage.tsx` | Tenant-verified `GET /api/failures/:failureId`, `GET /api/organizations`, SHA-256 signature hash resolution, batched dashboard queries |
 | **Operational Telemetry & Audit** | **WORKING** | `backend/supabase/migrations/0017_audit_logs_and_telemetry.sql`, `backend/src/lib/telemetry/event-recorder.ts`, `backend/src/server/routes/telemetry.ts` | Scrubbed workspace telemetry + owner/admin-gated audit logs + 90-day cron pruning (`full-stack-integration.test.ts`) |
 | **Envelope Credential Encryption** | **WORKING** | `backend/src/lib/security/credential-crypto.ts` | AES-256-GCM authenticated encryption + key rotation verified in `full-stack-integration.test.ts` |
@@ -85,7 +87,9 @@ The local development environment is 100% self-contained (requiring only Postgre
 | **Marketing Landing Page** | **WORKING** | `frontend/src/features/marketing/` (sections in `landing/`, `tokens.css`, `landing.css`, `brand.tsx`) | Own brand surface: paper/forest/lime tokens scoped to `.hop-landing`, pixel grasshopper mark + wordmark + favicon/OG assets in `frontend/public/brand/`, hero specimen plate with the live `DiagnosisDemo`, `#security` section, pricing/FAQ/CTA/footer restyled; `sloplint --kept` 0 FAIL (1 pre-existing WARN), lint + vitest (58) + backend (375) + `next build` + Playwright (79) pass |
 | **Overview Dashboard (health-led)** | **WORKING** | `frontend/src/features/overview/OverviewPage.tsx`, `overview/health.ts`, `frontend/src/components/ui/Chart.tsx` | Graph-first redesign: health verdict + ring, area trend chart with 7/14/30-day window, stacked category band, repeat-signature meters; dependency-free SVG charts with sr-only data tables; verdict logic unit-tested in `health.test.ts`; tsc + vitest (43) + `next build` + Playwright app-shell/visual suites pass |
 | **Login Page (GitHub OAuth)** | **WORKING** | `frontend/app/login/page.tsx`, `frontend/src/features/auth/AuthScreen.tsx` (Next-native) | "Sign in with GitHub" over `/api/auth/github`, code exchange, sanitized redirect; public brand surface (paper/forest/lime, pixel grasshopper specimen panel) with a persisted white ↔ black theme toggle (View Transition circle reveal, reduced-motion fallback); tsc + vitest + Playwright pass |
-| **HttpOnly Cookie Sessions** | **WORKING** | `backend/src/server/routes/auth.ts`, `frontend/src/features/auth/useSession.ts` | Eliminates tokens in URL; verified cookie extraction |
+| **HttpOnly Cookie Sessions** | **WORKING** | `backend/src/server/routes/auth.ts`, `frontend/src/features/auth/useSession.ts`, `frontend/src/features/auth/tokenStore.ts` | Cookie-only browser flow; OAuth callback JSON carries no token; legacy localStorage JWT purged/ignored; sign-out clears query cache and workspace selection (`auth.test.ts`, `auth.spec.ts`, `github-auth-sync.test.ts`) |
+| **Protected Observability Metrics** | **WORKING** | `backend/src/server/routes/metrics.ts`, `backend/src/lib/observability/http-metrics.ts` | `/api/metrics` requires `METRICS_TOKEN`/`CRON_SECRET`; returns HTTP latency/status, DB health, queue/dead letters, AI gateway 24h, alerts, proposed SLOs (`metrics-api.test.ts`) |
+| **Extended Retention** | **WORKING** | `backend/supabase/migrations/0021_extended_operational_retention.sql`, `backend/src/lib/telemetry/event-recorder.ts` | Bounded 90-day pruning for GitHub audit events, dead letters, stale rate limits; invoked by cron (`cron-api.test.ts`) |
 | **Adaptive Onboarding & Tours** | **WORKING** | `backend/src/server/routes/onboarding.ts`, `backend/supabase/migrations/0015_onboarding_guidance_state.sql`, `frontend/src/features/onboarding/` | Welcome modal with pixel-art `HopperMark` & `~4 min` badge, 13-stage cross-route spotlight tour + context-aware completion screen, optional interactive checkpoints with skip, Settings → General tour restart card, keyboard nav (`ArrowRight`/`ArrowLeft`/`Escape`/`Tab`) with input guard, contextual first-visit banners (`ContextualGuideBanner`), real-state checklist, 14d/30d UTC suppression/expiry, user-isolated persistence including per-user in-progress tour step (`onboarding-api.test.ts`, `lifecycle.test.ts`, `onboarding.spec.ts`, `dashboard-transformation-and-tour.spec.ts`) |
 | **Billing Checkout Hardening** | **WORKING** | `backend/src/server/routes/billing.ts` | Auth + org membership + redirect origin validation (`billing-security.test.ts`) |
 | **Feedback & Security Disclosures** | **WORKING** | `backend/supabase/migrations/0019_feedback_and_security_disclosures.sql`, `backend/src/db/repositories/{feedback,security-report,notifications}.repository.ts`, `backend/src/server/routes/{feedback,security-reports,admin-feedback,admin-security-reports,notifications}.ts`, `frontend/src/features/feedback/*`, `frontend/app/{dashboard,admin}/feedback/page.tsx` | Magic-byte raster validation, idempotent submission, strict role separation (`is_feedback_admin` vs `is_security_reviewer` vs workspace admin), AES-256-GCM encrypted disclosures, internal note isolation, notifications & E2E (`feedback-and-security-disclosures.test.ts`, `diagnostics.test.ts`, `feedback-system.spec.ts`) |
@@ -118,17 +122,17 @@ The local development environment is 100% self-contained (requiring only Postgre
 ### 3.3 Automated Test Execution
 - **Backend Test Suite (`npm test`):**
   - Test runner: Vitest v2.1.9
-  - Result: **52 passed (52 test files)**
-  - Test count: **378 passed (378 tests)**
-  - Duration: ~34.0s
+  - Result: **54 passed (54 test files)**
+  - Test count: **385 passed (385 tests)**
+  - Duration: ~28.4s
 - **Frontend Test Suite (`npm run test:frontend`):**
   - Test runner: Vitest v2.1.9
   - Result: **7 passed (7 test files)**
-  - Test count: **61 passed (61 tests)**
-  - Duration: ~1.5s
+  - Test count: **62 passed (62 tests)**
+  - Duration: ~1.3s
 - **End-to-End Suite (`npm --prefix frontend run test:e2e`):**
   - Runner: Playwright (desktop 1440×900 + mobile 390×844 projects, production build via `next start`)
-  - Result: **89 passed, 1 skipped** (desktop-only skip) — public routes, auth, marketing motion, app shell, 13-stage onboarding tours with checkpoints & context-aware completion, multi-viewport dashboard sweep (`1440px`/`768px`/`320px`) with expanded desktop/mobile screenshot capture, feedback widget/center/admin triage/notifications, full-stack integrated settings/billing/members/failure/telemetry flows, motion suite, visual baselines (`dashboard-transformation-and-tour.spec.ts` + `feedback-system.spec.ts` + 8 existing specs)
+  - Result: **105 passed, 1 skipped** (desktop-only skip) — public routes, auth (including legacy-token purge), marketing motion, app shell, 13-stage onboarding tours, multi-viewport dashboard sweep, feedback/admin/notifications, full-stack settings/billing/members/failure/telemetry, route-level populated/empty/error/sign-out coverage (`route-coverage.spec.ts`), axe WCAG A/AA scans (`a11y.spec.ts`), motion suite, visual baselines
   - Baseline stability: Inter and JetBrains Mono are self-hosted through `next/font/local`, so screenshot metrics no longer depend on host fontconfig. Earlier CI runs failed only because the uninstalled `Inter` fell back to a wider host font.
 
 ### 3.3 Environment Preflight (`npm run doctor`)
@@ -147,7 +151,7 @@ The local development environment is 100% self-contained (requiring only Postgre
 
 ## 4. Production Release Blockers
 
-The application code is complete and the local gates are green, but the system is **not production-ready**: deployment, live integrations, backup/restore and observability are unverified. The GitHub Actions end-to-end job previously failed on three stale visual baselines; the font-metric root cause is fixed and all five CI jobs (quality gate, Playwright, migration idempotency, Vercel config, security) are green on `main` @ `6c6db25` (run 47489981989). See `docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md`.
+The application code is complete and the local gates are green, but the system is **not production-ready**: deployment, live integrations, production Supabase PITR, and alert delivery are unverified. A local disposable restore drill passed (202 ms dump, 531 ms restore, 38 tables, 38 RLS-enabled) and `/api/metrics` now exposes real operational telemetry; these prove the procedure and endpoint, not production recovery. See `docs/audit/ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md` and `docs/operations/OPERATIONAL_RUNBOOK.md` §5–§6.
 
 | Blocker ID | External Service | Required Configuration Keys | Impact if Unconfigured | Resolution |
 |---|---|---|---|---|
@@ -160,8 +164,8 @@ The application code is complete and the local gates are green, but the system i
 
 ## 5. Security Posture Assessment
 
-- **Authentication:** Dual-mode auth supporting Hopper session JWTs (with cryptographic HMAC-signed serverless state) and Supabase JWTs. Strict algorithm allowlisting (HS256, RS256, ES256).
-- **Tenant Isolation:** Enforced at the database engine level via PostgreSQL Row-Level Security (`FORCE ROW LEVEL SECURITY`) under the non-superuser `hopper_app` runtime role. Leaf tables (`failure_signatures`, `workflow_failures`, `diagnostic_reports`) include denormalized `workspace_id` for direct RLS enforcement. Migration `0016` revoked all `public`-schema grants from `anon`/`authenticated` and enabled RLS on the six infrastructure tables (queue, dead letters, webhook dedup, rate limits, processed events, diagnosis locks).
+- **Authentication:** Browser sessions are HttpOnly `hopper_session` cookies with HMAC-signed serverless OAuth state; programmatic tokens are memory-only. Supabase JWTs remain supported with strict algorithm allowlisting (HS256, RS256, ES256). The retired `hopper_auth_token` localStorage key is purged and never trusted.
+- **Tenant Isolation:** API authorization is the primary boundary: every tenant query is scoped and membership-checked. PostgreSQL RLS (`FORCE ROW LEVEL SECURITY`, non-superuser `hopper_app`) is defense-in-depth for Supabase/PostgREST roles and blocks cross-tenant assigned rows when a JWT claim is present. Pooled backend queries do not set that claim, so RLS is not claimed as the API kernel boundary. Migration `0016` revoked `public` grants from `anon`/`authenticated` and enabled RLS on infrastructure tables.
 - **Log Data Scrubbing:** Regex-based scrubbing redacts AWS credentials, GitHub tokens, database URIs, and SSH keys before storage or LLM prompting.
 - **Prompt Injection Hardening:** Log content is wrapped in `<UNTRUSTED_CI_LOG>` boundaries with strict non-instructional parsing directives.
 - **Webhook Authenticity:** Constant-time HMAC comparison prevents timing attacks on GitHub and Stripe webhooks.

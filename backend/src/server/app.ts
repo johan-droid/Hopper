@@ -48,6 +48,8 @@ import { createSecurityReportsRouter } from './routes/security-reports.js';
 import { createAdminFeedbackRouter } from './routes/admin-feedback.js';
 import { createAdminSecurityReportsRouter } from './routes/admin-security-reports.js';
 import { createNotificationsRouter } from './routes/notifications.js';
+import { createMetricsRouter } from './routes/metrics.js';
+import { incrementInFlight, recordHttpRequest } from '../lib/observability/http-metrics.js';
 import { OnboardingRepository } from '../db/repositories/onboarding.repository.js';
 import { FeedbackRepository } from '../db/repositories/feedback.repository.js';
 import { SecurityReportRepository } from '../db/repositories/security-report.repository.js';
@@ -108,6 +110,15 @@ export function validateRuntimeConfig(): RuntimeConfig {
   const supportedAiProviders = ['mock', 'groq', 'nvidia-nim', 'anthropic', 'openai'] as const;
   if (!supportedAiProviders.includes(aiProvider as (typeof supportedAiProviders)[number])) {
     throw new Error(`[Hopper] Unsupported AI provider: ${aiProvider}`);
+  }
+
+  // Production must never present deterministic/mock output as a live AI
+  // diagnosis. Deterministic fallback may still occur at runtime after a
+  // configured provider fails, but it cannot be selected as the provider.
+  if (isProduction && aiProvider === 'mock') {
+    throw new Error(
+      '[Hopper] AI_PROVIDER=mock is not permitted in production; configure a live provider (groq, nvidia-nim, anthropic, openai).'
+    );
   }
 
   // Provider keys are server-side only. At least one valid provider key must be
@@ -204,6 +215,38 @@ export function createApp(options: CreateAppOptions = {}) {
       res.status(204).end();
       return;
     }
+    next();
+  });
+
+  // Structured access log (path only, no query/PII) and bounded HTTP metrics.
+  // Skipped in tests to keep assertion output readable.
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    incrementInFlight(1);
+    const startedAt = process.hrtime.bigint();
+    let finalized = false;
+    const finalize = () => {
+      if (finalized) return;
+      finalized = true;
+      incrementInFlight(-1);
+      const durationMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000;
+      recordHttpRequest(res.statusCode, durationMs);
+      if (!config.isTest) {
+        const level = res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info';
+        console.log(
+          JSON.stringify({
+            level,
+            event: 'http_request',
+            requestId: res.getHeader('x-request-id') ?? null,
+            method: req.method,
+            path: req.path,
+            status: res.statusCode,
+            durationMs: Math.round(durationMs * 100) / 100,
+          })
+        );
+      }
+    };
+    res.on('finish', finalize);
+    res.on('close', finalize);
     next();
   });
 
@@ -347,6 +390,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api/admin/feedback', createAdminFeedbackRouter(feedbackRepo, notifRepo, userProfileRepo));
   app.use('/api/admin/security-reports', createAdminSecurityReportsRouter(secReportRepo, notifRepo, userProfileRepo));
   app.use('/api/notifications', createNotificationsRouter(notifRepo, userProfileRepo));
+  app.use('/api/metrics', createMetricsRouter());
 
   // OAuth fallback: handle /auth redirects and forward to the authoritative callback
   app.get('/auth', (req: Request, res: Response) => {

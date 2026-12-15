@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
-  completeTokenSession,
+  completeCookieSession,
   initiateGitHubOAuth,
   sanitizeRedirectPath,
   useSession,
@@ -81,14 +81,16 @@ export const LoginPage: React.FC = () => {
           }
           return res.json();
         })
-        .then((data) => {
-          if (data.token) {
-            setAuthStep('success');
-            completeTokenSession(data.token, data.user);
-            navigate(from, { replace: true });
-          } else {
-            throw new Error('No session token returned from GitHub authorization.');
+        .then(async (data) => {
+          if (!data?.success) {
+            throw new Error('GitHub authorization did not establish a session.');
           }
+          setAuthStep('success');
+          const session = await completeCookieSession();
+          if (!session) {
+            throw new Error('Session cookie could not be verified.');
+          }
+          navigate(from, { replace: true });
         })
         .catch((err) => {
           setBusy(false);

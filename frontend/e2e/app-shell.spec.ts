@@ -1,65 +1,77 @@
 import { expect, test, type Page } from '@playwright/test';
 
-/**
- * A syntactically complete Supabase session for the dummy project in
- * playwright.config.ts. It is not a credential: the access token is the literal
- * string below, the expiry is in the future so supabase-js never refreshes it,
- * and every /api request is intercepted.
- */
-const SESSION = {
-  access_token: 'e2e-fake-access-token',
-  refresh_token: 'e2e-fake-refresh-token',
-  token_type: 'bearer',
-  expires_in: 3600,
-  expires_at: Math.floor(Date.now() / 1000) + 3600,
-  user: {
-    id: '00000000-0000-4000-8000-000000000001',
-    aud: 'authenticated',
-    role: 'authenticated',
-    email: 'engineer@example.com',
-    email_confirmed_at: '2026-01-01T00:00:00.000Z',
-    phone: '',
-    confirmed_at: '2026-01-01T00:00:00.000Z',
-    last_sign_in_at: '2026-01-01T00:00:00.000Z',
-    app_metadata: { provider: 'email', providers: ['email'] },
-    user_metadata: {},
-    identities: [],
-    created_at: '2026-01-01T00:00:00.000Z',
-    updated_at: '2026-01-01T00:00:00.000Z',
-  },
+const USER_ID = '00000000-0000-4000-8000-000000000001';
+const PROFILE_ID = '11111111-1111-4111-8111-111111111111';
+const WORKSPACE_ID = '33333333-3333-4333-8333-333333333333';
+
+const PROFILE = {
+  id: PROFILE_ID,
+  user_id: USER_ID,
+  username: 'octocat',
+  full_name: 'Octo Cat',
+  avatar_url: null,
+  bio: null,
+  current_workspace_id: WORKSPACE_ID,
+  created_at: '2026-01-01T00:00:00.000Z',
+  updated_at: '2026-01-01T00:00:00.000Z',
+};
+
+const WORKSPACE = {
+  id: WORKSPACE_ID,
+  name: 'Core Platform',
+  type: 'organization',
+  owner_id: PROFILE_ID,
+  description: null,
+  is_public: false,
+  created_at: '2026-01-01T00:00:00.000Z',
+  updated_at: '2026-01-01T00:00:00.000Z',
 };
 
 const seedSession = async (page: Page) => {
-  // The client sets an explicit storage key in lib/supabase.ts.
-  // The shell also accepts a locally-stored API token: with /api/** stubbed,
-  // session bootstrap falls back to this token's claims instead of redirecting
-  // to /login. It is a decodable dummy, not a credential.
-  const token = [
-    Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url'),
-    Buffer.from(
-      JSON.stringify({
-        sub: SESSION.user.id,
-        login: 'octocat',
-        email: SESSION.user.email,
-        name: 'Octo Cat',
-        exp: Math.floor(Date.now() / 1000) + 3600,
-      })
-    ).toString('base64url'),
-    'e2e',
-  ].join('.');
-
-  await page.addInitScript(
-    ({ session, token }) => {
-      window.localStorage.setItem('hopper.auth', JSON.stringify(session));
-      window.localStorage.setItem('hopper_auth_token', token);
-    },
-    { session: SESSION, token }
-  );
+  await page.addInitScript((wsId) => {
+    // Mark onboarding complete so overlay modals do not block shell interactions.
+    window.localStorage.setItem(
+      `hopper_onboarding_state_v1:${wsId}`,
+      JSON.stringify({ tourVersion: 1, status: 'completed', dismissedGuides: [] })
+    );
+  }, WORKSPACE_ID);
 
   // Keep the suite fast and deterministic: no request leaves the browser.
-  await page.route('**/api/**', (route) =>
-    route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"e2e_stub"}' })
-  );
+  // Authentication is proven through the same `/api/auth/session` endpoint the
+  // browser uses with its HttpOnly cookie; no localStorage token is seeded.
+  await page.route('**/api/**', (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    const json = (body: unknown, status = 200) =>
+      route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+    if (pathname === '/api/auth/session' || pathname === '/api/auth/me') {
+      return json({
+        success: true,
+        authenticated: true,
+        user: { id: USER_ID, login: 'octocat', email: 'engineer@example.com' },
+        profile: PROFILE,
+        currentWorkspaceId: WORKSPACE_ID,
+        currentWorkspace: WORKSPACE,
+        workspaces: [WORKSPACE],
+      });
+    }
+    if (pathname === '/api/onboarding') {
+      return json({
+        success: true,
+        records: [
+          { guidance_id: 'welcome.v1', guidance_version: 1, lifecycle_status: 'completed' },
+          { guidance_id: 'workspace-tour.v1', guidance_version: 1, lifecycle_status: 'completed' },
+        ],
+      });
+    }
+    if (pathname === '/api/workspaces') {
+      return json({ success: true, count: 1, workspaces: [WORKSPACE] });
+    }
+    if (pathname === '/api/user/profile') {
+      return json({ success: true, profile: PROFILE });
+    }
+    return json({ error: 'e2e_stub' }, 503);
+  });
 };
 
 test.describe('authenticated shell', () => {
@@ -87,6 +99,7 @@ test.describe('authenticated shell', () => {
     await expect(nav.getByRole('link', { name: 'Billing & Usage' })).toBeVisible();
 
     await expect(page.getByRole('main')).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('hopper_auth_token'))).toBeNull();
   });
 
   test('deep link stays on the requested path across a reload', async ({ page }) => {
