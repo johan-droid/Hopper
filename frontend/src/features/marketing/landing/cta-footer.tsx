@@ -46,10 +46,10 @@ export function CtaFooter() {
         <div className="relative mx-auto max-w-6xl px-4 sm:px-6">
           <div className="grid items-center gap-10 lg:grid-cols-12">
             <Reveal className="lg:col-span-8">
-              <h2 className="max-w-[20ch] text-[clamp(2rem,4.6vw,3.2rem)] leading-[1.02] font-semibold tracking-[-0.04em] text-balance break-words text-lh-paper">
+              <h2 className="max-w-[20ch] text-[clamp(2rem,4.6vw,3.2rem)] leading-[1.02] font-semibold tracking-[-0.04em] text-balance break-words text-lh-on-panel">
                 Your next red build already knows why it failed.
               </h2>
-              <p className="mt-6 max-w-[44ch] text-lg leading-relaxed text-lh-paper-3">
+              <p className="mt-6 max-w-[44ch] text-lg leading-relaxed text-lh-on-panel-2">
                 Install Hopper, push a commit, and read the diagnosis instead of the log.
               </p>
               <div className="mt-9 flex flex-col gap-3 sm:flex-row">
@@ -71,7 +71,8 @@ export function CtaFooter() {
       <footer className="border-t border-lh-ink/15">
         <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
           <p className="flex items-center gap-3 text-[clamp(2.5rem,6vw,4rem)] leading-none font-semibold tracking-[-0.045em] text-lh-ink">
-            <HopperMark className="h-[0.62em] w-auto shrink-0" />
+            <HopperMark variant="light" className="hop-mark-light h-[0.62em] w-auto shrink-0" />
+            <HopperMark variant="dark" className="hop-mark-dark h-[0.62em] w-auto shrink-0" />
             Hopper
           </p>
           <p className="mt-6 max-w-[46ch] text-[1rem] leading-relaxed text-lh-ink-2">

@@ -57,7 +57,7 @@ export function LandingHero() {
                 variant="dark"
                 className="pixelated relative mx-auto mt-4 h-auto w-full max-w-[19rem]"
               />
-              <figcaption className="lh-hairline-dark relative mt-6 border-t pt-4 text-sm leading-relaxed text-lh-paper-3">
+              <figcaption className="lh-hairline-dark relative mt-6 border-t pt-4 text-sm leading-relaxed text-lh-on-panel-2">
                 Named for Grace Hopper, who taped the first literal computer bug into her
                 logbook in 1947.
               </figcaption>

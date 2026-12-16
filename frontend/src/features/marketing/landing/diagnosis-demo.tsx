@@ -76,7 +76,7 @@ export function DiagnosisDemo() {
       <div className="border-b border-lh-ink/15 bg-lh-fern px-4 py-4 font-mono text-xs leading-relaxed">
         <p className={`log-line break-words text-lh-rust-2 ${reveal(0)}`}>{LOG_LINES[0].text}</p>
         {LOG_LINES.slice(1).map((line) => (
-          <p key={line.text} className={`log-line break-words text-lh-paper-3 ${reveal(1)}`}>
+          <p key={line.text} className={`log-line break-words text-lh-on-panel-2 ${reveal(1)}`}>
             {line.text}
           </p>
         ))}

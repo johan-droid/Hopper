@@ -61,7 +61,7 @@ export function HowItWorksSection() {
                 <div className="grid grid-cols-[2rem_1fr] gap-x-4 gap-y-1.5 py-6 sm:grid-cols-[3rem_1fr] sm:gap-x-6 sm:py-7">
                   <span
                     aria-hidden="true"
-                    className="mt-0.5 flex h-7 w-7 items-center justify-center bg-lh-ink font-mono text-[11px] leading-none text-lh-lime"
+                    className="mt-0.5 flex h-7 w-7 items-center justify-center bg-lh-fern font-mono text-[11px] leading-none text-lh-lime"
                   >
                     {String(i + 1).padStart(2, '0')}
                   </span>

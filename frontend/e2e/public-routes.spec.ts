@@ -87,22 +87,28 @@ test.describe('public routes', () => {
 
     const surface = page.locator('.hop-landing').first();
     const scheme = () => surface.evaluate((el) => getComputedStyle(el).colorScheme);
+    const background = () => surface.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const headingColor = () => page.locator('h1').first().evaluate((el) => getComputedStyle(el).color);
     await expect(surface).toHaveAttribute('data-theme', 'light');
     await expect.poll(scheme).toBe('light');
+    await expect.poll(background).toBe('rgb(246, 243, 232)');
+    await expect.poll(headingColor).toBe('rgb(21, 33, 25)');
 
     const openMenu = page.getByRole('button', { name: /open menu/i });
     if (await openMenu.isVisible()) await openMenu.click();
     await page.getByRole('button', { name: /switch to black theme/i }).click();
     await expect(surface).toHaveAttribute('data-theme', 'dark');
     await expect.poll(scheme).toBe('dark');
-    // The paper field-guide toggle must keep dark ink on the paper surface.
+    await expect.poll(background).toBe('rgb(10, 20, 15)');
+    await expect.poll(headingColor).toBe('rgb(246, 243, 232)');
+    // Toggle ink must follow the surface it sits on.
     await expect
       .poll(() =>
         page
           .getByRole('button', { name: /switch to white theme/i })
           .evaluate((el) => getComputedStyle(el).color)
       )
-      .toBe('rgb(61, 78, 66)');
+      .toBe('rgb(206, 216, 200)');
 
     await page.reload();
     await expect(surface).toHaveAttribute('data-theme', 'dark');

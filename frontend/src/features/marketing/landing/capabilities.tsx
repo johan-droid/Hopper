@@ -48,19 +48,19 @@ export function CapabilitiesSection() {
   return (
     <section
       id="capabilities"
-      className="relative overflow-hidden border-t border-lh-ink/15 bg-lh-fern py-24 text-lh-paper sm:py-32"
+      className="relative overflow-hidden border-t border-lh-ink/15 bg-lh-fern py-24 text-lh-on-panel sm:py-32"
     >
       <div aria-hidden="true" className="lh-grid-dark pointer-events-none absolute inset-0" />
 
       <div className="relative mx-auto max-w-6xl px-4 sm:px-6">
         <div className="grid items-end gap-6 lg:grid-cols-12 lg:gap-16">
           <Reveal className="lg:col-span-7">
-            <h2 className="max-w-[20ch] text-[clamp(2rem,4.4vw,2.9rem)] leading-[1.04] font-semibold tracking-[-0.035em] text-balance break-words text-lh-paper">
+            <h2 className="max-w-[20ch] text-[clamp(2rem,4.4vw,2.9rem)] leading-[1.04] font-semibold tracking-[-0.035em] text-balance break-words text-lh-on-panel">
               An intelligence layer, not another dashboard.
             </h2>
           </Reveal>
           <Reveal className="lg:col-span-5" delay={80}>
-            <p className="max-w-[38ch] text-lg leading-relaxed text-lh-paper-3">
+            <p className="max-w-[38ch] text-lg leading-relaxed text-lh-on-panel-2">
               Hopper does the part of CI nobody wants to do: read the failure and say what broke.
             </p>
           </Reveal>
@@ -97,7 +97,7 @@ export function CapabilitiesSection() {
                     </span>
                   </div>
                   <p
-                    className={`mt-2.5 max-w-[44ch] text-sm leading-relaxed text-lh-paper-3 ${
+                    className={`mt-2.5 max-w-[44ch] text-sm leading-relaxed text-lh-on-panel-2 ${
                       feature.lead ? 'sm:text-[1rem]' : ''
                     }`}
                   >

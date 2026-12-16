@@ -55,6 +55,17 @@
 
   .hop-landing[data-theme='dark'] {
     color-scheme: dark;
+    /* The raw paper/ink ladder flips with the surface so the whole field guide
+       follows the theme, not only its semantic panel tokens. */
+    --lh-paper: 10 20 15;
+    --lh-paper-2: 20 38 28;
+    --lh-paper-3: 27 56 38;
+    --lh-ink: 246 243 232;
+    --lh-ink-2: 206 216 200;
+    --lh-ink-3: 146 164 146;
+    /* Ink printed on a lime chip stays dark in both themes. */
+    --lh-on-lime: 16 32 24;
+
     --lh-surface: 10 20 15;
     --lh-surface-2: 20 38 28;
     --lh-rule: 246 243 232;

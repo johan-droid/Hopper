@@ -87,7 +87,7 @@ export function PricingSection() {
                       {tier.name}
                     </h3>
                     {tier.badge ? (
-                      <span className="bg-lh-lime px-2 py-1 font-mono text-[11px] leading-none text-lh-ink">
+                      <span className="bg-lh-lime px-2 py-1 font-mono text-[11px] leading-none text-lh-on-lime">
                         {tier.badge}
                       </span>
                     ) : null}

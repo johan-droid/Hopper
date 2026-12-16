@@ -28,9 +28,9 @@
   }
 
   .lh-card-dark {
-    color: rgb(var(--lh-paper));
+    color: rgb(var(--lh-on-panel));
     background-color: rgb(var(--lh-fern-2));
-    border: 1px solid rgb(var(--lh-paper) / 0.14);
+    border: 1px solid rgb(var(--lh-on-panel) / 0.16);
     border-radius: 3px;
     box-shadow: var(--lh-shadow-dark);
   }
@@ -56,8 +56,8 @@
 
   .lh-grid-dark {
     background-image:
-      linear-gradient(to right, rgb(var(--lh-paper) / 0.05) 1px, transparent 1px),
-      linear-gradient(to bottom, rgb(var(--lh-paper) / 0.05) 1px, transparent 1px);
+      linear-gradient(to right, rgb(var(--lh-on-panel) / 0.06) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(var(--lh-on-panel) / 0.06) 1px, transparent 1px);
     background-size: 48px 48px;
     -webkit-mask-image: radial-gradient(84% 84% at 70% 30%, black 0%, transparent 88%);
     mask-image: radial-gradient(84% 84% at 70% 30%, black 0%, transparent 88%);
@@ -86,8 +86,8 @@
 
   .lh-btn-primary {
     background-color: rgb(var(--lh-lime));
-    border-color: rgb(var(--lh-ink) / 0.85);
-    color: rgb(var(--lh-ink));
+    border-color: rgb(var(--lh-on-lime) / 0.85);
+    color: rgb(var(--lh-on-lime));
     box-shadow: var(--lh-shadow);
   }
 
@@ -121,7 +121,7 @@
   .lh-btn-dark {
     background-color: rgb(var(--lh-lime));
     border-color: rgb(var(--lh-lime));
-    color: rgb(var(--lh-ink));
+    color: rgb(var(--lh-on-lime));
   }
 
   .lh-btn-dark:hover {
@@ -142,7 +142,7 @@
   }
 
   .lh-hairline-dark {
-    border-color: rgb(var(--lh-paper) / 0.16);
+    border-color: rgb(var(--lh-on-panel) / 0.18);
   }
 
   /* Mono metadata line, sentence case, never tracked caps. */
@@ -229,12 +229,12 @@
   }
 
   .lh-btn-outline-dark {
-    border-color: rgb(var(--lh-paper) / 0.32);
-    color: rgb(var(--lh-paper));
+    border-color: rgb(var(--lh-on-panel) / 0.32);
+    color: rgb(var(--lh-on-panel));
   }
 
   .lh-btn-outline-dark:hover {
-    background-color: rgb(var(--lh-paper) / 0.08);
-    border-color: rgb(var(--lh-paper) / 0.6);
+    background-color: rgb(var(--lh-on-panel) / 0.08);
+    border-color: rgb(var(--lh-on-panel) / 0.6);
   }
 
