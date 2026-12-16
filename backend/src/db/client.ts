@@ -5,8 +5,10 @@
  */
 
 import fs from 'node:fs';
+import tls from 'node:tls';
 import pg from 'pg';
 import type { ConnectionOptions } from 'node:tls';
+import { SUPABASE_ROOT_2021_CA_PEM } from './supabase-ca.js';
 
 const { Pool } = pg;
 
@@ -30,14 +32,24 @@ export function getDatabaseConnectionString(): string {
   );
 }
 
-const MANAGED_DB_HOST_SUFFIXES = ['supabase.co', 'supabase.com', 'neon.tech'] as const;
+const SUPABASE_HOST_SUFFIXES = ['supabase.co', 'supabase.com'] as const;
+const MANAGED_DB_HOST_SUFFIXES = [...SUPABASE_HOST_SUFFIXES, 'neon.tech'] as const;
 
-export function isManagedDatabaseHost(hostname: string | null | undefined): boolean {
+function hasMatchingHostSuffix(
+  hostname: string | null | undefined,
+  suffixes: readonly string[]
+): boolean {
   if (!hostname) return false;
   const normalized = hostname.trim().toLowerCase().replace(/\.$/, '');
-  return MANAGED_DB_HOST_SUFFIXES.some(
-    (suffix) => normalized === suffix || normalized.endsWith(`.${suffix}`)
-  );
+  return suffixes.some((suffix) => normalized === suffix || normalized.endsWith(`.${suffix}`));
+}
+
+export function isManagedDatabaseHost(hostname: string | null | undefined): boolean {
+  return hasMatchingHostSuffix(hostname, MANAGED_DB_HOST_SUFFIXES);
+}
+
+export function isSupabaseDatabaseHost(hostname: string | null | undefined): boolean {
+  return hasMatchingHostSuffix(hostname, SUPABASE_HOST_SUFFIXES);
 }
 
 export function resolveDatabaseSslConfig(
@@ -114,6 +126,10 @@ export function resolveDatabaseSslConfig(
       throw new Error(`[Hopper] Invalid PGSSLROOTCERT certificate file: ${caPath}`);
     }
     sslConfig.ca = pem;
+  } else if (isSupabaseDatabaseHost(hostname)) {
+    // Supabase database/pooler certificates chain to Supabase Root 2021 CA
+    // (`prod-ca-2021.crt`), which is absent from Node's default trust store.
+    sslConfig.ca = [...tls.rootCertificates, SUPABASE_ROOT_2021_CA_PEM];
   }
 
   return sslConfig;

@@ -5,6 +5,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { resolveDatabaseSslConfig, isManagedDatabaseHost } from '../src/db/client.js';
+import { SUPABASE_ROOT_2021_CA_PEM } from '../src/db/supabase-ca.js';
 
 describe('Database TLS Verification', () => {
   it('1. enables strict TLS (rejectUnauthorized: true) for managed hosts', () => {
@@ -12,11 +13,21 @@ describe('Database TLS Verification', () => {
       NODE_ENV: 'production',
     });
     expect(supa?.rejectUnauthorized).toBe(true);
+    expect(Array.isArray(supa?.ca)).toBe(true);
+    expect(supa?.ca).toContain(SUPABASE_ROOT_2021_CA_PEM);
+
+    const pooler = resolveDatabaseSslConfig(
+      'postgresql://user:pass@aws-0-us-east-1.pooler.supabase.com:6543/postgres',
+      { NODE_ENV: 'production' }
+    );
+    expect(pooler?.rejectUnauthorized).toBe(true);
+    expect(pooler?.ca).toContain(SUPABASE_ROOT_2021_CA_PEM);
 
     const neon = resolveDatabaseSslConfig('postgresql://user:pass@ep-cool.us-east-2.aws.neon.tech:5432/neondb', {
       NODE_ENV: 'production',
     });
     expect(neon?.rejectUnauthorized).toBe(true);
+    expect(neon?.ca).toBeUndefined();
   });
 
   it('2. rejects managed host + sslmode=disable in production', () => {
