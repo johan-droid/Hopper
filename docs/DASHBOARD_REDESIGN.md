@@ -1,5 +1,7 @@
 # Hopper Dashboard Transformation (`DASHBOARD_REDESIGN.md`)
 
+> **Historical design snapshot (December 2026):** records the dashboard/tour redesign. It mentions the former `BillingPage.tsx`, which has been removed — Hopper is free and has no billing UI.
+
 ## Summary
 
 Hopper's authenticated application shell and product routes implement a unified engineering console built on Next.js 16 (App Router) + React 19, Tailwind CSS, TanStack Query v5, and Zustand.

@@ -1,6 +1,6 @@
 # Vercel Hobby — Cost, Quotas and Upgrade Triggers
 
-Cost model for Hopper on Vercel Hobby with Supabase, Stripe and an AI provider.
+Cost model for Hopper on Vercel Hobby with Supabase and an AI provider.
 Figures reflect the platform terms in force at the time of the migration and are
 **estimates to validate**, not invoices.
 
@@ -86,16 +86,10 @@ failures/month ≈ **$200/month** — this, not Vercel, is the first real cost.
 
 ---
 
-## 4. Stripe
+## 4. Billing (removed)
 
-| Item | Cost |
-|---|---|
-| Account, test mode, webhooks | $0 |
-| Successful charge | 2.9% + $0.30 (region-dependent) |
-| Failed/declined | $0 |
-
-Stripe costs are transactional, not infrastructure. Leaving Stripe unset keeps
-the app in the free-validation path (no billing operations occur).
+Hopper is free to use. There is no Stripe, checkout, subscription, or paid-tier
+infrastructure and no billing cost.
 
 ---
 
@@ -121,7 +115,6 @@ that is the only meaningful GitHub cost, and it is bounded by PR volume.
 | Vercel Queues (within 1M ops) | $0 |
 | Supabase free | $0 |
 | AI (`mock`, or light OpenAI usage) | $0–2 |
-| Stripe (unused) | $0 |
 | **Total** | **$0–2** |
 
 ### Small commercial team (would require Pro)
@@ -131,23 +124,17 @@ that is the only meaningful GitHub cost, and it is bounded by PR volume.
 | Vercel Pro | ~$20/seat |
 | Supabase Pro | ~$25 |
 | AI at 10k failures | ~$20 |
-| Stripe | % of revenue |
-| **Total** | **~$65 + transaction fees** |
+| **Total** | **~$65** |
 
 ---
 
-## 7. Plan restriction — read before enabling billing
+## 7. Plan restriction
 
-**Vercel Hobby is for non-commercial personal use.** Hopper contains Stripe
-checkout and subscription tiers. Running paying customers on Hobby violates the
-plan terms regardless of the traffic level.
+**Vercel Hobby is for non-commercial personal use.** Hopper has no billing or
+paid-tier code. Commercial operation still requires **Vercel Pro** (and a
+Supabase plan matching the SLA you need).
 
-Therefore:
-
-- Commercial operation requires **Vercel Pro** (and a Supabase plan matching the
-  SLA you sell).
-- No paid resource, add-on or plan upgrade was activated during this migration.
-- The billing code path is preserved but inert until `STRIPE_*` variables are set.
+No paid resource, add-on, or plan upgrade was activated during this migration.
 
 ---
 

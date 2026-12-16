@@ -35,7 +35,10 @@
 | **ISSUE-027** | MEDIUM | Accessibility | No automated axe/contrast scan in CI | **RESOLVED** | `@axe-core/playwright` + `a11y.spec.ts` scan login, overview, and settings on desktop/mobile; three label/name mismatches fixed |
 | **ISSUE-028** | CRITICAL | Security / API | Fail-open `else { hasAccess = true; }` branches when `workspace_id` was `NULL` across `dashboard.ts`, `repositories.ts`, `signatures.ts`, and `billing.ts` | **RESOLVED** | Replaced with fail-closed `tenant-access.ts` checks (`canAccessOrganization`, `canAccessRepository`); billing removed; guarded by `security-tenant-isolation.test.ts` + `full-stack-integration.test.ts` |
 | **ISSUE-029** | MEDIUM | API / Frontend | Disconnected `/app/failures/:id`, `GET /api/organizations`, signature hash routing (`22P02` UUID error), and read-only Settings/Members pages | **RESOLVED** | Added `failures.ts`, `organizations.ts`, `telemetry.ts`, hash lookup in `signatures.ts`, and wired all corresponding UI forms and modals |
-| **LIMIT-001** | LOW | Deployment | Vercel Hobby Cron Frequency Limited to Daily | **ACTIVE** | Scheduled `POST /api/cron/queue-drain` drains PostgreSQL outbox and unlocks abandoned job leases |
+| **ISSUE-034** | HIGH | Database / Seed | `seed.sql` still inserted dropped commercial quota columns after `0028` | **RESOLVED** | Removed `monthly_run_limit` / `runs_used_this_period` from seed; `free-product.test.ts` now scans `seed.sql`; verified against live PostgreSQL |
+| **ISSUE-035** | HIGH | Security / Database | Production remote PostgreSQL could connect without TLS when `sslmode` was omitted | **RESOLVED** | `resolveDatabaseSslConfig` now requires TLS for all non-loopback hosts in production; loopback only for local production-parity runs; `db-tls.test.ts` cases 9/11 |
+| **ISSUE-036** | LOW | Dependencies | Unused packages (`chalk`, `@vercel/node`, `@supabase/ssr`, `dompurify`, `@types/dompurify`) | **RESOLVED** | Removed after import/build usage audit; lockfile updated; lint/tests/build pass |
+| **LIMIT-001** | LOW | Deployment | Vercel Hobby cron jitter and 15-minute minimum cadence | **ACTIVE** | `schedules.queue-drain` runs `POST /api/cron/queue-drain` every 15 minutes (`*/15 * * * *`); no live production invocation is verified without credentials |
 | **LIMIT-002** | LOW | Queue | PostgreSQL Outbox Dead-Letter Inspection | **RESOLVED** | Dead-letter table `hopper_job_dead_letters` + retry/dead-letter transitions verified in `queue-lifecycle.test.ts` |
 | **LIMIT-003** | LOW | Dev / CI | Local Offline Runs Rely on Mock AI by Default | **ACTIVE** | By design; live keys optional |
 | **ISSUE-030** | MEDIUM | Dev Experience | Validation commands appeared "stuck": silent sequential `tsc` phases, `execSync` output buffering in `start.mjs`, and a fixed 1.2s worker sleep presented as readiness | **RESOLVED** | `scripts/local/validate.mjs` phase-aware runner (labels, start time, elapsed, fail-fast, exit-code propagation), streaming `runStreaming()` with per-command timeout (SIGTERM → grace → SIGKILL process tree), and real worker readiness via `readyPattern` output contract |
@@ -154,6 +157,16 @@
 ### ISSUE-032: Orchestrator Test Suite Dead Since Redis Removal & Stale Lock Leak
 - **Symptom:** `scripts/local/tests/test-orchestrator.mjs` imported the removed `checkRedisHealth` export, so the ESM module failed at load and no orchestrator regression tests could run. `stop.mjs` also left `orchestrator.lock` behind when the lock owner had been SIGKILLed (`releaseLock()` only removes its own lock).
 - **Verification:** Suite rebuilt without Redis references and extended with bounded-execution, cancellation, and readiness regressions (`npm run test:local`, wired into CI `quality-gate`); `stop.mjs` now removes stale locks whose owner PID is dead. `npm run test:local` 43/43; stale lock cleanup covered by Test 17, `AbortSignal` cancellation by Test 18, `waitForCondition` timeout by Test 19, and `validate.mjs` `SIGINT` shutdown by Test 20.
+
+### ISSUE-034: Seed Broke After Commercial Quota Column Removal
+- **Symptom:** `backend/supabase/seed.sql` inserted `monthly_run_limit` and `runs_used_this_period`, which migration `0028` dropped. `migrate --seed` failed on PostgreSQL 16 with `column "monthly_run_limit" of relation "organizations" does not exist`.
+- **Resolution:** Seed inserts now list only existing columns (`plan` retained as inert `'free'`). `free-product.test.ts` scans `seed.sql` for forbidden commercial terms.
+- **Verification:** Seed applied with `ON_ERROR_STOP=1` against PostgreSQL 16 (exit 0); backend tests pass.
+
+### ISSUE-035: Production Remote Database Could Fall Back to Plaintext TLS
+- **Symptom:** A production `DATABASE_URL` without `sslmode` (or with `sslmode=disable`) for a non-loopback, non-managed host returned no TLS config, allowing an unencrypted connection.
+- **Resolution:** Production rejects `disable`/`allow`/`prefer` for non-loopback hosts and requires verified TLS (`sslmode=require|verify-ca|verify-full` or a CA) for every remote host. Loopback remains allowed only for local production-parity tests.
+- **Verification:** `backend/tests/db-tls.test.ts` (production plaintext refusal, lookalike host, local behaviour, real TLS handshake).
 
 ### ISSUE-033: Light-Theme Hydration Mismatch & Landing Theme Gap
 - **Symptom:** Loading `/login` or `/signup` with a light OS appearance produced `Minified React error #418`; the toggle label and `data-theme` differed between server and client because `getSystemPrefersDark()` returns `true` during SSR and `false` in a light browser. The landing page also rendered without `data-theme`, so its existing dark-band tokens and `color-scheme` never followed the stored preference.

@@ -1,5 +1,7 @@
 # Vercel Migration — Execution Ledger
 
+> **Historical snapshot:** this ledger records the Cloudflare→Vercel migration. Stripe/billing references below describe code that has since been removed — Hopper is free.
+
 Living record of the Cloudflare→Vercel migration. Updated at the end of every
 phase with what was actually executed and verified.
 

@@ -1,5 +1,7 @@
 # Hopper Motion — Implementation Audit
 
+> **Historical snapshot:** the former Billing screen listed below has been removed — Hopper is free and has no billing UI.
+
 > **Method:** every classification below comes from reading the current source on `main` and, where stated, a Playwright run against the production build.
 > **Baseline:** `main` after the December 15, 2026 remediation pass.
 > **Classification key:** ✅ implemented + runtime verified · 🟡 implemented, not runtime verified · 🟠 partial · ❌ missing · 🔴 broken.

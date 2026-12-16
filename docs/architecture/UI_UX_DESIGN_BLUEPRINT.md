@@ -1,5 +1,7 @@
 # Hopper — Principal SaaS Product Design Audit & UI/UX Redesign Blueprint
 
+> **Historical design snapshot:** billing tiers and the former `BillingPage` described below have been removed — Hopper is free and has no billing UI.
+
 > **Document Status:** Authoritative Design & Implementation Blueprint (Planning Phase — No Redesign Code Written)  
 > **Repository:** `johan-droid/Hopper`  
 > **Baseline Inspected:** `main` (`8677d13`) + `feat/onboarding-and-readiness`  

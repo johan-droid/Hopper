@@ -34,7 +34,7 @@ Dashboard / API ◄──────────── PostgreSQL records + sti
 2. **Secrets before egress.** `SecretScrubber` runs before persistence and before any model call.
 3. **Evidence over invention.** AI output is validated; deterministic fallback is labelled `isFallback` and never presented as a live model diagnosis.
 4. **Tenant isolation.** Every API query is authorized against workspace membership. Database RLS is defense-in-depth for Supabase/PostgREST roles; pooled backend queries do not set a JWT claim.
-5. **Production fails closed.** `AI_PROVIDER=mock` is rejected in production; missing Stripe configuration returns `503`; missing mandatory secrets prevent startup.
+5. **Production fails closed.** `AI_PROVIDER=mock` is rejected in production; `CRON_SECRET` unset returns `503` on the cron drain; missing mandatory secrets prevent startup.
 6. **No retired infrastructure.** Redis, BullMQ, Cloudflare Workers/Pages, Wrangler, and Cloudflare Workers AI are not part of the runtime.
 
 ---
@@ -46,7 +46,7 @@ Dashboard / API ◄──────────── PostgreSQL records + sti
 - PostgreSQL 16+ with `pgvector` (Supabase in production; Docker locally).
 - Node.js 20+ (local verification used Node 24).
 - Vercel project with the multi-service `vercel.json` configuration.
-- GitHub App credentials, Stripe credentials, and at least one live AI provider key for production.
+- GitHub App credentials and at least one live AI provider key for production.
 
 ### Health and metrics
 
@@ -247,4 +247,4 @@ The disposable database and dump were removed after verification. This proves th
 
 - Deployment is performed by Vercel Git integration; CI is verification-only.
 - Rollback: use `docs/deployment/VERCEL_ROLLBACK_RUNBOOK.md`; do not rewrite published git history.
-- Production deployment, live GitHub App/Stripe/AI calls, and Supabase PITR remain **BLOCKED** on external credentials and approval.
+- Production deployment, live GitHub App/AI calls, and Supabase PITR remain **BLOCKED** on external credentials and approval.

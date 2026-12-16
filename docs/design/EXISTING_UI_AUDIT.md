@@ -1,5 +1,7 @@
 # Existing UI Audit — Hopper Frontend
 
+> **Historical snapshot:** the former Billing page described here has been removed — Hopper is free and has no billing UI.
+
 > Authored during the UI/UX transformation engagement. Every statement below is
 > grounded in reading the actual source files listed, the committed e2e suite,
 > and a baseline test run (`npm run test:frontend` → 52/52 passing on

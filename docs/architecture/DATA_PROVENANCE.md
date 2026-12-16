@@ -9,7 +9,7 @@
 
 1. Authenticated backend API responses (`/api/**`).
 2. Authoritative PostgreSQL records behind those endpoints.
-3. Verified integration responses (GitHub, Stripe, AI providers) surfaced by the backend.
+3. Verified integration responses (GitHub, AI providers) surfaced by the backend.
 4. Derived metrics calculated from persisted records (counts, rates, buckets).
 5. Explicitly labelled system-generated information (e.g. deterministic AI fallback, sample log input).
 
@@ -40,7 +40,7 @@ Explicitly labelled demo/sample content is allowed only where the UI says it is 
 | Integrations telemetry | `GET /api/telemetry/overview?workspaceId=` | `telemetry.ts` | queue, `ai_gateway_requests`, pipeline tables | Server aggregates | “not confirmed” copy |
 | Integrations organizations | `GET /api/organizations?workspaceId=` | `organizations.ts` | `organizations` | Count/list | Loading/unavailable/no-linked copy |
 | Members | `GET /api/workspaces/:id/members` | `workspaces.ts` | `workspace_members` + profiles | Role formatting | Empty state |
-| Billing usage | `GET /api/organizations` | `organizations.ts` | `organizations` quota fields | Formatting | Inactive subscription notice |
+| Organization metadata | `GET /api/organizations` | `organizations.ts` | `organizations` (free plan metadata) | Formatting | Unavailable notice |
 | Settings profile | `GET/PUT /api/user/profile` | `users.ts` | `user_profiles` | Form state | Validation errors; no fake save |
 | Settings workspace | `GET/PATCH /api/workspaces/:id` | `workspaces.ts` | `workspaces` | Form state | Permission-aware disabled state |
 | Security session | `/api/auth/session` | `auth.ts` | Signed session cookie | Identity/profile/workspace | Anonymous state |
@@ -55,7 +55,6 @@ Explicitly labelled demo/sample content is allowed only where the UI says it is 
 
 - `AI_PROVIDER=mock` is rejected by `validateRuntimeConfig()` when `NODE_ENV=production`. Production must configure a live provider key.
 - Deterministic diagnosis may still occur at runtime after a configured provider fails. The API returns `isFallback`/`provider`, and the UI labels it “Deterministic result” with an explicit warning.
-- Billing validation-mode responses are limited to non-production/test paths; production without Stripe fails closed with `503`.
 - Local sample logs in Investigations are labelled and never persisted.
 - No production route silently falls back to an in-memory business store; queue/coordination fallbacks are test/development scoped.
 

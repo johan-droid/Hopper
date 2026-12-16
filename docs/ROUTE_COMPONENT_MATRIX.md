@@ -17,7 +17,6 @@ Authoritative mapping of authenticated routes, navigation placement, permissions
 | `/dashboard/feedback` | Feedback & Support | Manage | Authenticated User | `FeedbackCenterPage` | — |
 | `/app/settings/general` | Settings (General) | Manage | Authenticated + Workspace (Admin for WS edit) | `SettingsPage` + `SettingsLayout` | `settings-tabs`, `settings-tour-card` |
 | `/app/settings/members` | Members | Manage | Authenticated + Workspace (Owner/Admin for mutations) | `MembersPage` + `SettingsLayout` | `settings-tabs` |
-| `/app/settings/billing` | Billing & Usage | Manage | Authenticated + Workspace (`NEXT_PUBLIC_ENABLE_SUBSCRIPTIONS` gated) | `BillingPage` + `SettingsLayout` | `settings-tabs` |
 | `/app/settings/security` | Security | Manage | Authenticated + Workspace (Owner/Admin for audit logs) | `SecurityPage` + `SettingsLayout` | `settings-tabs` |
 | `/admin/feedback` | Admin Triage | Bottom Shell (Conditional) | `user.isFeedbackAdmin` / `role` capability gated | `FeedbackAdminPage` | — |
 

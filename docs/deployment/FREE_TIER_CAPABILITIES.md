@@ -21,8 +21,8 @@
 ## 2. Cost Control Guarantees
 
 1. **Zero Paid Dependencies**: Direct Anthropic/OpenAI API keys are completely optional and disabled by default.
-2. **Zero Involuntary Billing**: Stripe checkout in development returns demo tiers; no automatic credit card charging or plan upgrade is forced on developers.
-3. **Fail-Closed Budgeting**: In `backend/src/lib/billing/quota-guard.ts` and `ai-budget-controller.ts`, admission caps and nominal reservations strictly prevent unbounded spend.
+2. **Free Product**: Hopper has no billing, checkout, subscription, or paid-tier code path. No payment provider account is needed.
+3. **Fail-Closed AI Budgeting**: `backend/src/lib/ai/budget-controller.ts` enforces the internal AI/compute budget ledger and nominal reservations. This is an operational spend control, not a commercial quota.
 
 ---
 
@@ -42,5 +42,5 @@ Before deploying Hopper live to Vercel and Supabase:
   - `GITHUB_APP_ID`
   - `GITHUB_APP_PRIVATE_KEY`
 - [ ] In Supabase SQL Editor:
-  - Run `backend/supabase/migrations/0001_initial_schema.sql` through `0010_durable_queue_and_coordination.sql`.
+  - Apply all forward-only migrations via `npm --prefix backend run migrate` (`0001` through `0028`).
 

@@ -115,4 +115,4 @@ Record the deployment URL and ID. Keep the previous deployment for rollback
 | Missing `CORS_ALLOWED_ORIGINS` in production | Boot validation fails (by design) | Set it to your exact origin |
 | Missing `CRON_SECRET` | Cron endpoint returns 503 | Generate and set a random secret |
 | Region mismatch (`bom1` vs non-Mumbai DB) | 150–250 ms per query | Align `regions` with the database |
-| Enabling Stripe on Hobby for real customers | Plan-terms violation | Upgrade to Pro first |
+| Commercial use on Hobby | Plan-terms violation | Upgrade to Pro first |

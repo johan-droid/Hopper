@@ -195,7 +195,7 @@ Application-level dead-letter queue (DLQ) preserving terminal job failures:
 - `last_error` (TEXT): Final exception stack trace or message.
 
 ### Distributed Coordination Primitives
-- `hopper_webhook_deliveries`: Tracks incoming `delivery_id` from GitHub/Stripe to guarantee replay protection within a 24-hour window.
+- `hopper_webhook_deliveries`: Tracks incoming GitHub `delivery_id` values with a delivery state machine (`received` → `processing` → `completed` / `retryable_failed` / `dead_lettered`) and processing leases.
 - `hopper_rate_limits`: Atomic fixed-window rate limiter tracking request counts per tenant key per minute.
 - `hopper_diagnosis_locks`: Mutex lock preventing concurrent duplicate diagnoses on identical failure signatures during matrix CI bursts.
 - `hopper_processed_events`: Final business-level event ledger ensuring at-most-once execution of side effects.

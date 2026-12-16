@@ -19,7 +19,7 @@ docs/
 │   ├── DATA_MODEL.md                   # Database schema, ERD, migrations 0001-0021, RLS policies
 │   ├── STATE_MANAGEMENT.md             # Server/client/auth/URL/form state ownership and cache lifecycle
 │   ├── DATA_PROVENANCE.md              # Real-data provenance matrix for every authenticated route
-│   ├── INTEGRATIONS.md                 # GitHub App, Stripe, Groq, NVIDIA NIM, Vercel, and AI providers
+│   ├── INTEGRATIONS.md                 # GitHub App, Groq, NVIDIA NIM, Vercel, and AI providers
 │   └── AI_GATEWAY.md                   # Multi-provider AI gateway, routing, resilience, and orchestrator
 │
 ├── development/
@@ -37,7 +37,7 @@ docs/
 ├── security/
 │   └── SECURITY_OVERVIEW.md            # Threat model, tenant isolation, secret scrubbing, auth
 │
-├── audit/                              # December 2026 evidence-based programme audit
+├── audit/                              # Historical December 2026 audit snapshots (dated; may describe removed billing/quota code)
 │   ├── COMPLETE_APPLICATION_AUDIT.md   # Whole-application findings and verdict
 │   ├── DATABASE_MATURITY_AUDIT.md      # Schema, RLS, transactions, lifecycle
 │   ├── SECURITY_AUDIT.md               # Findings SEC-001..008 with runtime proof

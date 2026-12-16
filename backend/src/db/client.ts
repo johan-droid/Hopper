@@ -70,6 +70,10 @@ export function resolveDatabaseSslConfig(
   const envSslMode = (env.PGSSLMODE || '').trim().toLowerCase();
   const isManagedHost = isManagedDatabaseHost(hostname);
   const isProduction = env.NODE_ENV === 'production';
+  const normalizedHost = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  // Loopback is allowed to run without TLS only for local production-parity
+  // tests; every remote production database connection must use verified TLS.
+  const isLoopback = ['localhost', '127.0.0.1', '::1'].includes(normalizedHost);
 
   const hasDisableMode = urlSslMode === 'disable' || envSslMode === 'disable';
   const hasDowngradeMode = ['allow', 'prefer'].includes(urlSslMode) || ['allow', 'prefer'].includes(envSslMode);
@@ -77,30 +81,37 @@ export function resolveDatabaseSslConfig(
     urlSslMode === 'no-verify' ||
     envSslMode === 'no-verify' ||
     env.DATABASE_SSL_REJECT_UNAUTHORIZED === 'false';
+  const hasExplicitCa = Boolean(env.DATABASE_SSL_CA?.trim() || env.PGSSLROOTCERT?.trim());
+  const requestsTls =
+    isManagedHost ||
+    ['require', 'verify-ca', 'verify-full', 'no-verify'].includes(urlSslMode) ||
+    ['require', 'verify-ca', 'verify-full', 'no-verify'].includes(envSslMode) ||
+    hasExplicitCa;
 
   if (isProduction) {
-    if (isManagedHost && (hasDisableMode || hasDowngradeMode)) {
+    if ((isManagedHost || !isLoopback) && (hasDisableMode || hasDowngradeMode)) {
       throw new Error(
-        `[Hopper] Refusing to disable or downgrade TLS for managed database host "${hostname}" in production`
+        `[Hopper] Refusing to disable or downgrade TLS for database host "${hostname}" in production`
       );
     }
-    if (hasInsecureOverride && (isManagedHost || urlSslMode || envSslMode || env.DATABASE_SSL_CA || env.PGSSLROOTCERT)) {
+    if (hasInsecureOverride && (isManagedHost || urlSslMode || envSslMode || hasExplicitCa)) {
       throw new Error(
         '[Hopper] Refusing insecure PostgreSQL TLS override (no-verify / rejectUnauthorized=false) in production'
+      );
+    }
+    if (!isLoopback && !requestsTls) {
+      throw new Error(
+        `[Hopper] TLS is required for PostgreSQL connections in production (add sslmode=verify-full or DATABASE_SSL_CA for host "${hostname}")`
       );
     }
   }
 
   const effectiveMode = urlSslMode || envSslMode;
-  if (effectiveMode === 'disable' && !(isProduction && isManagedHost)) {
+  if (effectiveMode === 'disable' && !(isProduction && (isManagedHost || !isLoopback))) {
     return undefined;
   }
 
-  const isSsl =
-    isManagedHost ||
-    ['require', 'verify-ca', 'verify-full', 'no-verify'].includes(urlSslMode) ||
-    ['require', 'verify-ca', 'verify-full', 'no-verify'].includes(envSslMode) ||
-    Boolean(env.DATABASE_SSL_CA?.trim() || env.PGSSLROOTCERT?.trim());
+  const isSsl = requestsTls;
 
   if (!isSsl) {
     return undefined;

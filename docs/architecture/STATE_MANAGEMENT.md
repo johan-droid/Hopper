@@ -9,7 +9,7 @@
 
 | State kind | Owner | Examples | Must not |
 |---|---|---|---|
-| Server state | TanStack Query | workspaces, profile, repositories, failures, diagnoses, signatures, telemetry, members, billing, notifications, feedback | Be copied into Zustand or component-global singletons |
+| Server state | TanStack Query | workspaces, profile, repositories, failures, diagnoses, signatures, telemetry, members, notifications, feedback | Be copied into Zustand or component-global singletons |
 | Client UI state | Zustand (`useUiStore`) | theme, sidebar collapsed, command palette open, feedback modal, selected workspace id | Hold API response objects or become a second server cache |
 | Session state | Zustand (`useSessionStore`) + HttpOnly cookie | authenticated user, profile, current workspace, session status | Persist a bearer token in `localStorage`/`sessionStorage` |
 | Form state | Local component state | settings forms, feedback form, investigation log input, member role draft | Be lifted into a global store unless multiple routes genuinely share it |
@@ -75,7 +75,7 @@ Every mutation follows:
 6. Success or failure feedback (inline message/toast; no fabricated success).
 7. Recovery path (retry, reset, or edit).
 
-Optimistic updates are used only where rollback is safe. Security-sensitive or irreversible actions (member removal, billing checkout, sign-out) wait for server confirmation.
+Optimistic updates are used only where rollback is safe. Security-sensitive or irreversible actions (member removal, sign-out) wait for server confirmation.
 
 ---
 

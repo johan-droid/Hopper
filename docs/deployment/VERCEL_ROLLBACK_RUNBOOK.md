@@ -1,5 +1,7 @@
 # Vercel Rollback Runbook
 
+> **Note:** Stripe/billing references in the historical checks below are retired — Hopper is free and has no Stripe webhook.
+
 Rollback strategy for Hopper on Vercel. Rollback is **code-only and immediate**;
 database migrations are **forward-only** and are never reversed destructively.
 

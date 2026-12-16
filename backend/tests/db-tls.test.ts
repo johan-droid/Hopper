@@ -178,8 +178,23 @@ describe('Database TLS Verification', () => {
     expect(isManagedDatabaseHost('supabase.co')).toBe(true);
     expect(isManagedDatabaseHost('supabase.co.attacker.example')).toBe(false);
     expect(isManagedDatabaseHost('evil-neon.tech')).toBe(false);
-    expect(
+    expect(() =>
       resolveDatabaseSslConfig('postgresql://u:p@supabase.co.attacker.example:5432/db?sslmode=disable', {
+        NODE_ENV: 'production',
+      })
+    ).toThrow(/Refusing to disable or downgrade TLS/);
+  });
+
+  it('11. refuses plaintext remote PostgreSQL connections in production', () => {
+    expect(() =>
+      resolveDatabaseSslConfig('postgresql://u:p@db.internal:5432/app', {
+        NODE_ENV: 'production',
+      })
+    ).toThrow(/TLS is required for PostgreSQL connections in production/);
+
+    // Local production-parity smoke tests against loopback remain allowed.
+    expect(
+      resolveDatabaseSslConfig('postgresql://u:p@localhost:5432/app', {
         NODE_ENV: 'production',
       })
     ).toBeUndefined();

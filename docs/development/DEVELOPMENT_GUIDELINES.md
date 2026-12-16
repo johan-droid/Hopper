@@ -93,7 +93,7 @@ Database migrations must adhere to an **Expand-Contract** methodology to support
 2. **Secret Scrubbing:** Raw logs must pass through `SecretScrubber` before being stored in the database or passed to an LLM prompt. Never store plain AWS keys, GitHub tokens, or private credentials.
 3. **Prompt Injection Defense:** Always wrap user or log data in boundary tags (`<UNTRUSTED_CI_LOG>...</UNTRUSTED_CI_LOG>`) and instruct the model to treat the content purely as passive analytical data.
 4. **No Secrets in Frontend:** Never commit API keys or private tokens to `frontend/`. Any variable accessible in Vite must be prefixed with `VITE_` and must be public by definition.
-5. **Constant-Time Verification:** Webhook signatures (GitHub `X-Hub-Signature-256` and Stripe signatures) must always be compared using constant-time algorithms (`crypto.timingSafeEqual`) to prevent timing attacks.
+5. **Constant-Time Verification:** Webhook signatures (GitHub `X-Hub-Signature-256`) must always be compared using constant-time algorithms (`crypto.timingSafeEqual`) to prevent timing attacks.
 
 ---
 

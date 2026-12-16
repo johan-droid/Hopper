@@ -102,17 +102,10 @@ required, and **no Cloudflare variable exists**.
 > `provider: deterministic`, `isFallback: true` — it is never reported as a live
 > AI diagnosis.
 
-## 7. Stripe billing
+## 7. Billing (removed)
 
-| Variable | Purpose | Required | Scope | Env | Secret | Source |
-|---|---|---|---|---|---|---|
-| `STRIPE_SECRET_KEY` | Server-side Stripe API key | If billing enabled | BE | Pre, Prod | **Yes** | Stripe → Developers → API keys |
-| `STRIPE_WEBHOOK_SECRET` | Endpoint signing secret for `/api/webhooks/stripe` | If billing enabled | BE | Pre, Prod | **Yes** | Stripe → Webhooks |
-| `STRIPE_PRICE_ID_PRO_DEV_9` | Price id, $9 pro-dev tier | If billing enabled | BE | Pre, Prod | No | Stripe → Products |
-| `STRIPE_PRICE_ID_TEAM_29` | Price id, $29 team tier | If billing enabled | BE | Pre, Prod | No | Stripe → Products |
-
-> With Stripe unset, checkout returns an explicit `validation_free_tier` response
-> rather than failing.
+Hopper is free to use. There are no payment, billing, checkout, subscription,
+or paid-tier variables. Any `STRIPE_*` variables are retired and not read.
 
 ## 8. Frontend (public — never secret)
 
@@ -133,8 +126,9 @@ required, and **no Cloudflare variable exists**.
 
 | Retired | Replaced by |
 |---|---|
-| `REDIS_URL` | PostgreSQL coordination tables + Vercel Queues |
+| `REDIS_URL` | PostgreSQL coordination tables + durable outbox |
 | `BULLMQ_*` | `QUEUE_*` |
+| `STRIPE_*` | — (billing removed) |
 | `CLOUDFLARE_API_TOKEN` | — (Cloudflare removed) |
 | `CLOUDFLARE_ACCOUNT_ID` | — |
 | `CLOUDFLARE_WORKER_AI_URL` | `AI_PROVIDER` + `OPENAI_API_KEY`/`ANTHROPIC_API_KEY` |
@@ -149,15 +143,14 @@ required, and **no Cloudflare variable exists**.
 | Database | local pgvector container | Branch/preview Supabase project **(recommended)** or staging schema | Production Supabase |
 | Auth | local/dev JWT or dev project | Preview Supabase project | Production Supabase |
 | GitHub App | dev app or same app | Same app (separate webhook secret recommended) | Production app |
-| Stripe | unset (free validation) | Test mode keys | Live keys |
 | AI | `mock` | `mock` (avoid spending on previews) | `openai`/`anthropic` |
-| Queue | `QUEUE_TRANSPORT=off`, polling worker | `auto` (real Vercel Queues) | `auto` |
+| Queue | `QUEUE_STORE=postgres`, polling worker | `QUEUE_STORE=postgres` + schedule drain | `QUEUE_STORE=postgres` + schedule drain |
 | `CRON_SECRET` | unset | set | set |
 
 ## 11. Secret handling rules
 
 1. Server-side only: `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_JWT_SECRET`,
-   `GITHUB_APP_*SECRET`, `GITHUB_APP_PRIVATE_KEY`, `STRIPE_*SECRET*`,
+   `GITHUB_APP_*SECRET`, `GITHUB_APP_PRIVATE_KEY`,
    `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `CRON_SECRET`.
 2. Never prefix a secret with `VITE_` or `NEXT_PUBLIC_` — both are inlined into
    the browser bundle at build time.
@@ -179,9 +172,7 @@ through the authenticated Vercel CLI. Names only — no value was read or printe
 carries the database, Supabase, GitHub App and `NEXT_PUBLIC_*` values.
 
 **Missing:** `CRON_SECRET` (required for the authenticated cron drain — the
-endpoint returns 503 while unset); `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
-`STRIPE_PRICE_ID_PRO_DEV_9`, `STRIPE_PRICE_ID_TEAM_29` (optional — checkout
-returns `validation_free_tier`); `SUPABASE_JWT_PUBLIC_KEY` (optional —
+endpoint returns 503 while unset); `SUPABASE_JWT_PUBLIC_KEY` (optional —
 `SUPABASE_JWT_SECRET` and `JWT_SECRET` already satisfy JWT verification).
 
 **Present but not read by application code:** `SUPABASE_SECRET_KEY` — no

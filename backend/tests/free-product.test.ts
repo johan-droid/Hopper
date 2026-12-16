@@ -36,6 +36,7 @@ describe('Hopper is free — no payment infrastructure remains', () => {
       path.join(ROOT, 'package.json'),
       path.resolve(ROOT, '../package.json'),
       path.join(ROOT, '.env.example'),
+      path.join(ROOT, 'supabase/seed.sql'),
       path.resolve(ROOT, '../.env.example'),
       path.resolve(ROOT, '../vercel.json'),
     ];

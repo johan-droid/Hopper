@@ -1,5 +1,7 @@
 # Hopper Dashboard Transformation & System Tour — Test Report (`REDESIGN_TEST_REPORT.md`)
 
+> **Historical verification snapshot:** includes the former `/app/settings/billing` route, which has been removed — Hopper is free and has no billing route.
+
 **Date:** December 15, 2026  
 **Branch:** `main`  
 **Verification Scope:** TypeScript lint/typecheck, Vitest unit & integration suites (frontend + backend), Next.js production build, and Playwright multi-viewport E2E suite.

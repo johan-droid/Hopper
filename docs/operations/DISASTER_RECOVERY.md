@@ -102,7 +102,7 @@ Then: `npm test` (includes RLS coverage + runtime-role probes) against the resto
 
 **Credential restoration:** all secrets come from the platform secret store (Vercel env), never
 from the dump (dumps contain no application secrets). After restore: `JWT_SECRET`,
-`HOPPER_ENCRYPTION_KEY`, `GITHUB_APP_*`, `STRIPE_*`, `HOPPER_APP_PASSWORD` (§4 step 4) must be
+`HOPPER_ENCRYPTION_KEY`, `GITHUB_APP_*`, `HOPPER_APP_PASSWORD` (§4 step 4) must be
 re-confirmed present; rotate `hopper_app` password per
 `docs/security/CREDENTIAL_ROTATION_RUNBOOK.md` if the restored environment is new.
 

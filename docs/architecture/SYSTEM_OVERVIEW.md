@@ -13,7 +13,6 @@ graph TD
     subgraph External ["External Services"]
         GH[GitHub Actions CI]
         USER[Developer Browser]
-        ST[Stripe Billing]
         GROQ[Groq Cloud API]
         NIM[NVIDIA NIM Catalog]
         LLM[OpenAI / Anthropic]
@@ -22,8 +21,7 @@ graph TD
     subgraph Vercel ["Vercel Single-Origin Deployment"]
         FE[Next.js 16 App Router · Tailwind]
         GW[Express API Gateway · /api/*]
-        CRON[Vercel Cron · Daily Drain]
-        VQ[Vercel Queues · hopper-ci-events]
+        CRON[Vercel Schedule · POST /api/cron/queue-drain]
     end
 
     subgraph Storage ["Supabase PostgreSQL 16 + pgvector"]
@@ -37,15 +35,14 @@ graph TD
     GH -->|1. POST /api/webhooks/github| GW
     USER -->|Access App / OAuth / REST API| FE
     FE -->|API Requests & JWT Auth| GW
-    ST -->|POST /api/webhooks/stripe| GW
     GW -->|Inference via AI Gateway| GROQ
     GW -->|Failover via AI Gateway| NIM
 
-    GW -->|HMAC Verify & Dedup| COORD
+    GW -->|HMAC Verify & Delivery State Machine| COORD
     GW -->|2. Transactional Enqueue| OB
-    OB -->|3. Push Delivery| VQ
-    VQ -->|4. Push Invocations| GW
-    CRON -->|5. Reaping & Backstop Drain| OB
+    CRON -->|3. Scheduled POST| GW
+    GW -->|4. Claim Batch (SKIP LOCKED)| OB
+    GW -->|5. Complete / Retry / Dead-letter| OB
 
     GW -->|6. Slicing & Fingerprinting| CORE
     GW -->|7. Semantic Clustering| VEC
@@ -105,7 +102,7 @@ Hopper enforces strict **at-least-once delivery** with defense-in-depth idempote
 3. **Queue Processing Idempotency:** The outbox enforces a unique constraint on `(queue_name, idempotency_key)`. Concurrent deliveries for the same run or job are deduplicated at the database constraint layer.
 4. **Worker Concurrency Control:** Workers use `SELECT ... FOR UPDATE SKIP LOCKED` (`hopper_claim_next_job`) to prevent duplicate execution across distributed containers or serverless function invocations.
 5. **Dead-Letter Handling:** After reaching `max_attempts` (default 5) with exponential backoff, failed jobs are transitioned to `hopper_job_dead_letters` for offline investigation without blocking the queue.
-6. **Reaping Backstop:** The daily cron endpoint (`/api/cron/queue-drain`) unlocks jobs whose leases expired due to worker process crashes (`hopper_reap_expired_job_locks`).
+6. **Reaping Backstop:** The scheduled cron endpoint (`POST /api/cron/queue-drain`, every 15 minutes in `vercel.json`) unlocks jobs whose leases expired due to worker process crashes (`hopper_reap_expired_job_locks`), drains a claim batch, and prunes coordination rows.
 
 ---
 

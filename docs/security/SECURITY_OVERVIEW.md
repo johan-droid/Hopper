@@ -74,8 +74,8 @@ This allows any serverless function instance to verify state authenticity and en
 ### 2.7 Ad-Hoc Diagnostic Authentication & Resource Protection
 The ad-hoc diagnostic endpoint (`POST /api/diagnose/adhoc`) spends AI budget, so it requires an authenticated session. It is rate-limited per user through the shared coordination store (`checkTenantRateLimit('adhoc:<profileId>', 15, 60)`) and enforces a 500 KB payload ceiling to prevent token exhaustion and memory DoS. Anonymous callers receive `401 UNAUTHORIZED` (`backend/tests/adhoc-auth.test.ts`).
 
-### 2.8 Fail-Closed Stripe Billing
-When Stripe credentials are not provisioned in production, `/api/billing/checkout` fails closed with HTTP 503 (`status: 'blocked'`), preventing synthetic mock checkout sessions from misleading users.
+### 2.8 Free Product Security Model
+Hopper is free for all users. There is no billing, checkout, subscription, or paid-tier code path, and no payment environment variable is required.
 
 ---
 
@@ -104,7 +104,7 @@ CREATE POLICY leaf_workspace_isolation ON diagnostic_reports
 
 ## 4. Webhook Ingress Hardening
 
-1. **Constant-Time Verification:** Webhook signatures from GitHub (`X-Hub-Signature-256`) and Stripe are verified using constant-time cryptographic comparisons (`crypto.timingSafeEqual`) to eliminate timing side-channel attacks.
+1. **Constant-Time Verification:** GitHub webhook signatures (`X-Hub-Signature-256`) are verified using constant-time cryptographic comparisons (`crypto.timingSafeEqual`) to eliminate timing side-channel attacks.
 2. **Replay Deduplication:** Ingress deliveries are claimed atomically in `hopper_webhook_deliveries` using the unique delivery GUID (`hopper_claim_webhook_delivery`). Duplicate deliveries within 24 hours are acknowledged and discarded.
 3. **Fixed-Window Rate Limiting:** Ingress is bounded by `hopper_consume_rate_limit` in PostgreSQL, preventing DoS attacks from flooding the queue.
 
@@ -116,12 +116,13 @@ Before any log text is persisted or passed to an external model, it passes throu
 
 | Secret Type | Detection Pattern | Redaction Replacement |
 |---|---|---|
-| **AWS Access Key ID** | `AKIA[0-9A-Z]{16}` | `[REDACTED_AWS_KEY]` |
-| **AWS Secret Access Key** | High-entropy 40-char string preceded by key assignment | `[REDACTED_AWS_SECRET]` |
-| **GitHub Token** | `gh[pousr]_[A-Za-z0-9_]{36,255}` | `[REDACTED_GITHUB_TOKEN]` |
-| **Database Connection URI** | `postgres://...` / `mysql://...` / `mongodb://...` | `[REDACTED_DATABASE_URL]` |
-| **Bearer Header** | `Bearer [A-Za-z0-9\-\._~\+\/]+=*` | `Bearer [REDACTED_TOKEN]` |
-| **Private PEM Key** | `-----BEGIN (RSA\|OPENSSH\|PRIVATE) KEY-----...` | `[REDACTED_PRIVATE_KEY_BLOCK]` |
+| **AWS Access Key ID** | `(AKIA\|ASIA)[0-9A-Z]{16}` | `[REDACTED_AWS_KEY]` |
+| **GitHub Token (classic/fine-grained)** | `gh[pousr]_...` / `github_pat_...` | `[REDACTED_GITHUB_TOKEN]` |
+| **Slack / Google / AI provider keys** | `xox[baprs]-...`, `AIza...`, `sk-ant-...`, `sk-...` | family-specific redaction marker |
+| **Database Connection URI** | `postgres(ql)://...` / `mysql://...` / `mongodb...://...` / `redis(s)://...` / `amqp(s)://...` | `$1://[REDACTED_DB_URI]` |
+| **Bearer / Authorization header** | `Bearer ...` and `Authorization: Basic\|Token\|ApiKey\|HMAC-SHA256\|Digest ...` | `Bearer [REDACTED_JWT]` / `$1[REDACTED_AUTH_CREDENTIAL]` |
+| **Private PEM Key** | `-----BEGIN ... PRIVATE KEY----- ... -----END ... PRIVATE KEY-----` | `[REDACTED_PRIVATE_KEY]` |
+| **Generic secret assignment** | `*PASSWORD*`, `*SECRET*`, `*TOKEN*`, `*API_KEY*`, `*PRIVATE_KEY*` assignments | `[REDACTED_SECRET]` |
 
 Log ingestion is strictly capped at the tail 300 KB, preventing buffer overflow attacks and memory exhaustion.
 

@@ -15,15 +15,14 @@ Hopper/
 │   │   ├── engine/                   # SDLC lifecycle engine & task state machines
 │   │   ├── lib/                      # Pure functional subsystems:
 │   │   │   ├── ai/                   # Multi-provider LLM diagnosis, embeddings, budget control
-│   │   │   ├── billing/              # Stripe webhook processor, quota guard
 │   │   │   ├── github/               # App auth, Octokit client, log fetcher, PR reporter, sync
 │   │   │   ├── moat/                 # Bayesian flakiness engine
 │   │   │   └── parser/               # ANSI strip, log slicer, secret scrubber, fingerprinter
-│   │   ├── queue/                    # PostgreSQL outbox, consumer, coordination, transport
+│   │   ├── queue/                    # PostgreSQL outbox, consumer, coordination, job store
 │   │   ├── server/                   # Express application factory, routes, and middleware
 │   │   └── workers/                  # Queue processors (workflow-job, slack-alert)
-│   ├── supabase/migrations/          # Idempotent forward-only SQL migrations (0001 to 0021)
-│   └── tests/                        # 54 Vitest suites covering all subsystems (385 tests)
+│   ├── supabase/migrations/          # Idempotent forward-only SQL migrations (0001 to 0028)
+│   └── tests/                        # 60 Vitest suites covering all subsystems (414 tests)
 ├── frontend/                         # Next.js 16 App Router + React 19 Application
 │   ├── app/                          # Next.js App Router (layout, providers, 20 routes)
 │   ├── src/
@@ -34,7 +33,7 @@ Hopper/
 │   │   │                             # investigations, repositories, settings, auth, marketing
 │   │   ├── lib/                      # Route helpers, formatters, filters, auth clients
 │   │   └── store/                    # Zustand client application store (useAppStore.ts)
-│   └── e2e/                          # Playwright E2E specs (desktop + mobile; 105 passed / 1 skipped)
+│   └── e2e/                          # Playwright E2E specs (desktop + mobile; 146 passed / 4 skipped)
 ├── scripts/                          # Local orchestration, doctor, infra, recovery scripts
 ├── docs/                             # Authoritative technical documentation
 ├── vercel.json                       # Multi-service routing configuration
@@ -90,15 +89,14 @@ All routes are mounted under `/api` in `backend/src/server/app.ts`:
 |---|---|---|
 | `/api/health` | Inline Health Check | Deep check: DB pool, pgvector extension, coordination locks, queue health |
 | `/api/auth` | `createAuthRouter` | GitHub OAuth initiation, callback, token exchange, user/repo synchronization |
-| `/api/webhooks` | `createWebhooksRouter` | GitHub HMAC-SHA256 ingress, Stripe signature verification, durable enqueuing |
-| `/api/billing` | `createBillingRouter` | Stripe Checkout sessions, portal redirect, customer usage tracking |
+| `/api/webhooks` | `createWebhooksRouter` | GitHub HMAC-SHA256 ingress, delivery state machine with leases, durable enqueuing |
 | `/api/diagnose` | `createDiagnoseRouter` | Ad-hoc log diagnosis submission, diagnostic history, user runs |
 | `/api/dashboard` | `createDashboardRouter` | Aggregated failure trends, flakiness distributions, top failing test signatures |
 | `/api/signatures` | `createSignaturesRouter` | Signature details, historical occurrences, PR distribution, cached root cause |
 | `/api/repositories`| `createRepositoriesRouter`| Connected repository listing, failure feed, workspace repository linking |
 | `/api/workspaces` | `createWorkspaceRouter` | Workspace CRUD, member invitations, active workspace selection |
 | `/api/user` | `createUserRouter` | User profile retrieval, settings, active workspace persistence |
-| `/api/cron` | `createCronRouter` | Daily queue-drain backstop, stale lock reaping, extended retention pruning (`CRON_SECRET` authorized) |
+| `/api/cron` | `createCronRouter` | Scheduled queue drain (`/queue-drain`, every 15 min in `vercel.json`), stale lock reaping, retry/DLQ handling, retention pruning (`CRON_SECRET` authorized) |
 | `/api/metrics` | `createMetricsRouter` | Protected HTTP/DB/queue/AI telemetry, computed alerts, proposed SLOs (`METRICS_TOKEN` or `CRON_SECRET`) |
 
 ---
@@ -187,7 +185,7 @@ The frontend is a modern web application built with Next.js 16 (App Router), Rea
   - `diagnoses/`: Historical diagnostic report feed.
   - `trends/`: Time-series failure volume and flakiness trends.
   - `repositories/`: Connected repositories and failure feeds.
-  - `settings/`: Workspace settings, team member roles, and billing plans.
+  - `settings/`: Workspace settings, team member roles, and account security.
   - `marketing/`: Public-facing product landing page.
 - `src/components/ui/`: Custom design system primitives (`Dialog`, `LogViewer`, `WorkflowVisualizer`, `DataTable`, `Chart`, `CommandPalette`).
 - `src/store/`: Global UI state managed by Zustand (`useAppStore.ts`), tracking active workspace, session user, navigation, and theme.

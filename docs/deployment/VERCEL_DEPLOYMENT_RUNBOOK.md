@@ -215,10 +215,6 @@ must return `503` (fail closed, never drain unauthenticated).
 - GitHub App → **Advanced → Recent Deliveries**: point the URL at
   `https://<domain>/api/webhooks/github`, redeliver, expect `202` and a new queue
   row.
-- Stripe → **Webhooks**: endpoint `https://<domain>/api/webhooks/stripe`,
-  subscribe to `checkout.session.completed`,
-  `customer.subscription.updated|deleted`; redeliver, expect `200` and an
-  idempotent no-op on the second delivery.
 
 ---
 
