@@ -30,7 +30,6 @@ const SettingsLayout = lazy(() => import('../features/settings/SettingsLayout'))
 const SettingsPage = lazy(() => import('../features/settings/SettingsPage'));
 const MembersPage = lazy(() => import('../features/settings/MembersPage'));
 const SecurityPage = lazy(() => import('../features/settings/SecurityPage'));
-const BillingPage = lazy(() => import('../features/settings/BillingPage'));
 const NotFoundPage = lazy(() => import('../features/NotFoundPage'));
 
 const RouteFallback: React.FC = () => (
@@ -98,7 +97,6 @@ const router = createBrowserRouter([
           { path: 'general', element: withSuspense(<SettingsPage />) },
           { path: 'members', element: withSuspense(<MembersPage />) },
           { path: 'security', element: withSuspense(<SecurityPage />) },
-          { path: 'billing', element: withSuspense(<BillingPage />) },
         ],
       },
       { path: '*', element: withSuspense(<NotFoundPage />) },

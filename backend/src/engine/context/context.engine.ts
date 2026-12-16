@@ -63,8 +63,6 @@ export class ContextEngine {
       org: {
         id: org.id,
         login: org.github_account_login,
-        plan: org.plan,
-        runsUsed: org.runs_used_this_period,
         autoRetryPolicy: Boolean(org.auto_retry_policy),
       },
       repo: {

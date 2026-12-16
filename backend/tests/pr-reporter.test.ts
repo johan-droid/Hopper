@@ -27,7 +27,6 @@ describe('Sticky PR Comment Reporter', () => {
 
   it('should render sticky marker tag and markdown table', () => {
     const comment = renderGitHubPrComment({
-      orgPlan: 'free',
       repoFullName: 'acme/repo',
       workflowName: 'CI',
       jobName: 'test',
@@ -35,7 +34,6 @@ describe('Sticky PR Comment Reporter', () => {
       commitSha: 'a1b2c3d4e5f6',
       runUrl: 'https://github.com/acme/repo/actions/runs/1',
       dashboardReportUrl: 'https://hopper.dev/reports/123',
-      billingUpgradeUrl: 'https://hopper.dev/billing',
       flakinessScore: 20,
       historicalStats: { totalOccurrences: 1, uniquePrsAffected: 1, sameShaRetryPasses: 0 },
       diagnosis: mockDiagnosis,
@@ -47,9 +45,8 @@ describe('Sticky PR Comment Reporter', () => {
     expect(comment).toContain('npx vitest run src/auth/jwt.spec.ts');
   });
 
-  it('should embed paywall teaser on free plan when recurring cross-run pattern is detected', () => {
+  it('shows full cross-run history to every user with no paywall or upgrade prompt', () => {
     const comment = renderGitHubPrComment({
-      orgPlan: 'free',
       repoFullName: 'acme/repo',
       workflowName: 'CI',
       jobName: 'test',
@@ -57,14 +54,15 @@ describe('Sticky PR Comment Reporter', () => {
       commitSha: 'a1b2c3d4e5f6',
       runUrl: 'https://github.com/acme/repo/actions/runs/1',
       dashboardReportUrl: 'https://hopper.dev/reports/123',
-      billingUpgradeUrl: 'https://hopper.dev/billing',
       flakinessScore: 85,
       historicalStats: { totalOccurrences: 12, uniquePrsAffected: 5, sameShaRetryPasses: 3 },
       diagnosis: mockDiagnosis,
     });
 
-    expect(comment).toContain('🔒 **Cross-Run Pattern Detected:** This exact error signature has failed **12 times**');
-    expect(comment).toContain('Unlock 30-day failure history, flaky test matrices & Slack alerts ($9/mo)');
+    expect(comment).toContain(
+      '📊 **Cross-Run History:** Seen **12x** across **5 PRs** (3 same-SHA retry passes)'
+    );
+    expect(comment).not.toMatch(/unlock|\$9\/mo|upgrade to|paywall|billing/i);
   });
 
   it('should generate GitHub Check Run with inline annotations in mock mode', async () => {

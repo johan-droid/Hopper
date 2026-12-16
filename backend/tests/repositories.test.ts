@@ -37,14 +37,14 @@ function createSpyExecutor(defaultRows: any[] = []): {
 }
 
 describe('OrganizationRepository', () => {
-  it('upserts organization and assigns appropriate plan tier limit', async () => {
+  it('upserts organization with free defaults and no paid-tier branching', async () => {
     const mockOrg = {
       id: 'org-uuid-1',
       github_installation_id: 12345,
       github_account_login: 'acme-corp',
       github_account_type: 'Organization',
-      plan: 'pro_dev',
-      monthly_run_limit: 250,
+      plan: 'free',
+      monthly_run_limit: 30,
       runs_used_this_period: 0,
     };
 
@@ -55,7 +55,6 @@ describe('OrganizationRepository', () => {
       githubInstallationId: 12345,
       githubAccountLogin: 'acme-corp',
       githubAccountType: 'Organization',
-      plan: 'pro_dev',
     });
 
     const { sql, params } = spy.getLastQuery();
@@ -63,45 +62,10 @@ describe('OrganizationRepository', () => {
     expect(sql).toContain('ON CONFLICT (github_installation_id)');
     expect(params[0]).toBe(12345);
     expect(params[1]).toBe('acme-corp');
-    expect(params[3]).toBe('pro_dev');
-    expect(params[4]).toBe(250); // Pro limit default
+    expect(params[3]).toBe('free');
+    // Inert legacy counter: no tier branching and no quota enforcement remains.
+    expect(params[4]).toBe(30);
     expect(result.id).toBe('org-uuid-1');
-  });
-
-  it('increments runs used counter', async () => {
-    const updatedOrg = {
-      id: 'org-uuid-1',
-      runs_used_this_period: 15,
-    };
-    const spy = createSpyExecutor([updatedOrg]);
-    const repo = new OrganizationRepository(spy.executor);
-
-    const result = await repo.incrementRunsUsed('org-uuid-1');
-    const { sql, params } = spy.getLastQuery();
-    expect(sql).toContain('runs_used_this_period = runs_used_this_period + 1');
-    expect(params[0]).toBe('org-uuid-1');
-    expect(result.runs_used_this_period).toBe(15);
-  });
-
-  it('updates plan and limits on Stripe billing upgrade', async () => {
-    const upgradedOrg = {
-      id: 'org-uuid-1',
-      plan: 'team',
-      monthly_run_limit: 1000,
-      stripe_customer_id: 'cus_123',
-      stripe_subscription_id: 'sub_456',
-    };
-    const spy = createSpyExecutor([upgradedOrg]);
-    const repo = new OrganizationRepository(spy.executor);
-
-    const result = await repo.updatePlan('org-uuid-1', 'team', 1000, 'cus_123', 'sub_456');
-    const { sql, params } = spy.getLastQuery();
-    expect(sql).toContain('UPDATE organizations');
-    expect(params[0]).toBe('org-uuid-1');
-    expect(params[1]).toBe('team');
-    expect(params[2]).toBe(1000);
-    expect(params[3]).toBe('cus_123');
-    expect(result.plan).toBe('team');
   });
 });
 

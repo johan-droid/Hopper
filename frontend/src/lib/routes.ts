@@ -2,7 +2,6 @@ import {
   Activity,
   BookOpen,
   Cog,
-  CreditCard,
   GitBranch,
   LayoutDashboard,
   MessageSquarePlus,
@@ -32,7 +31,6 @@ export const ROUTES = {
   settingsGeneral: '/app/settings/general',
   members: '/app/settings/members',
   security: '/app/settings/security',
-  billing: '/app/settings/billing',
   feedback: '/dashboard/feedback',
   adminFeedback: '/admin/feedback',
 } as const;
@@ -69,7 +67,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: ROUTES.feedback, label: 'Feedback & Support', icon: MessageSquarePlus, description: 'Submit bugs, requests, and track responses' },
       { to: ROUTES.members, label: 'Members', icon: Users, description: 'Workspace membership and roles' },
       { to: ROUTES.settingsGeneral, label: 'Settings', icon: Cog, description: 'Profile and workspace settings' },
-      { to: ROUTES.billing, label: 'Billing & Usage', icon: CreditCard, description: 'Plan and usage' },
       { to: ROUTES.security, label: 'Security', icon: ShieldCheck, description: 'Session and access information' },
     ],
   },
@@ -80,5 +77,4 @@ export const SETTINGS_TABS = [
   { to: ROUTES.settingsGeneral, label: 'General' },
   { to: ROUTES.members, label: 'Members' },
   { to: ROUTES.security, label: 'Security' },
-  { to: ROUTES.billing, label: 'Billing' },
 ] as const;

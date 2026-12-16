@@ -5,7 +5,6 @@
  */
 
 import { DiagnosisOutput } from '../lib/ai/diagnose.js';
-import { PlanTier } from '../lib/billing/quota-guard.js';
 
 export type EventSource = 'github' | 'gitlab' | 'local' | 'adhoc';
 export type WorkflowConclusion = 'failure' | 'success';
@@ -58,8 +57,6 @@ export interface PipelineContext {
   org: {
     id: string;
     login: string;
-    plan: PlanTier;
-    runsUsed: number;
     autoRetryPolicy?: boolean;
   };
   repo: {
@@ -95,7 +92,7 @@ export interface FailureIntelligence {
  * End-to-end diagnosis outcome produced by DiagnosisEngine.
  */
 export interface EngineDiagnosisResult {
-  status: 'diagnosed' | 'flakiness_updated' | 'quota_exceeded' | 'skipped' | 'failed';
+  status: 'diagnosed' | 'flakiness_updated' | 'skipped' | 'failed';
   reason?: string;
   signatureHash?: string;
   flakinessScore?: number;

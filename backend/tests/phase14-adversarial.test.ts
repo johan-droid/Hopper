@@ -5,7 +5,7 @@
  * - Workstream A: Immediate membership revocation, token forgery, owner fallback, cross-tenant isolation.
  * - Workstream B: PostgreSQL RLS under unprivileged role, transactional rollback atomicity.
  * - Workstream C: GitHub HMAC tampering, replay deduplication.
- * - Workstream D: Stripe signature tampering, replay deduplication, out-of-order event resilience.
+ * - Workstream D: Reserved (payment infrastructure removed — Hopper is free).
  * - Workstream E: Worker lock cleanup in finally blocks, deterministic job deduplication.
  * - Workstream F: Foreign key cascades, relational integrity under hard delete.
  * - Workstream G: Concurrency burst stress testing (50 concurrent requests, p50/p95/p99 latency).
@@ -20,7 +20,6 @@ import { WorkspaceRepository } from '../src/db/repositories/workspace.repository
 import { UserProfileRepository } from '../src/db/repositories/user-profile.repository.js';
 import { OrganizationRepository } from '../src/db/repositories/organization.repository.js';
 import { verifyJwtToken, DEFAULT_DEV_JWT_SECRET } from '../src/server/middleware/auth.js';
-import { generateStripeWebhookSignature, handleStripeWebhookEvent } from '../src/lib/billing/stripe-handler.js';
 import { enqueueWorkflowJob } from '../src/queue/ci-queue.js';
 import { acquireDiagnosisLock, releaseDiagnosisLock, setCoordinationBackend } from '../src/queue/coordination.js';
 import { setJobStore } from '../src/queue/job-store.js';
@@ -346,83 +345,6 @@ describe('Phase 14: Adversarial Reliability & Architecture Audit', () => {
           'x-hub-signature-256': `sha256=${hmac}`,
           'x-github-event': 'workflow_job',
           'x-github-delivery': deliveryId,
-        },
-        body: payload,
-      });
-      expect(res2.status).toBe(200);
-      const data2 = (await res2.json()) as any;
-      expect(data2.status).toBe('duplicate_ignored');
-    });
-  });
-
-  // ===========================================================================
-  // WORKSTREAM D: STRIPE BILLING CONSISTENCY
-  // ===========================================================================
-  describe('Workstream D: Stripe Billing Resilience', () => {
-    const stripeSecret = process.env.STRIPE_WEBHOOK_SECRET || 'whsec_test_mock_secret_key_for_local_testing';
-
-    it('rejects tampered Stripe webhook signature', async () => {
-      const payload = JSON.stringify({
-        id: `evt_tamper_${Date.now()}`,
-        type: 'checkout.session.completed',
-      });
-
-      const res = await fetch(`${baseUrl}/api/webhooks/stripe`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'stripe-signature': 't=12345,v1=bad_hex_signature',
-        },
-        body: payload,
-      });
-
-      expect(res.status).toBe(400);
-      const data = (await res.json()) as any;
-      expect(data.error).toMatch(/Invalid Stripe signature/i);
-    });
-
-    it('gracefully handles out-of-order subscription.deleted for unlinked customer', async () => {
-      const outOfOrderEvent = {
-        id: `evt_ooo_${Date.now()}`,
-        type: 'customer.subscription.deleted',
-        data: {
-          object: {
-            id: 'sub_unknown_9999',
-            customer: 'cus_never_existed_9999',
-          },
-        },
-      };
-
-      const result = await handleStripeWebhookEvent(outOfOrderEvent, orgRepo);
-      expect(result.handled).toBe(false);
-      expect(result.action).toBe('customer_not_found');
-    });
-
-    it('deduplicates replayed Stripe webhook events', async () => {
-      const eventId = `evt_replay_${Date.now()}`;
-      const payload = JSON.stringify({
-        id: eventId,
-        type: 'invoice.payment_succeeded',
-        data: { object: { customer: 'cus_123', billing_reason: 'manual' } },
-      });
-      const sig = generateStripeWebhookSignature(payload, stripeSecret);
-
-      const res1 = await fetch(`${baseUrl}/api/webhooks/stripe`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'stripe-signature': sig,
-        },
-        body: payload,
-      });
-      expect(res1.status).toBe(200);
-
-      // Replay identical event
-      const res2 = await fetch(`${baseUrl}/api/webhooks/stripe`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'stripe-signature': sig,
         },
         body: payload,
       });

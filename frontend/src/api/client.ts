@@ -11,9 +11,6 @@ import {
   AdhocDiagnoseRequest,
   AdhocDiagnoseResponseSchema,
   AdhocDiagnoseResponse,
-  BillingCheckoutRequest,
-  BillingCheckoutResponseSchema,
-  BillingCheckoutResponse,
   Workspace,
   WorkspaceSchema,
   WorkspaceMember,
@@ -239,13 +236,6 @@ export const api = {
       '/api/diagnose/adhoc',
       { method: 'POST', body: JSON.stringify(payload) },
       AdhocDiagnoseResponseSchema
-    ),
-
-  createCheckoutSession: (payload: BillingCheckoutRequest): Promise<BillingCheckoutResponse> =>
-    request(
-      '/api/billing/checkout',
-      { method: 'POST', body: JSON.stringify(payload) },
-      BillingCheckoutResponseSchema
     ),
 
   listWorkspaces: (): Promise<{ success: boolean; count: number; workspaces: Workspace[] }> =>

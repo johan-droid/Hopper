@@ -13,7 +13,7 @@ import {
   StatusDot,
 } from '../../components/ui/primitives';
 import { formatNumber } from '../../lib/format';
-import { CircleDashed, Sparkles, CreditCard, Database } from 'lucide-react';
+import { CircleDashed, Sparkles, Database } from 'lucide-react';
 import { GithubIcon } from '../../components/ui/primitives';
 import { ContextualHelp } from '../onboarding/ContextualHelp';
 import { ContextualGuideBanner } from '../onboarding/ContextualGuideBanner';
@@ -107,14 +107,6 @@ const IntegrationsPage: React.FC = () => {
           : orgsQuery.isError
             ? 'Organization inventory could not be loaded, so GitHub App installation status is unavailable.'
             : 'No linked GitHub organizations synced yet. Credentials are server-side only; confirm delivery in the GitHub App’s Recent Deliveries.',
-    },
-    {
-      name: 'Stripe',
-      purpose: 'Subscription checkout and billing webhooks',
-      icon: CreditCard,
-      state: 'unverified',
-      detail:
-        'Billing keys are server-side. Checkout requests run through /api/billing/checkout with server-verified Stripe configuration.',
     },
   ];
 

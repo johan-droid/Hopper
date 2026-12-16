@@ -25,7 +25,6 @@ import {
   TriggerRerunResult,
 } from '../../lib/github/pr-reporter.js';
 import { DiagnosisOutput } from '../../lib/ai/diagnose.js';
-import { PlanTier } from '../../lib/billing/quota-guard.js';
 
 export class IntegrationEngine {
   /**
@@ -139,7 +138,6 @@ export class IntegrationEngine {
     commitSha: string;
     prNumber?: number;
     runUrl?: string;
-    orgPlan: PlanTier;
     signatureHash: string;
     flakinessScore: number;
     historicalStats: {
@@ -150,7 +148,6 @@ export class IntegrationEngine {
     diagnosis: DiagnosisOutput;
   }): Promise<{ commentText: string; githubCommentId?: number }> {
     const commentText = renderGitHubPrComment({
-      orgPlan: params.orgPlan,
       repoFullName: params.repoFullName,
       workflowName: params.workflowName,
       jobName: params.jobName,
@@ -158,7 +155,6 @@ export class IntegrationEngine {
       commitSha: params.commitSha,
       runUrl: params.runUrl || `https://github.com/${params.repoFullName}/actions`,
       dashboardReportUrl: `https://hopper.dev/reports/${params.signatureHash}`,
-      billingUpgradeUrl: 'https://hopper.dev/billing',
       flakinessScore: params.flakinessScore,
       historicalStats: params.historicalStats,
       diagnosis: params.diagnosis,

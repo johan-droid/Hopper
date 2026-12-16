@@ -29,7 +29,6 @@ import {
   DatabaseExecutor,
 } from '../db/index.js';
 import { CanonicalCIEvent, EngineDiagnosisResult } from './types.js';
-import { reserveQuota } from '../lib/billing/quota-guard.js';
 import { DiagnosisOutputSchema } from '../lib/ai/diagnose.js';
 import { claimProcessedEvent } from '../queue/coordination.js';
 
@@ -138,27 +137,7 @@ export class HopperEngine {
     // =========================================================================
     // BRANCH B: Failure Diagnostic Pipeline (conclusion == 'failure')
     // =========================================================================
-    // 2. Atomic Quota Reservation (TOCTOU race defense across matrix bursts)
-    const quota = await reserveQuota(
-      this.orgRepo,
-      pipelineContext.org.id,
-      pipelineContext.org.plan,
-      pipelineContext.org.runsUsed,
-      undefined,
-      {
-        githubRunId: event.githubRunId,
-        claimEvent: typeof (this.orgRepo as any)?.tryReserveRunQuota === 'function' ? claimProcessedEvent : undefined,
-      }
-    );
-    if (!quota.allowed) {
-      this.observability.warn(`Quota exceeded for organization ${pipelineContext.org.login}`, { correlationId });
-      return {
-        status: 'quota_exceeded',
-        reason: quota.exhaustionNotice,
-      };
-    }
-
-    // 3. Fetch Raw Log Stream (if not already present in event)
+    // Hopper is free: no quota gate. Fetch the raw log directly.
     const rawLog = await this.integration.fetchRawLog({
       installationId: event.installationId,
       repoFullName: event.repoFullName,
@@ -314,7 +293,6 @@ export class HopperEngine {
       commitSha: event.commitSha,
       prNumber: event.prNumber,
       runUrl: event.runUrl,
-      orgPlan: pipelineContext.org.plan,
       signatureHash: intelligence.signatureHash,
       flakinessScore: intelligence.flakinessScore,
       historicalStats: {

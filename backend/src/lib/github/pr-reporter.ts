@@ -1,10 +1,9 @@
 /**
- * Sticky GitHub PR Report Renderer & Paywall Conversion Hook.
+ * Sticky GitHub PR Report Renderer.
  * Updates a single sticky comment per PR (using marker comment tag) so build failures never spam the PR conversation.
  */
 
 import { DiagnosisOutput } from '../ai/diagnose.js';
-import { PlanTier } from '../billing/quota-guard.js';
 import { defaultGitHubApiClient } from './api-client.js';
 import { RequestPriority } from './rate-limiter.js';
 import { getDatabaseExecutor, DatabaseExecutor } from '../../db/client.js';
@@ -48,7 +47,6 @@ export async function recordPublicationAttempt(params: {
 }
 
 export interface RenderReportParams {
-  orgPlan: PlanTier;
   repoFullName: string;
   workflowName: string;
   jobName: string;
@@ -56,7 +54,6 @@ export interface RenderReportParams {
   commitSha: string;
   runUrl: string;
   dashboardReportUrl: string;
-  billingUpgradeUrl: string;
   flakinessScore: number;
   historicalStats: {
     totalOccurrences: number;
@@ -79,16 +76,8 @@ export function renderGitHubPrComment(p: RenderReportParams): string {
     .map((l) => `L${l.line_number}: ${l.content}  # <-- ${l.explanation}`)
     .join('\n');
 
-  // Paywall Hook: Free users see a teaser when cross-run patterns exist; Paid users see full insights
-  let crossRunSection = '';
-  if (p.orgPlan === 'free') {
-    crossRunSection =
-      p.historicalStats.totalOccurrences > 1
-        ? `> 🔒 **Cross-Run Pattern Detected:** This exact error signature has failed **${p.historicalStats.totalOccurrences} times** across **${p.historicalStats.uniquePrsAffected} PRs** recently. [Unlock 30-day failure history, flaky test matrices & Slack alerts ($9/mo) →](${p.billingUpgradeUrl})`
-        : `> 💡 *Tip: [Upgrade to Pro ($9/mo)](${p.billingUpgradeUrl}) to track cross-run failure history, auto-detect flaky tests across branches, and route alerts to Slack.*`;
-  } else {
-    crossRunSection = `> 📊 **Cross-Run History:** Seen **${p.historicalStats.totalOccurrences}x** across **${p.historicalStats.uniquePrsAffected} PRs** (${p.historicalStats.sameShaRetryPasses} same-SHA retry passes). [View full timeline & branch breakdown →](${p.dashboardReportUrl})`;
-  }
+  // All users see the full cross-run evidence; Hopper is free.
+  const crossRunSection = `> 📊 **Cross-Run History:** Seen **${p.historicalStats.totalOccurrences}x** across **${p.historicalStats.uniquePrsAffected} PRs** (${p.historicalStats.sameShaRetryPasses} same-SHA retry passes). [View full timeline & branch breakdown →](${p.dashboardReportUrl})`;
 
   return `${STICKY_COMMENT_MARKER}
 ### ⚡ CI Failure Report — \`${p.jobName}\` (${p.stepName})

@@ -3,17 +3,15 @@
  * 
  * Verifies:
  * 1. Financial Correctness: Organization AI budget isolation, idempotency, and uncertain spend.
- * 2. Subscription Quota: Unique workflow-run-level matrix quota deduplication.
- * 3. Tenant Security: Cross-tenant budget isolation.
- * 4. Coordination Reliability: Fail-closed lock semantics.
- * 5. Log Streaming: Redirect header security and production non-mock guarantees.
+ * 2. Tenant Security: Cross-tenant budget isolation.
+ * 3. Coordination Reliability: Fail-closed lock semantics.
+ * 4. Log Streaming: Redirect header security and production non-mock guarantees.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { AiBudgetController } from '../src/lib/ai/budget-controller.js';
 import { getDatabaseExecutor } from '../src/db/client.js';
 import { PostgresCoordination } from '../src/queue/coordination.js';
-import { reserveQuota } from '../src/lib/billing/quota-guard.js';
 import { fetchJobLogStream } from '../src/lib/github/log-fetcher.js';
 
 describe('Production Remediation & Architecture Hardening', () => {
@@ -180,41 +178,6 @@ describe('Production Remediation & Architecture Hardening', () => {
       const ledgerAfter = await controller.getActiveLedger(orgBId);
 
       expect(ledgerAfter!.reservedSpendUsd).toBe(ledgerBefore!.reservedSpendUsd);
-    });
-  });
-
-  describe('Workstream 2: Subscription Run Quota & Matrix Accounting', () => {
-    it('multiple matrix jobs from the same workflow run consume exactly ONE quota unit', async () => {
-      const mockRepo = {
-        tryReserveRunQuota: async (_orgId: string, _limit: number) => ({ allowed: true, runsUsed: 1 }),
-      };
-      const claimedKeys = new Set<string>();
-      const mockClaim = async (key: string) => {
-        if (claimedKeys.has(key)) return false;
-        claimedKeys.add(key);
-        return true;
-      };
-
-      const workflowRunId = 88776655;
-
-      // Matrix Job 1
-      const job1Quota = await reserveQuota(mockRepo, orgAId, 'free', 0, undefined, {
-        enforce: true,
-        githubRunId: workflowRunId,
-        claimEvent: mockClaim,
-      });
-      expect(job1Quota.allowed).toBe(true);
-      expect(job1Quota.runsUsed).toBe(1);
-
-      // Matrix Job 2 (same workflow run)
-      const job2Quota = await reserveQuota(mockRepo, orgAId, 'free', 1, undefined, {
-        enforce: true,
-        githubRunId: workflowRunId,
-        claimEvent: mockClaim,
-      });
-      expect(job2Quota.allowed).toBe(true);
-      // Runs used remained 1 because matrix job 2 deduplicated to the same billable run unit
-      expect(job2Quota.runsUsed).toBe(1);
     });
   });
 

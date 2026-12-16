@@ -40,8 +40,6 @@ Process completed with exit code 1.
       github_account_login: 'hopper-labs',
       github_account_type: 'Organization',
       plan: 'pro_dev',
-      stripe_customer_id: null,
-      stripe_subscription_id: null,
       monthly_run_limit: 250,
       runs_used_this_period: 10,
       billing_period_reset_at: new Date(),
@@ -81,17 +79,12 @@ Process completed with exit code 1.
       last_seen_at: new Date(),
     };
 
-    let runsIncremented = false;
     let failureCreated = false;
     let reportCreated = false;
 
     const mockDeps = {
       orgRepo: {
         upsert: async () => mockOrg,
-        incrementRunsUsed: async () => {
-          runsIncremented = true;
-          return { ...mockOrg, runs_used_this_period: 11 };
-        },
       } as any,
       repoRepo: {
         upsert: async () => mockRepo,
@@ -125,7 +118,6 @@ Process completed with exit code 1.
     expect(result.flakinessScore).toBeDefined();
     expect(result.prComment).toContain('<!-- ci-failure-diagnosis-sticky-marker -->');
     expect(result.prComment).toContain('JWT Authenticator');
-    expect(runsIncremented).toBe(true);
     expect(failureCreated).toBe(true);
     expect(reportCreated).toBe(true);
   });
@@ -184,40 +176,6 @@ Process completed with exit code 1.
     expect(updatedScore).toBeGreaterThanOrEqual(55);
   });
 
-  it('blocks diagnostic execution when organization monthly quota is exceeded', async () => {
-    const mockOrgExhausted: Organization = {
-      id: 'org-exhausted',
-      github_installation_id: 30303,
-      github_account_login: 'budget-startup',
-      github_account_type: 'Organization',
-      plan: 'free',
-      stripe_customer_id: null,
-      stripe_subscription_id: null,
-      monthly_run_limit: 30,
-      runs_used_this_period: 30, // Limit reached
-      billing_period_reset_at: new Date(),
-      slack_webhook_url: null,
-      auto_retry_policy: false,
-      discord_webhook_url: null,
-      created_at: new Date(),
-      updated_at: new Date(),
-    };
-
-    const mockDeps = {
-      orgRepo: {
-        upsert: async () => mockOrgExhausted,
-        incrementRunsUsed: async () => mockOrgExhausted,
-      } as any,
-      repoRepo: {
-        upsert: async () => ({ id: 'repo-1' }),
-      } as any,
-    };
-
-    const result = await processWorkflowJob(baseEvent, mockDeps);
-    expect(result.status).toBe('quota_exceeded');
-    expect(result.reason?.toLowerCase()).toContain('monthly free quota');
-  });
-
   it('reuses cached diagnosis on repeat failure when no modified files overlap stack trace', async () => {
     const mockSigWithCache: FailureSignature = {
       id: 'sig-cached',
@@ -248,7 +206,6 @@ Process completed with exit code 1.
     const mockDeps = {
       orgRepo: {
         upsert: async () => ({ id: 'org-1', plan: 'pro_dev', runs_used_this_period: 5 }),
-        incrementRunsUsed: async () => ({}),
       } as any,
       repoRepo: {
         upsert: async () => ({ id: 'repo-1' }),
@@ -285,7 +242,6 @@ Process completed with exit code 1.
     const mockDeps = {
       orgRepo: {
         upsert: async () => ({ id: 'org-1', plan: 'pro_dev', runs_used_this_period: 0 }),
-        incrementRunsUsed: async () => ({}),
       } as any,
       repoRepo: {
         upsert: async () => ({ id: 'repo-1', default_branch: 'main' }),
@@ -328,7 +284,6 @@ Process completed with exit code 1.
       orgRepo: {
         upsert: async () => ({ id: 'org-1', plan: 'team', runs_used_this_period: 0, slack_webhook_url: 'https://hooks.slack.com/services/T1/B1/x' }),
         findByGithubInstallationId: async () => ({ id: 'org-1', slack_webhook_url: 'https://hooks.slack.com/services/T1/B1/x', discord_webhook_url: null }),
-        incrementRunsUsed: async () => ({}),
       } as any,
       repoRepo: {
         upsert: async () => ({ id: 'repo-1', default_branch: 'main' }),

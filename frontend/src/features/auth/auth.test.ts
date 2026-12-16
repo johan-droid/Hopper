@@ -22,7 +22,7 @@ describe('Auth Security & Session Management', () => {
   describe('sanitizeRedirectPath (Open Redirect Prevention)', () => {
     it('allows valid internal application paths', () => {
       expect(sanitizeRedirectPath('/app/overview')).toBe('/app/overview');
-      expect(sanitizeRedirectPath('/app/settings/billing')).toBe('/app/settings/billing');
+      expect(sanitizeRedirectPath('/app/settings/security')).toBe('/app/settings/security');
       expect(sanitizeRedirectPath('/diagnoses/d1efa1d8-defb')).toBe('/diagnoses/d1efa1d8-defb');
       expect(sanitizeRedirectPath('/app/repositories?filter=active')).toBe('/app/repositories?filter=active');
     });

@@ -3,9 +3,12 @@
  * Aligns with PostgreSQL 16 + pgvector schema (0001_initial_schema.sql).
  */
 
-import type { PlanTier } from '../lib/billing/quota-guard.js';
-
-export type { PlanTier };
+/**
+ * Legacy schema-only tier values retained because the published organizations
+ * table still carries these columns. They no longer gate any feature: Hopper
+ * is free for all users. A future forward-only migration can drop them.
+ */
+export type PlanTier = 'free' | 'pro_dev' | 'team';
 
 export type ErrorCategory =
   | 'test_assertion'
@@ -22,8 +25,6 @@ export interface Organization {
   github_account_login: string;
   github_account_type: 'Organization' | 'User';
   plan: PlanTier;
-  stripe_customer_id: string | null;
-  stripe_subscription_id: string | null;
   monthly_run_limit: number;
   runs_used_this_period: number;
   billing_period_reset_at: Date;

@@ -1,10 +1,9 @@
 /**
- * Webhooks Router (GitHub & Stripe ingress).
+ * Webhooks Router (GitHub ingress).
  *
  * Security model:
  *   - GitHub: HMAC-SHA256 over the raw body, then replay deduplication.
- *   - Stripe: Stripe's own signed payload verification, then event dedup.
- *   - Neither route accepts a user JWT.
+ *   - The route does not accept a user JWT.
  *
  * Delivery model (GitHub):
  *   1. Validate signature and deduplicate the delivery.
@@ -17,10 +16,6 @@
 
 import { Router, Request, Response } from 'express';
 import { verifyGitHubWebhookSignature } from '../../lib/github/app-auth.js';
-import {
-  verifyStripeWebhookSignature,
-  handleStripeWebhookEvent,
-} from '../../lib/billing/stripe-handler.js';
 import { checkTenantRateLimit, claimWebhookDelivery } from '../../queue/coordination.js';
 import { enqueueWorkflowJob } from '../../queue/ci-queue.js';
 import { WorkflowJobEventData } from '../../queue/types.js';
@@ -241,51 +236,6 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
       delivery: published ? 'vercel-queue' : 'postgres-outbox',
       receivedAt: new Date().toISOString(),
     });
-  });
-
-  // ---------------------------------------------------------------------------
-  // 2. Stripe Webhook Ingress
-  // ---------------------------------------------------------------------------
-  router.post('/stripe', async (req: Request, res: Response) => {
-    const signature = req.headers['stripe-signature'] as string | undefined;
-    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
-
-    if (!webhookSecret) {
-      console.error('[Stripe] Webhook rejected: STRIPE_WEBHOOK_SECRET is not configured');
-      return res.status(503).json({ error: 'Stripe webhook is not configured' });
-    }
-
-    const rawBody = (req as any).rawBody;
-    if (!Buffer.isBuffer(rawBody)) {
-      return res
-        .status(400)
-        .json({ error: 'Raw request body is required for signature verification' });
-    }
-
-    if (!verifyStripeWebhookSignature(rawBody, signature, webhookSecret)) {
-      return res.status(400).json({ error: 'Invalid Stripe signature' });
-    }
-
-    const eventId = req.body?.id;
-    if (eventId) {
-      try {
-        const isNewEvent = await claimWebhookDelivery(`stripe:${eventId}`);
-        if (!isNewEvent) {
-          return res.status(200).json({ status: 'duplicate_ignored', eventId });
-        }
-      } catch (err: any) {
-        console.error(`[Stripe] Event dedup unavailable: ${err.message}`);
-        return res.status(503).json({ error: 'Event deduplication unavailable', retryable: true });
-      }
-    }
-
-    try {
-      const result = await handleStripeWebhookEvent(req.body);
-      return res.status(200).json(result);
-    } catch (err: any) {
-      console.error('[Stripe] Webhook processing error:', err.message);
-      return res.status(500).json({ error: 'Internal error processing Stripe event' });
-    }
   });
 
   return router;

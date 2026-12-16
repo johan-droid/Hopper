@@ -187,7 +187,7 @@ test.describe('protected routes without a session', () => {
   });
 
   test('redirects to sign-in and remembers the destination', async ({ page }) => {
-    await page.goto('/app/settings/billing');
+    await page.goto('/app/settings/security');
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByRole('heading', { name: /sign in to hopper/i })).toBeVisible();
   });

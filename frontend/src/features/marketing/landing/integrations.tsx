@@ -7,7 +7,6 @@ const INTEGRATIONS = [
   { name: 'NVIDIA NIM', role: 'model' },
   { name: 'Anthropic Claude', role: 'model' },
   { name: 'OpenAI', role: 'model' },
-  { name: 'Stripe', role: 'billing' },
   { name: 'Slack', role: 'alerts' },
   { name: 'Discord', role: 'alerts' },
   { name: 'PostgreSQL outbox', role: 'queue' },

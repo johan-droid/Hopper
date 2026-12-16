@@ -8,7 +8,7 @@ const PALETTE: Record<
     body: string;
     head: string;
     femur: string;
-    stripe: string;
+    band: string;
     accent: string;
     eye: string;
     eyeLight: string;
@@ -19,7 +19,7 @@ const PALETTE: Record<
     body: 'rgb(var(--lh-fern))',
     head: 'rgb(var(--lh-moss))',
     femur: 'rgb(var(--lh-moss))',
-    stripe: 'rgb(var(--lh-moss))',
+    band: 'rgb(var(--lh-moss))',
     accent: 'rgb(var(--lh-lime))',
     eye: 'rgb(var(--lh-ink))',
     eyeLight: 'rgb(var(--lh-paper))',
@@ -29,7 +29,7 @@ const PALETTE: Record<
     body: 'rgb(var(--lh-lime-2))',
     head: 'rgb(var(--lh-lime))',
     femur: 'rgb(var(--lh-lime))',
-    stripe: 'rgb(var(--lh-moss))',
+    band: 'rgb(var(--lh-moss))',
     accent: 'rgb(var(--lh-paper-dim))',
     eye: 'rgb(var(--lh-fern))',
     eyeLight: 'rgb(var(--lh-paper-dim))',
@@ -39,7 +39,7 @@ const PALETTE: Record<
     body: 'currentColor',
     head: 'currentColor',
     femur: 'currentColor',
-    stripe: 'currentColor',
+    band: 'currentColor',
     accent: 'currentColor',
     eye: 'currentColor',
     eyeLight: 'transparent',
@@ -49,7 +49,7 @@ const PALETTE: Record<
     body: 'currentColor',
     head: 'currentColor',
     femur: 'currentColor',
-    stripe: 'currentColor',
+    band: 'currentColor',
     accent: 'currentColor',
     eye: 'currentColor',
     eyeLight: 'transparent',
@@ -93,8 +93,8 @@ export function HopperMark({
       {/* abdomen */}
       <polygon points="5,11 13,11 14,12 14,14 12,15 5,15 4,14 4,12" fill={c.body} />
       <polygon points="6,11 13,11 14,12 13,12 6,12 5,12" fill={c.accent} />
-      <rect x="7" y="12" width="1" height="3" fill={c.stripe} />
-      <rect x="10" y="12" width="1" height="3" fill={c.stripe} />
+      <rect x="7" y="12" width="1" height="3" fill={c.band} />
+      <rect x="10" y="12" width="1" height="3" fill={c.band} />
       {/* thorax and hind leg */}
       <rect x="12" y="10" width="6" height="5" fill={c.body} />
       <polygon points="17,10 17,8 13,6 9,6 9,8 12,9 15,10" fill={c.femur} />

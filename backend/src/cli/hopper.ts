@@ -141,7 +141,6 @@ program
     console.log(`  [4/4] AI Diagnosis Synthesized (${diagnosis.error_category})`);
 
     const prComment = renderGitHubPrComment({
-      orgPlan: 'pro_dev',
       repoFullName: 'hopper-org/payments-core',
       workflowName: 'CI',
       jobName: 'test-job',
@@ -149,7 +148,6 @@ program
       commitSha: '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
       runUrl: 'https://github.com/hopper-org/payments-core/actions/runs/12345678',
       dashboardReportUrl: `https://hopper.dev/reports/${signature.signatureHash}`,
-      billingUpgradeUrl: 'https://hopper.dev/billing',
       flakinessScore: flakiness,
       historicalStats: {
         totalOccurrences: options.scenario === 'timeout' ? 14 : 1,

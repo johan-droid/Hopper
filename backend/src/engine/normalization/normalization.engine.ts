@@ -3,7 +3,7 @@
  * Responsibilities:
  * - Convert chaotic console logs into structured, normalized evidence frames.
  * - Strip ANSI color codes and non-printable control sequences.
- * - Scrub credentials, JWT tokens, AWS/Stripe keys, and connection strings.
+ * - Scrub credentials, JWT tokens, cloud keys, and connection strings.
  * - Extract test identifiers, exit codes, and targeted error windows.
  * - Preserve exact line numbers and source citations without hallucination.
  */

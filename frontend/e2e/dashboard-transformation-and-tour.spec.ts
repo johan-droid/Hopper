@@ -272,7 +272,6 @@ test.describe('dashboard transformation & interactive system tour', () => {
       '/app/settings/general',
       '/app/settings/members',
       '/app/settings/security',
-      '/app/settings/billing',
       '/dashboard/feedback',
     ];
 
@@ -307,7 +306,6 @@ test.describe('dashboard transformation & interactive system tour', () => {
       ['settings', '/app/settings/general'],
       ['settings-members', '/app/settings/members'],
       ['settings-security', '/app/settings/security'],
-      ['settings-billing', '/app/settings/billing'],
       ['feedback', '/dashboard/feedback'],
     ] as const;
 

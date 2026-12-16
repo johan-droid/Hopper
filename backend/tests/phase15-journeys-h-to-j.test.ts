@@ -2,7 +2,7 @@
  * Phase 15 Extended User Journeys (H, I, J)
  *
  * Validates:
- * - Workflow H: Quota Exhaustion, Rate Limiting, and Billing Upgrade Resumption
+ * - Workflow H: Reserved (paid tiers and quotas removed — Hopper is free)
  * - Workflow I: Ad-hoc CI Diagnostic Sandbox with Secret Scrubbing & Zod Validation
  * - Workflow J: Signature Inspection, Deduplicated Patterns & Cross-Run Timeline
  */
@@ -16,7 +16,6 @@ import { FailureSignatureRepository } from '../src/db/repositories/failure-signa
 import { WorkflowFailureRepository } from '../src/db/repositories/workflow-failure.repository.js';
 import { processWorkflowJob } from '../src/workers/processors/workflow-job.processor.js';
 import { WorkflowJobEventData } from '../src/queue/types.js';
-import { handleStripeWebhookEvent } from '../src/lib/billing/stripe-handler.js';
 import crypto from 'node:crypto';
 import { DEFAULT_DEV_JWT_SECRET } from '../src/server/middleware/auth.js';
 
@@ -96,63 +95,10 @@ describe('Phase 15: Extended User Journeys (H, I, J)', () => {
   });
 
   // ============================================================================
-  // WORKFLOW H: Quota Exhaustion & Resumption
+  // WORKFLOW H: Reserved — Hopper is free. No quota, no paid tiers, no upgrade
+  // path to test. The over-quota rejection and Stripe upgrade resumption
+  // journeys were removed with the billing system.
   // ============================================================================
-  it('Workflow H: Enforces monthly run limits, rejects over-quota runs, and resumes after upgrade', async () => {
-    // 1. Artificially set usage to 30 (hitting monthly limit of 30)
-    await pool.query(
-      `UPDATE organizations SET runs_used_this_period = 30 WHERE id = $1`,
-      [orgId]
-    );
-
-    // 2. Submit workflow job when quota is full
-    const overQuotaEvent: WorkflowJobEventData = {
-      installationId: 77889911,
-      orgLogin: testOrgLogin,
-      accountType: 'Organization',
-      repoFullName: 'journey-hij-org/service-x',
-      githubRepoId: 99112233,
-      workflowName: 'CI',
-      jobName: 'Test',
-      stepName: 'test',
-      githubRunId: 50001,
-      githubJobId: 60001,
-      githubRunAttempt: 1,
-      commitSha: 'sha-quota-test-1111',
-      branch: 'main',
-      prNumber: null,
-      actorLogin: 'developer',
-      conclusion: 'failure',
-      rawLog: 'AssertionError: failure on quota full',
-      modifiedFiles: [],
-      runUrl: 'https://github.com/journey-hij-org/service-x/actions/runs/50001',
-    };
-
-    const quotaResult = await processWorkflowJob(overQuotaEvent);
-    expect(quotaResult.status).toBe('quota_exceeded');
-    expect(quotaResult.reason).toContain('Monthly Free Quota Reached');
-
-    // 3. User upgrades to Pro Dev (limit 250) via Stripe webhook
-    const upgradeWebhook = {
-      type: 'checkout.session.completed',
-      data: {
-        object: {
-          client_reference_id: orgId,
-          customer: 'cus_journey_h',
-          subscription: 'sub_journey_h',
-          metadata: { plan: 'pro_dev' },
-        },
-      },
-    };
-    const upgradeResult = await handleStripeWebhookEvent(upgradeWebhook, orgRepo);
-    expect(upgradeResult.handled).toBe(true);
-    expect(upgradeResult.plan).toBe('pro_dev');
-
-    // 4. Retry ingestion now that limit is 250 (30 < 250)
-    const resumedResult = await processWorkflowJob(overQuotaEvent);
-    expect(resumedResult.status).toBe('diagnosed');
-    expect(resumedResult.signatureHash).toBeDefined();
-  });
 
   // ============================================================================
   // WORKFLOW I: Ad-hoc Diagnostic Sandbox with Secret Redaction & Contract Schema

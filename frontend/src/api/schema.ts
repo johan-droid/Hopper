@@ -164,31 +164,7 @@ export const AdhocDiagnoseResponseSchema = z.object({
 export type AdhocDiagnoseResponse = z.infer<typeof AdhocDiagnoseResponseSchema>;
 
 // ---------------------------------------------------------------------------
-// 5. Billing
-// ---------------------------------------------------------------------------
-
-export const BillingCheckoutRequestSchema = z.object({
-  orgId: z.string(),
-  orgLogin: z.string(),
-  plan: z.enum(['pro_dev', 'team']),
-  successUrl: z.string().optional(),
-  cancelUrl: z.string().optional(),
-});
-export type BillingCheckoutRequest = z.infer<typeof BillingCheckoutRequestSchema>;
-
-export const BillingCheckoutResponseSchema = z.object({
-  id: z.string().optional(),
-  url: z.string().optional(),
-  checkoutUrl: z.string().optional(),
-  status: z.string().optional(),
-  code: z.string().optional(),
-  message: z.string().optional(),
-  mock: z.boolean().optional(),
-});
-export type BillingCheckoutResponse = z.infer<typeof BillingCheckoutResponseSchema>;
-
-// ---------------------------------------------------------------------------
-// 6. Workspaces and profile
+// 5. Workspaces and profile
 // ---------------------------------------------------------------------------
 
 export const WorkspaceMemberSchema = z.object({

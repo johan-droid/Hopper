@@ -212,7 +212,6 @@ export async function runEntireLifecycle(rootDir: string = process.cwd()): Promi
       });
 
       renderGitHubPrComment({
-        orgPlan: 'free',
         repoFullName: 'acme/payments-service',
         workflowName: 'CI',
         jobName: 'unit-tests',
@@ -220,7 +219,6 @@ export async function runEntireLifecycle(rootDir: string = process.cwd()): Promi
         commitSha: 'a3f89b2c5d1e4a6f7b8c9d0e1f2a3b4c5d6e7f8a',
         runUrl: 'https://github.com/acme/payments-service/actions/runs/987654321',
         dashboardReportUrl: `https://hopper.dev/reports/${signature.signatureHash}`,
-        billingUpgradeUrl: 'https://hopper.dev/billing',
         flakinessScore: flakiness,
         historicalStats: {
           totalOccurrences: 12,

@@ -9,11 +9,11 @@ INSERT INTO organizations (
     'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 1010101, 'acme-corp', 'Organization', 'free', 30, 29
 ) ON CONFLICT (github_installation_id) DO NOTHING;
 
--- Seed Pro Developer Organization (Grace Labs)
+-- Seed second free Organization (Grace Labs)
 INSERT INTO organizations (
     id, github_installation_id, github_account_login, github_account_type, plan, monthly_run_limit, runs_used_this_period
 ) VALUES (
-    'b1eebc99-9c0b-4ef8-bb6d-6bb9bd380b22', 2020202, 'grace-hopper-labs', 'User', 'pro_dev', 250, 42
+    'b1eebc99-9c0b-4ef8-bb6d-6bb9bd380b22', 2020202, 'grace-hopper-labs', 'User', 'free', 30, 12
 ) ON CONFLICT (github_installation_id) DO NOTHING;
 
 -- Seed Repository

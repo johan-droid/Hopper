@@ -30,7 +30,6 @@ import {
 } from './middleware/request-hardening.js';
 import { errorHandlerMiddleware } from './middleware/error-handler.js';
 import { createWebhooksRouter } from './routes/webhooks.js';
-import { createBillingRouter } from './routes/billing.js';
 import { createDiagnoseRouter } from './routes/diagnose.js';
 import { createDashboardRouter } from './routes/dashboard.js';
 import { createSignaturesRouter } from './routes/signatures.js';
@@ -60,7 +59,6 @@ export interface RuntimeConfig {
   isTest: boolean;
   aiProvider: string;
   allowedOrigins: string[];
-  hasStripe: boolean;
   warnings: string[];
 }
 
@@ -104,15 +102,6 @@ export function validateRuntimeConfig(): RuntimeConfig {
         '[Hopper] DATABASE_URL uses the retired default hopper_app credential (SEC-003); rotate hopper_app out-of-band before running in production.'
       );
     }
-  }
-
-  const hasStripe = Boolean(
-    process.env.STRIPE_SECRET_KEY &&
-      !process.env.STRIPE_SECRET_KEY.includes('mock') &&
-      !process.env.STRIPE_SECRET_KEY.includes('placeholder')
-  );
-  if (!hasStripe && !isTest) {
-    warnings.push('Stripe billing is unset or deferred; operating in free validation mode.');
   }
 
   const explicitAiProvider = process.env.AI_PROVIDER?.trim().toLowerCase();
@@ -171,7 +160,7 @@ export function validateRuntimeConfig(): RuntimeConfig {
     .map((origin) => origin.trim())
     .filter(Boolean);
 
-  return { isProduction, isTest, aiProvider, allowedOrigins, hasStripe, warnings };
+  return { isProduction, isTest, aiProvider, allowedOrigins, warnings };
 }
 
 export interface CreateAppOptions {
@@ -226,7 +215,7 @@ export function createApp(options: CreateAppOptions = {}) {
       );
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Content-Type, Authorization, X-Requested-With, Accept, x-hopper-org, x-workspace-id, x-request-id, x-github-event, x-github-delivery, x-hub-signature-256, stripe-signature'
+        'Content-Type, Authorization, X-Requested-With, Accept, x-hopper-org, x-workspace-id, x-request-id, x-github-event, x-github-delivery, x-hub-signature-256'
       );
       res.setHeader('Access-Control-Expose-Headers', 'x-request-id');
     }
@@ -361,7 +350,6 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api/auth', createAuthRouter(userProfileRepo, workspaceRepo, orgRepo, repoRepo));
   app.use('/api/cron', createCronRouter());
   app.use('/api/webhooks', createWebhooksRouter());
-  app.use('/api/billing', createBillingRouter(orgRepo, workspaceRepo, userProfileRepo));
   app.use(
     '/api/diagnose',
     createDiagnoseRouter(diagnosticReportRepo, workspaceRepo, userProfileRepo)

@@ -104,7 +104,7 @@ const SecurityPage: React.FC = () => {
             {[
               'Authoritative GitHub identity is cryptographically verified on every request.',
               'Every tenant query is scoped by workspace and repository and checked against membership; database RLS is a defense-in-depth layer for Supabase/PostgREST roles.',
-              'GitHub and Stripe webhooks verify cryptographic signatures and never use a user session.',
+              'GitHub webhooks verify cryptographic signatures and never use a user session.',
               'Secrets are redacted from logs before storage and before any model call.',
               'The backend secret keys and GitHub App private key are never sent to the browser.',
               'Signing out clears the query cache and purges browser authentication tokens.',
@@ -121,7 +121,7 @@ const SecurityPage: React.FC = () => {
       <Card className="mt-4">
         <CardHeader
           title="Workspace audit trail"
-          description="Security-sensitive membership, settings, repository link, and billing actions (owner/admin only)."
+          description="Security-sensitive membership, settings, and repository link actions (owner/admin only)."
         />
         {!canViewAuditLogs ? (
           <div className="px-5 pb-5">

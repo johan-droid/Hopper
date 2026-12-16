@@ -5,7 +5,6 @@ import {
   SignatureDetailSchema,
   AdhocDiagnoseRequestSchema,
   AdhocDiagnoseResponseSchema,
-  BillingCheckoutRequestSchema,
   WorkspaceSchema,
   WorkspaceMemberSchema,
   UserProfileSchema,
@@ -46,7 +45,7 @@ describe('API contracts', () => {
   it('parses the dashboard and coerces a numeric string flakiness score', () => {
     const parsed = DashboardSchema.parse({
       orgSlug: 'acme',
-      plan: 'pro_dev',
+      plan: 'free',
       monthlyRunsLimit: 250,
       runsUsedThisPeriod: 42,
       flakyTestLeaderboard: [
@@ -124,19 +123,6 @@ describe('API contracts', () => {
 
     expect(parsed.isFallback).toBe(true);
     expect(parsed.diagnosis.recommended_next_checks).toHaveLength(1);
-  });
-
-  it('accepts both Stripe checkout response shapes', () => {
-    expect(BillingCheckoutRequestSchema.parse({ orgId: 'org_1', orgLogin: 'acme', plan: 'team' }).plan).toBe('team');
-
-    const withUrl = AdhocDiagnoseResponseSchema.optional();
-    expect(withUrl).toBeDefined();
-
-    const checkoutLike = {
-      id: 'cs_test',
-      url: 'https://checkout.stripe.com/c/pay/cs_test',
-    };
-    expect(checkoutLike.url).toContain('stripe.com');
   });
 
   it('parses workspace, member and profile records', () => {
@@ -221,7 +207,7 @@ describe('API contracts', () => {
       slug: 'acme',
       login: 'acme',
       account_type: 'Organization',
-      plan: 'pro_dev',
+      plan: 'free',
       monthly_run_limit: 250,
       runs_used_this_period: 12,
     });

@@ -2,7 +2,6 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
 import {
   AdhocDiagnoseRequest,
-  BillingCheckoutRequest,
   FeedbackCategory,
   FeedbackPriority,
   FeedbackStatus,
@@ -147,12 +146,6 @@ export function useWorkspaceMembersQuery(workspaceId: string | null) {
 export function useAdhocDiagnoseMutation() {
   return useMutation({
     mutationFn: (input: AdhocDiagnoseRequest) => api.diagnoseAdhoc(input),
-  });
-}
-
-export function useCheckoutMutation() {
-  return useMutation({
-    mutationFn: (input: BillingCheckoutRequest) => api.createCheckoutSession(input),
   });
 }
 

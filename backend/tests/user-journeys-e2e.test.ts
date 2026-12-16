@@ -11,7 +11,6 @@ import { OrganizationRepository } from '../src/db/repositories/organization.repo
 import { RepositoryRepository } from '../src/db/repositories/repository.repository.js';
 import { processWorkflowJob } from '../src/workers/processors/workflow-job.processor.js';
 import { WorkflowJobEventData } from '../src/queue/types.js';
-import { handleStripeWebhookEvent } from '../src/lib/billing/stripe-handler.js';
 import crypto from 'node:crypto';
 
 describe('Phase 13: End-to-End SaaS User Journeys (A through G)', () => {
@@ -368,41 +367,9 @@ AssertionError: expected status to equal 200, but got 401
   });
 
   // ============================================================================
-  // WORKFLOW F: Subscription Upgrade -> Stripe Webhook -> Entitlements Updated
+  // WORKFLOW F: Reserved — Hopper is free. The Stripe checkout upgrade journey
+  // and its entitlement updates were removed with the billing system.
   // ============================================================================
-  it('Workflow F: Stripe checkout upgrades organization to Team tier with 1000 run limit', async () => {
-    // Current org state: plan free (limit 30)
-    const preOrg = await orgRepo.findById(orgId);
-    expect(preOrg?.plan).toBe('free');
-    expect(preOrg?.monthly_run_limit).toBe(30);
-
-    // Webhook event from Stripe: checkout.session.completed for Team plan
-    const stripeWebhookPayload = {
-      type: 'checkout.session.completed',
-      data: {
-        object: {
-          client_reference_id: orgId,
-          customer: 'cus_alpha_team_123',
-          subscription: 'sub_alpha_team_456',
-          metadata: {
-            plan: 'team',
-          },
-        },
-      },
-    };
-
-    const stripeResult = await handleStripeWebhookEvent(stripeWebhookPayload, orgRepo);
-    expect(stripeResult.handled).toBe(true);
-    expect(stripeResult.action).toBe('plan_upgraded');
-    expect(stripeResult.plan).toBe('team');
-
-    // Verify persistent state directly in PostgreSQL
-    const postOrg = await pool.query('SELECT * FROM organizations WHERE id = $1', [orgId]);
-    expect(postOrg.rows[0].plan).toBe('team');
-    expect(postOrg.rows[0].monthly_run_limit).toBe(1000);
-    expect(postOrg.rows[0].stripe_customer_id).toBe('cus_alpha_team_123');
-    expect(postOrg.rows[0].stripe_subscription_id).toBe('sub_alpha_team_456');
-  });
 
   // ============================================================================
   // WORKFLOW G: User Logout -> Login -> Restore Session & Workspace State
