@@ -1,8 +1,9 @@
 /**
  * Hopper Local API Server Bootstrap.
  *
- * Only this entrypoint binds a TCP port. The deployed equivalent is
- * `api/index.ts` (Vercel Node.js Function), which imports the same `createApp`.
+ * Only this entrypoint binds a TCP port. It is the entrypoint of the backend
+ * container service declared in `vercel.json` (`services.backend`, Dockerfile
+ * `CMD node dist/server/index.js`).
  */
 
 import dotenv from 'dotenv';

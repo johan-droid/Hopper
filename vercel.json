@@ -10,6 +10,13 @@
       "framework": "nextjs"
     }
   },
+  "schedules": {
+    "queue-drain": {
+      "schedule": "*/5 * * * *",
+      "path": "/api/cron/queue-drain",
+      "requestMethod": "POST"
+    }
+  },
   "rewrites": [
     {
       "source": "/api/(.*)",

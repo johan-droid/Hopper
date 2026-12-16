@@ -2,8 +2,8 @@
  * CI Event Consumer — transport-agnostic, idempotent execution.
  *
  * Shared by:
- *   - the Vercel Queues push handler (`api/queue/consume.ts`)
- *   - the cron drain (`api/cron/queue-drain.ts`)
+ *   - the scheduled production drain (`POST /api/cron/queue-drain`, declared in
+ *     `vercel.json` → `schedules.queue-drain`)
  *   - the local polling worker (`src/workers/index.ts`)
  *
  * Guarantees:

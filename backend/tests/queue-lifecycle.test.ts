@@ -94,15 +94,18 @@ describe('queue transport (publishQueueMessage)', () => {
     schemaVersion: 1,
   };
 
-  it('resolves the transport mode from QUEUE_TRANSPORT and VERCEL', () => {
+  it('resolves the transport mode from QUEUE_TRANSPORT only', () => {
+    // No serverless consumer is registered, so publishing is opt-in and
+    // VERCEL=1 alone must not enable it.
+    delete process.env.QUEUE_TRANSPORT;
+    process.env.VERCEL = '1';
+    expect(getQueueTransportMode()).toBe('disabled');
+
     process.env.QUEUE_TRANSPORT = 'off';
     expect(getQueueTransportMode()).toBe('disabled');
     process.env.QUEUE_TRANSPORT = 'vercel';
     expect(getQueueTransportMode()).toBe('vercel-queue');
-    process.env.QUEUE_TRANSPORT = 'auto';
     delete process.env.VERCEL;
-    expect(getQueueTransportMode()).toBe('disabled');
-    process.env.VERCEL = '1';
     expect(getQueueTransportMode()).toBe('vercel-queue');
     expect(getQueueTopicName()).toBe(CI_EVENTS_TOPIC);
   });

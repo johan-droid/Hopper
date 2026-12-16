@@ -3,8 +3,7 @@
  *
  * Pure application construction with no process-level side effects. This module
  * is imported by:
- *   - `src/server/index.ts`      (local HTTP server)
- *   - `api/index.ts`             (Vercel Node.js Function)
+ *   - `src/server/index.ts`      (local HTTP server, and the container entry)
  *   - integration tests          (supertest-style in-process execution)
  *
  * There is no unconditional `process.exit()` here: missing configuration

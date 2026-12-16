@@ -1,15 +1,19 @@
 /**
- * Queue Transport — Vercel Queues publisher.
+ * Queue Transport — optional Vercel Queues publisher.
  *
- * The PostgreSQL job store is the durable system of record. Publishing to
- * Vercel Queues is the low-latency delivery accelerator: if the publish fails,
- * the job row stays `pending` and is picked up by the cron drain, so an event
- * is never lost.
+ * The PostgreSQL job store is the durable system of record and the only
+ * consumer in production is the scheduled drain of that outbox
+ * (`vercel.json` → `schedules.queue-drain` → `/api/cron/queue-drain`).
+ *
+ * Vercel Queues push delivery is NOT wired up: a `queue/v2beta` trigger can
+ * only attach to a Serverless Function, and this backend runs as a container
+ * service. Publishing to a topic nobody consumes would be wasted I/O, so the
+ * transport defaults to disabled even on Vercel and only publishes when
+ * explicitly opted in (for example after adding a real serverless consumer).
  *
  * `QUEUE_TRANSPORT`:
- *   auto    (default) — publish when running on Vercel (VERCEL=1)
- *   vercel            — force publishing
- *   off               — never publish (local development; DB drain only)
+ *   off    (default) — never publish; the DB outbox + schedule is the path
+ *   vercel            — force publishing (only useful with a real consumer)
  */
 
 import { send } from '@vercel/queue';
@@ -24,15 +28,12 @@ export interface PublishResult {
 }
 
 export function getQueueTransportMode(): QueueTransportMode {
-  const explicit = (process.env.QUEUE_TRANSPORT || 'auto').toLowerCase();
+  const explicit = (process.env.QUEUE_TRANSPORT || 'off').toLowerCase();
 
-  if (explicit === 'off' || explicit === 'disabled' || explicit === 'none') {
-    return 'disabled';
-  }
   if (explicit === 'vercel' || explicit === 'vercel-queue') {
     return 'vercel-queue';
   }
-  return process.env.VERCEL === '1' ? 'vercel-queue' : 'disabled';
+  return 'disabled';
 }
 
 /**

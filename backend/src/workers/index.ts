@@ -1,9 +1,9 @@
 /**
  * Local Queue Worker Adapter.
  *
- * The deployed application does not require a long-running worker: Vercel
- * Queues pushes messages to `api/queue/consume.ts` and `api/cron/queue-drain.ts`
- * picks up anything left behind.
+ * The deployed application does not require a long-running worker: the
+ * `vercel.json` schedule `queue-drain` POSTs `/api/cron/queue-drain` every few
+ * minutes and drains the durable PostgreSQL outbox.
  *
  * This polling worker exists so `npm run dev` and `npm run start:local` can
  * process jobs against the same durable PostgreSQL job store without Redis.
