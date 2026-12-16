@@ -79,6 +79,8 @@ test.describe('Outstanding product experience acceptance', () => {
     // 2. Command Palette Guided Tour entry launches tour
     await page.keyboard.press('Control+k');
     await page.getByPlaceholder(/search/i).fill('guided tour');
+    // Wait for React to filter the results before Enter picks the active one.
+    await expect(page.getByRole('option', { name: /guided tour/i })).toBeVisible();
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('tour-spotlight')).toBeVisible();
     // The palette plays an exit animation; while it is still mounted its own
