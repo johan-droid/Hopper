@@ -101,6 +101,12 @@ test.describe('public routes', () => {
     await expect.poll(scheme).toBe('dark');
     await expect.poll(background).toBe('rgb(10, 20, 15)');
     await expect.poll(headingColor).toBe('rgb(246, 243, 232)');
+    // The primary CTA must keep a light ground on hover in dark mode.
+    const cta = page.locator('.lh-btn-dark').first();
+    await cta.hover();
+    await expect
+      .poll(() => cta.evaluate((el) => getComputedStyle(el).backgroundColor))
+      .toBe('rgb(221, 236, 166)');
     // Toggle ink must follow the surface it sits on.
     await expect
       .poll(() =>

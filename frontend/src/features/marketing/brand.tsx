@@ -30,9 +30,9 @@ const PALETTE: Record<
     head: 'rgb(var(--lh-lime))',
     femur: 'rgb(var(--lh-lime))',
     stripe: 'rgb(var(--lh-moss))',
-    accent: 'rgb(var(--lh-paper))',
+    accent: 'rgb(var(--lh-paper-dim))',
     eye: 'rgb(var(--lh-fern))',
-    eyeLight: 'rgb(var(--lh-paper))',
+    eyeLight: 'rgb(var(--lh-paper-dim))',
     mandible: 'rgb(var(--lh-fern))',
   },
   mono: {

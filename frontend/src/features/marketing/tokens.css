@@ -56,7 +56,8 @@
      * Shared semantic contract. Public pages and the console consume the same
      * token names; the landing supplies its own palette as the expression of
      * those names. Values reference the field-guide ladder so they flip with
-     * `.hop-landing[data-theme='dark']` without a second definition.
+     * `html[data-theme='dark'] .hop-landing` (set by the pre-paint bootstrap)
+     * without a second definition.
      */
     --surface-canvas: var(--lh-paper);
     --surface-base: var(--lh-paper-2);
@@ -72,7 +73,10 @@
     --border-strong-alpha: 0.26;
   }
 
-  .hop-landing[data-theme='dark'] {
+  /* Keyed to the pre-paint html attribute so a light surface never first paints
+     with the SSR default dark ladder. The React wrapper attribute is a test
+     hook and View Transition signal, not the styling source. */
+  html[data-theme='dark'] .hop-landing {
     color-scheme: dark;
     /* The raw paper/ink ladder flips with the surface so the whole field guide
        follows the theme, not only its semantic panel tokens. */

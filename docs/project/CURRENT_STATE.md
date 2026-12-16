@@ -150,7 +150,7 @@ The local development environment is 100% self-contained (requiring only Postgre
   - Duration: ~1.3s
 - **End-to-End Suite (`npm --prefix frontend run test:e2e`):**
   - Runner: Playwright (desktop 1440×900 + mobile 390×844 projects, production build via `next start`)
-  - Result: **140 passed, 4 skipped** (skips are documented bounds) — public routes, auth (including legacy-token purge), marketing motion, app shell, 13-stage onboarding tours, multi-viewport dashboard sweep, feedback/admin/notifications, full-stack settings/billing/members/failure/telemetry, route-level populated/empty/error/sign-out coverage (`route-coverage.spec.ts`), URL-backed state & motion (`url-state-and-motion.spec.ts`), Light/Dark/System theme & async sync (`experience-acceptance.spec.ts`), axe WCAG A/AA scans (`a11y.spec.ts`), motion suite, visual baselines
+  - Result: **146 passed, 4 skipped** (skips are documented bounds) — public routes, auth (including legacy-token purge), marketing motion, app shell, 13-stage onboarding tours, multi-viewport dashboard sweep, feedback/admin/notifications, full-stack settings/billing/members/failure/telemetry, route-level populated/empty/error/sign-out coverage (`route-coverage.spec.ts`), URL-backed state & motion (`url-state-and-motion.spec.ts`), Light/Dark/System theme & async sync (`experience-acceptance.spec.ts`), axe WCAG A/AA scans (`a11y.spec.ts`), motion suite, visual baselines
   - Baseline stability: Inter and JetBrains Mono are self-hosted through `next/font/local`, so screenshot metrics no longer depend on host fontconfig. Earlier CI runs failed only because the uninstalled `Inter` fell back to a wider host font.
 
 ### 3.4 Production-parity lifecycle execution (December 16, 2026)
@@ -171,6 +171,26 @@ file and orchestrator lock cleared. `findHopperProcesses()` returned `[]` and
 `npm run stop` reported no Hopper processes. A first run with an empty webhook
 secret correctly fail-fast rolled back on backend crash. See
 `docs/design/HOPPER_DESIGN_SYSTEM.md` §12.
+
+> **Final code-review remediation (December 16, 2026):** the landing now has a
+> genuine dark theme — its raw paper/ink ladder flips with `data-theme`, and
+> intentional paper-on-forest/lime-on-ink usages were remapped to stable
+> `--lh-on-panel*` / `--lh-on-lime` tokens. Public pages and the console expose
+> the same semantic token names (`--surface-*`, `--text-*`, `--border-*`,
+> `--accent`) with each surface's own palette; the shared `ThemeToggle` now
+> consumes those names and also exposes **System**, matching Topbar/Settings.
+> `raceWithTimeout()` clears its handle on settle, removing the 10 s process
+> linger from the supervision tests (`npm run test:local` 48/48, wall 11.5 s).
+> Landing visual baselines were regenerated after manual review; 56 production
+> screenshots across 13 routes in light/dark at 1440/390 showed zero overflow
+> and zero console errors. An independent read-only review found one important
+> dark-mode regression — the CTA footer's `.lh-btn-dark:hover` resolved the
+> flipped `--lh-paper` to near-black on near-black — now remapped to
+> `--lh-lime-2` with a hover contrast assertion. The same pass also fixed the
+> dark grasshopper mark's accent/eye highlight, a leaked watchdog timer in
+> Test 22, and made dark tokens follow the pre-paint `html[data-theme]` so a
+> light surface never first paints with the SSR default dark ladder.
+> See `docs/design/HOPPER_DESIGN_SYSTEM.md` §12.
 
 ### 3.3 Environment Preflight (`npm run doctor`)
 - **15 passed, 4 expected warnings** (webhook secret, AI key, and API/frontend not running). Covers Node.js (v24), npm, Docker, Docker Compose, workspaces, `.env` configs, database connectivity, and retired Cloudflare artifact guards.

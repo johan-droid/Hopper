@@ -125,8 +125,8 @@
   }
 
   .lh-btn-dark:hover {
-    background-color: rgb(var(--lh-paper));
-    border-color: rgb(var(--lh-paper));
+    background-color: rgb(var(--lh-lime-2));
+    border-color: rgb(var(--lh-lime-2));
   }
 
   /* A 6px pixel square used as a list marker and rule ornament. */
@@ -183,7 +183,7 @@
     margin-inline: -0.08em;
   }
 
-  .hop-landing[data-theme='dark'] .lh-highlight {
+  html[data-theme='dark'] .hop-landing .lh-highlight {
     background-image: linear-gradient(
       to top,
       rgb(var(--lh-lime) / 0.22) 0%,

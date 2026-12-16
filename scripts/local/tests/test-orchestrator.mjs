@@ -468,8 +468,11 @@ async function runTests() {
       { cwd: REPO_ROOT, stdio: ['ignore', 'pipe', 'pipe'] }
     );
     const exited = await new Promise((resolve) => {
-      probe.once('exit', (code) => resolve({ code, ms: Date.now() - startMs }));
-      setTimeout(() => resolve({ code: null, ms: Date.now() - startMs }), 2500);
+      const watchdog = setTimeout(() => resolve({ code: null, ms: Date.now() - startMs }), 2500);
+      probe.once('exit', (code) => {
+        clearTimeout(watchdog);
+        resolve({ code, ms: Date.now() - startMs });
+      });
     });
     assert(exited.code === 0, `race probe exited cleanly (code=${exited.code})`);
     assert(exited.ms < 2000, `settled race did not keep the process alive (${exited.ms}ms vs 5000ms timer)`);
