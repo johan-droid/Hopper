@@ -56,6 +56,16 @@ export const SECRET_PATTERNS: SecretPattern[] = [
     replacement: '$1://[REDACTED_DB_URI]',
   },
   {
+    name: 'HTTP Service URI with Embedded Credentials',
+    pattern: /\b(https?):\/\/[^\s/@:]+:[^\s/@]+@[^\s"']+/gi,
+    replacement: '$1://[REDACTED_URI_CREDENTIALS]',
+  },
+  {
+    name: 'JWT Compact Token',
+    pattern: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b/g,
+    replacement: '[REDACTED_JWT]',
+  },
+  {
     name: 'Bearer Token / JWT',
     pattern: /(Bearer\s+[A-Za-z0-9\-._~+/]+=*)/gi,
     replacement: 'Bearer [REDACTED_JWT]',
@@ -74,7 +84,13 @@ const HARMLESS_ENV_VALUES = new Set(['true', 'false', 'null', 'undefined', 'none
 
 export function scrubSecrets(input: string): string {
   if (!input) return input;
-  let scrubbed = input;
+  // All expressions below are bounded repetitions or delimiter scans (no
+  // nested ambiguous quantifiers). Cap work per call and per line before them.
+  const boundedInput = input.slice(0, 2_000_000);
+  const boundedLines = boundedInput.split(/\r?\n/).map((line) =>
+    line.length > 64_000 ? `${line.slice(0, 64_000)} [LINE_TRUNCATED]` : line
+  ).join('\n');
+  let scrubbed = boundedLines;
   for (const { pattern, replacement } of SECRET_PATTERNS) {
     scrubbed = scrubbed.replace(pattern, replacement);
   }
@@ -88,5 +104,8 @@ export function scrubSecrets(input: string): string {
       return `${key}${sep}[REDACTED_SECRET]`;
     }
   );
+  // AWS secret keys are arbitrary strings; only redact them when emitted under
+  // an AWS secret-key variable name, since the value has no recognizable form.
+  scrubbed = scrubbed.replace(/\b(AWS_SECRET_ACCESS_KEY|AWS_SECRET_KEY)\s*([=:])\s*(?!\[REDACTED)([^\s,;]{4,})/gi, '$1$2[REDACTED_SECRET]');
   return scrubbed;
 }

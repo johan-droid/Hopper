@@ -33,4 +33,13 @@ describe('Failure Fingerprinter & Normalizer (Cloud Moat)', () => {
     expect(sig.structuralHash).toBeDefined();
     expect(sig.structuralHash).toMatch(/^[0-9a-f]{64}$/);
   });
+
+  it('normalizes pytest runner volatility while preserving distinct assertion failures', () => {
+    const a = '[L1] 2026-12-17T01:00:00Z\n[L2] File "/home/runner/work/app/app/tests/test_api.py", line 44, in test_api\n[L3] AssertionError: expected 200 got 500 uuid 123e4567-e89b-12d3-a456-426614174000 took 42ms';
+    const b = '[L1] 2026-12-18T11:30:00Z\n[L2] File "/home/runner/work/app/app/tests/test_api.py", line 91, in test_api\n[L3] AssertionError: expected 200 got 500 uuid 987fcdeb-51a2-43d7-9012-3456789abcde took 91ms';
+    expect(computeFailureSignature('pytest', 'unit', 'test_api', a).signatureHash)
+      .toBe(computeFailureSignature('pytest', 'unit', 'test_api', b).signatureHash);
+    expect(computeFailureSignature('pytest', 'unit', 'test_api', a).signatureHash)
+      .not.toBe(computeFailureSignature('pytest', 'unit', 'test_api', a.replace('got 500', 'got 403')).signatureHash);
+  });
 });

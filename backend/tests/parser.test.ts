@@ -32,4 +32,11 @@ describe('Log Parser & Slicer', () => {
     expect(result.detectedExitCode).toBe(137);
     expect(result.cleanedSnippet).toContain('JavaScript heap out of memory');
   });
+
+  it('preserves an early Vite compiler error above cleanup noise', () => {
+    const log = ['vite build started', ...Array.from({ length: 400 }, (_, i) => `transforming module ${i}`), 'src/app.ts:18:7: error TS2322: Type string is not assignable to number', ...Array.from({ length: 30 }, (_, i) => `npm ERR! cleanup ${i}`), 'Post job cleanup', 'Process completed with exit code 1'].join('\n');
+    const result = sliceFailedStepLog(log);
+    expect(result.cleanedSnippet).toContain('error TS2322');
+    expect(result.detectedExitCode).toBe(1);
+  });
 });

@@ -22,6 +22,12 @@ export interface FlakinessInput {
   hasCodeChangeIntersection?: boolean;
   /** Consecutive clean commits on the default branch where pass/fail oscillated */
   consecutiveCleanBranchOscillations?: number;
+  /** Callers partition records by workspace/repo/workflow/job/signature. */
+  partitionKey?: string;
+  /** Age of newest observation; stale history is treated as insufficient. */
+  newestObservationAgeDays?: number;
+  observations?: Array<{ timestamp: Date; status: 'pass' | 'fail' }>;
+  now?: Date;
 }
 
 export const TRANSIENT_PATTERNS: RegExp[] = [
@@ -41,11 +47,29 @@ export interface FlakinessAssessment {
   modelType: 'heuristic';
   historyStatus: 'insufficient_history' | 'observed';
   signals: string[];
+  classification: 'deterministic' | 'flaky' | 'infra_transient' | 'insufficient_data';
+  partitionKey?: string;
 }
 
 export function assessFlakinessHeuristic(input: FlakinessInput): FlakinessAssessment {
   let score = 0;
   const signals: string[] = [];
+
+  const infra = /exit code 137|oom-kill|runner lost|runner.*disconnect|ECONNRESET|ETIMEDOUT|EAI_AGAIN|HTTP 5\d\d|registry.*(?:unavailable|timeout)|service unavailable/i.test(input.cleanedSnippet);
+  const now = (input.now ?? new Date()).getTime();
+  const windowMs = 30 * 24 * 60 * 60 * 1000;
+  const recentObservations = input.observations?.filter((o) => {
+    const timestamp = o.timestamp instanceof Date ? o.timestamp.getTime() : NaN;
+    return Number.isFinite(timestamp) && timestamp <= now && now - timestamp <= windowMs;
+  });
+  // The DB stores aggregate counters plus first_seen_at/last_seen_at, not
+  // per-run observations. The caller can only establish recency of the latest
+  // aggregate update; it cannot claim every counter falls inside this window.
+  // Aggregated counts are never treated as a count of recent samples: a fresh
+  // last_seen_at only proves one recent event, not the age of every counter.
+  const freshCount = recentObservations ? recentObservations.length : 0;
+  const enough = freshCount >= 3;
+  if (infra) return { score: 2, modelType: 'heuristic', historyStatus: enough ? 'observed' : 'insufficient_history', signals: ['infrastructure_transient'], classification: 'infra_transient', partitionKey: input.partitionKey };
 
   if (input.sameShaRetryPasses >= 2) {
     score += 75;
@@ -97,7 +121,7 @@ export function assessFlakinessHeuristic(input: FlakinessInput): FlakinessAssess
   }
 
   const historyStatus: 'insufficient_history' | 'observed' =
-    input.totalOccurrences < 2 && input.sameShaRetryPasses === 0
+    !enough
       ? 'insufficient_history'
       : 'observed';
 
@@ -106,6 +130,8 @@ export function assessFlakinessHeuristic(input: FlakinessInput): FlakinessAssess
     modelType: 'heuristic',
     historyStatus,
     signals,
+    classification: !enough ? 'insufficient_data' : input.sameShaRetryPasses > 0 || (input.consecutiveCleanBranchOscillations ?? 0) >= 2 ? 'flaky' : 'deterministic',
+    partitionKey: input.partitionKey,
   };
 }
 

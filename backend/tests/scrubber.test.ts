@@ -69,6 +69,34 @@ b3BlbnNzaC1rZXktdjEAAAAABG5vbmU=
     expect(scrubbed).toContain('[REDACTED_PRIVATE_KEY]');
   });
 
+  it('scrubs a long minified log within the ReDoS budget', () => {
+    const payload = `Authorization: Bearer ${'x'.repeat(50_000)} GITHUB_TOKEN=ghs_${'a'.repeat(35)} AWS_SECRET_ACCESS_KEY=${'z'.repeat(48)} ${'n'.repeat(50_000)}`;
+    const start = performance.now();
+    const scrubbed = scrubSecrets(payload);
+    expect(performance.now() - start).toBeLessThan(100);
+    expect(scrubbed).not.toContain('ghs_');
+    expect(scrubbed).not.toContain('AWS_SECRET_ACCESS_KEY=z');
+  });
+
+  it('covers required CI credential families together within the time bound', () => {
+    const raw = [
+      `ghp_${'a'.repeat(30)}`, `gho_${'b'.repeat(30)}`, `ghs_${'c'.repeat(30)}`, `ghu_${'d'.repeat(30)}`,
+      `github_pat_${'e'.repeat(30)}`, 'AKIAIOSFODNN7EXAMPLE', 'ASIAIOSFODNN7EXAMPLE',
+      'AWS_SECRET_ACCESS_KEY=secret-value-123', 'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature123456',
+      'Authorization: Basic dXNlcjpwYXNz', 'postgres://user:secret@db.example/app',
+      'redis://user:secret@cache.example/0', 'mongodb+srv://user:secret@db.example/app',
+      'https://user:token@service.example/path', 'PRIVATE_KEY=private-value-123', 'APP_API_KEY=api-value-123',
+      '-----BEGIN RSA PRIVATE KEY-----\nkey-material-line\n-----END RSA PRIVATE KEY-----',
+      'x'.repeat(50_000),
+    ].join(' ');
+    const started = performance.now();
+    const clean = scrubSecrets(raw);
+    expect(performance.now() - started).toBeLessThan(100);
+    for (const secret of ['ghp_', 'gho_', 'ghs_', 'ghu_', 'github_pat_', 'AKIAIOS', 'ASIAIOS', 'secret-value-123', 'eyJhbGci', 'dXNlcjpwYXNz', 'postgres://user:secret', 'redis://user:secret', 'mongodb+srv://user:secret', 'https://user:token', 'private-value-123', 'api-value-123', 'key-material-line']) {
+      expect(clean).not.toContain(secret);
+    }
+  });
+
   it('preserves ordinary package names, timestamps, booleans, and diagnostic context without false positives', () => {
     const raw = [
       '2026-12-16T10:00:00.000Z ERROR TypeError: Cannot read properties of undefined (reading "id")',

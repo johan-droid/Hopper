@@ -15,8 +15,7 @@
 
 import { WorkflowJobEventData, JobDiagnosticResult } from '../../queue/types.js';
 import { HopperEngine, CanonicalCIEvent, HopperEngineDependencies } from '../../engine/index.js';
-import { sliceFailedStepLog } from '../../lib/parser/log-slicer.js';
-import { computeFailureSignature } from '../../lib/parser/fingerprinter.js';
+import { normalizeFailureLog } from '../../lib/parser/ci-log-pipeline.js';
 import {
   acquireDiagnosisLock,
   releaseDiagnosisLock,
@@ -51,13 +50,7 @@ export async function processWorkflowJob(
 
   if (jobData.conclusion === 'failure') {
     const rawLog = jobData.rawLog || '';
-    const sliced = sliceFailedStepLog(rawLog);
-    const signatureObj = computeFailureSignature(
-      jobData.jobName,
-      jobData.stepName,
-      sliced.detectedTestIdentifier,
-      sliced.cleanedSnippet
-    );
+    const { fingerprint: signatureObj } = normalizeFailureLog(rawLog, jobData.jobName, jobData.stepName);
 
     const repoRepo = deps.repoRepo || new RepositoryRepository(deps.executor);
     let repoId = `repo-${jobData.githubRepoId}`;

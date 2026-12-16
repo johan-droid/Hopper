@@ -97,9 +97,16 @@ export function computeFailureSignature(
     .replace(/^\[L\d+\]\s*/gm, '')
     // Replace UUIDs
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<UUID>')
+    // GitHub runner checkout roots and common temporary directories vary by run.
+    .replace(/\/(?:home\/runner\/work|Users\/runner\/work)\/[^/\s]+\/[^/\s]+/gi, '<WORKSPACE>')
+    .replace(/\b(?:\/tmp|\/var\/folders|C:\\Users\\[^\\]+\\AppData\\Local\\Temp)\\?[^\s:)]*/gi, '<TMP_PATH>')
+    // ISO timestamps and standalone commit IDs are execution metadata.
+    .replace(/\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b/g, '<TIMESTAMP>')
+    .replace(/\b(?:commit|sha)[:= ]+[0-9a-f]{7,40}\b/gi, '<COMMIT>')
+    .replace(/(,\s*line\s+)\d+/gi, '$1<LN>')
     // Replace memory addresses & hex hashes (7+ chars)
     .replace(/\b0x[0-9a-fA-F]+\b/g, '<HEX>')
-    .replace(/\b[0-9a-f]{7,40}\b/g, '<HASH>')
+    .replace(/\b[0-9a-f]{40}\b/gi, '<SHA1>')
     // Normalize file line:column numbers in stack traces (e.g., auth.ts:142:18 -> auth.ts:<LN>:<COL>)
     .replace(/:(\d+):(\d+)/g, ':<LN>:<COL>')
     // Normalize line numbers without column (e.g. auth.ts:142)
@@ -108,6 +115,8 @@ export function computeFailureSignature(
     .replace(/\b\d+(?:\.\d+)?\s*(?:ms|s|sec|seconds|minutes)\b/gi, '<DURATION>')
     // Normalize dynamic port numbers or PIDs
     .replace(/\b(?:port|pid)\s+\d+\b/gi, 'port <NUM>')
+    // Normalize ephemeral host:port values while preserving surrounding error text.
+    .replace(/\b(localhost|127\.0\.0\.1|\[::1\]):\d{2,5}\b/gi, '$1:<PORT>')
     // Collapse multiple whitespace
     .replace(/\s+/g, ' ')
     .trim()

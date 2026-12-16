@@ -76,6 +76,8 @@ The local development environment is 100% self-contained (requiring only Postgre
 
 ## 2. Capability Implementation Matrix
 
+> **Batch 1 core diagnosis hardening (2026-12-17):** diagnosis is now split into a compatibility facade and prompt, grounding/JSON parsing, provider runner, deterministic fallback, and cache selection modules. Every `synthesizeDiagnosis` result is schema validated and grounded before returning; prompt inputs are bounded, delimiter-neutralized, and scrubbed. The parser/slicer/fingerprint pipeline is used by worker lock and ad-hoc routes. Flakiness classification accepts timestamped observations and deliberately returns insufficient data when only aggregated database counters are available. The database has `first_seen_at`/`last_seen_at` and aggregate counters, but no per-occurrence observation timestamps; therefore a true 30-day sample count cannot be reconstructed from persisted history.
+
 | Subsystem / Capability | Status | Implementation Evidence | Verification Method |
 |---|:---:|---|---|
 | **GitHub Webhook Ingress** | **WORKING** | `backend/src/server/routes/webhooks.ts` | Constant-time HMAC-SHA256 test in `webhook.test.ts` |

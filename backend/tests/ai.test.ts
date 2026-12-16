@@ -1,5 +1,14 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { synthesizeDiagnosis, DiagnosisOutputSchema, buildDiagnosisSystemPrompt, buildDiagnosisUserPrompt } from '../src/lib/ai/diagnose.js';
+vi.mock('../src/lib/ai/budget-controller.js', () => ({
+  AiBudgetController: class {
+    async reserveBudget() { return { allowed: true, reservationId: 'test-reservation' }; }
+    async markSubmitted() {}
+    async settleReservation() {}
+    async markFailedZero() {}
+    async markUsageUnknown() {}
+  },
+}));
+import { synthesizeDiagnosis, DiagnosisOutputSchema, buildDiagnosisSystemPrompt, buildDiagnosisUserPrompt, verifyDiagnosisGrounding, extractAndParseJson } from '../src/lib/ai/diagnose.js';
 
 const VALID_DIAGNOSIS = {
   error_category: 'test_assertion',
@@ -167,5 +176,44 @@ describe('Structured AI Diagnosis Engine', () => {
 
     const parsed = DiagnosisOutputSchema.safeParse(invalidJson);
     expect(parsed.success).toBe(false);
+  });
+
+  it('downgrades confidence when model evidence is absent from the scrubbed log', () => {
+    const output = DiagnosisOutputSchema.parse({ ...VALID_DIAGNOSIS, relevant_log_lines: [
+      { line_number: 1, content: 'hallucinated exception', explanation: 'Unsupported citation' },
+      { line_number: 2, content: 'hallucinated stack', explanation: 'Unsupported citation' },
+      { line_number: 3, content: 'hallucinated exit', explanation: 'Unsupported citation' },
+    ] });
+    const checked = verifyDiagnosisGrounding(output, '[L1] Actual assertion failure');
+    expect(checked.grounding_verified).toBe(false);
+    expect(checked.confidence.score).toBeLessThanOrEqual(20);
+  });
+
+  it('grounds hallucinated citations from the provider path and falls back on malformed JSON', async () => {
+    process.env.AI_PROVIDER = 'anthropic';
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-test-key';
+    const hallucinated = { ...VALID_DIAGNOSIS, relevant_log_lines: [
+      { line_number: 1, content: 'model invented line one', explanation: 'Unmatched evidence' },
+      { line_number: 2, content: 'model invented line two', explanation: 'Unmatched evidence' },
+      { line_number: 3, content: 'model invented line three', explanation: 'Unmatched evidence' },
+    ] };
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ content: [{ text: JSON.stringify(hallucinated) }] }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const grounded = await synthesizeDiagnosis({
+      workflowName: 'CI', jobName: 'test', stepName: 'unit', exitCode: 1, commitSha: 'abcdef1234567', modifiedFiles: [],
+      historicalStats: { totalOccurrences: 1, uniquePrsAffected: 1, sameShaRetryPasses: 0, computedFlakinessScore: 0 },
+      slicedLogSnippet: '[L1] AssertionError: real failure',
+    });
+    expect(grounded.grounding_verified).toBe(false);
+    expect(grounded.confidence.score).toBeLessThanOrEqual(20);
+
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ content: [{ text: '{"error_category":' }] }), { status: 200 }));
+    const recovered = await synthesizeDiagnosis({
+      workflowName: 'CI', jobName: 'test', stepName: 'unit', exitCode: 1, commitSha: 'abcdef1234567', modifiedFiles: [],
+      historicalStats: { totalOccurrences: 1, uniquePrsAffected: 1, sameShaRetryPasses: 0, computedFlakinessScore: 0 },
+      slicedLogSnippet: '[L1] AssertionError: real failure',
+    });
+    expect(DiagnosisOutputSchema.safeParse(recovered).success).toBe(true);
+    expect(() => extractAndParseJson('```json\n{"ok":true}\n```')).not.toThrow();
   });
 });

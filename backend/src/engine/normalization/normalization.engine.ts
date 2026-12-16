@@ -8,9 +8,8 @@
  * - Preserve exact line numbers and source citations without hallucination.
  */
 
-import { sliceFailedStepLog, SlicedLogResult, HighlightedLine } from '../../lib/parser/log-slicer.js';
-import { scrubSecrets } from '../../lib/parser/secret-scrubber.js';
-import { stripAnsiAndRunnerNoise } from '../../lib/parser/ansi-stripper.js';
+import { normalizeFailureLog } from '../../lib/parser/ci-log-pipeline.js';
+import { HighlightedLine } from '../../lib/parser/log-slicer.js';
 import { NormalizedEvidence } from '../types.js';
 
 export class NormalizationEngine {
@@ -28,14 +27,8 @@ export class NormalizationEngine {
       };
     }
 
-    // 1. Strip ANSI formatting and runner noise
-    const plainText = stripAnsiAndRunnerNoise(rawLog);
-
-    // 2. Secret Scrubbing (High-entropy keys, passwords, bearer tokens)
-    const scrubbedText = scrubSecrets(plainText);
-
-    // 3. Selective Slicing & Error Frame Detection
-    const sliced: SlicedLogResult = sliceFailedStepLog(scrubbedText);
+    const normalized = normalizeFailureLog(rawLog, 'normalization', 'normalization');
+    const sliced = normalized.sliced;
 
     return {
       cleanedSnippet: sliced.cleanedSnippet,
@@ -47,7 +40,7 @@ export class NormalizationEngine {
         text: l.text,
         isError: l.isErrorAnchor,
       })),
-      scrubbedSecretCount: (plainText.length !== scrubbedText.length ? 1 : 0),
+      scrubbedSecretCount: (rawLog.length !== normalized.scrubbed.length ? 1 : 0),
     };
   }
 }

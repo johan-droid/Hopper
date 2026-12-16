@@ -3,8 +3,7 @@
  */
 
 import { Router, Request, Response, NextFunction } from 'express';
-import { sliceFailedStepLog } from '../../lib/parser/log-slicer.js';
-import { computeFailureSignature } from '../../lib/parser/fingerprinter.js';
+import { normalizeFailureLog } from '../../lib/parser/ci-log-pipeline.js';
 import { calculateFlakinessScore } from '../../lib/moat/flakiness-engine.js';
 import { synthesizeDiagnosis } from '../../lib/ai/diagnose.js';
 import { DiagnosticReportRepository } from '../../db/repositories/diagnostic-report.repository.js';
@@ -112,8 +111,7 @@ export function createDiagnoseRouter(
         ? modifiedFiles.filter((f): f is string => typeof f === 'string').slice(0, 50)
         : [];
 
-      const sliced = sliceFailedStepLog(rawLog);
-      const signature = computeFailureSignature(cleanJob, cleanStep, sliced.detectedTestIdentifier, sliced.cleanedSnippet);
+      const { sliced, fingerprint: signature } = normalizeFailureLog(rawLog, cleanJob, cleanStep);
       const flakinessScore = calculateFlakinessScore({
         sameShaRetryPasses: 0,
         uniquePrsAffected: 1,

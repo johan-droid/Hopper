@@ -35,8 +35,11 @@ export const ERROR_ANCHOR_PATTERNS: RegExp[] = [
 ];
 
 export function sliceFailedStepLog(rawLog: string, maxLines = 45): SlicedLogResult {
-  // Only inspect the last 300KB of the failed step log to bound memory & CPU
-  const boundedRaw = rawLog.length > 300_000 ? rawLog.slice(-300_000) : rawLog;
+  // Bound work, but preserve a useful head window as well as the tail. The
+  // first compiler/test failure is often hundreds of lines before teardown.
+  const boundedRaw = rawLog.length > 600_000
+    ? `${rawLog.slice(0, 150_000)}\n[... middle of CI log omitted ...]\n${rawLog.slice(-450_000)}`
+    : rawLog;
 
   const cleanText = scrubSecrets(stripAnsiAndRunnerNoise(boundedRaw));
 
@@ -50,14 +53,17 @@ export function sliceFailedStepLog(rawLog: string, maxLines = 45): SlicedLogResu
   let detectedFramework: SlicedLogResult['detectedFramework'] = 'generic';
   const anchorIndices: number[] = [];
 
-  // Bottom-up scan to prioritize the final fatal error over earlier warnings
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = lines[i];
+  // Exit summaries commonly appear after test and compiler anchors; scan them
+  // independently so the anchor cap cannot hide the process result.
+  for (const line of lines) {
+    const exitMatch = line.match(/(?:Process completed with )?exit code(?: of)?\s+(\d+)/i);
+    if (exitMatch) detectedExitCode = Number.parseInt(exitMatch[1], 10);
+  }
 
-    const exitMatch = line.match(/Process completed with exit code (\d+)/i);
-    if (exitMatch && detectedExitCode === null) {
-      detectedExitCode = parseInt(exitMatch[1], 10);
-    }
+  // Scan from the top and retain the earliest meaningful failure anchors.
+  // Cleanup and process-summary lines are retained separately as tail context.
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
 
     // Detect framework & test identifier
     const jestMatch = line.match(/^\s*●\s+(.+)$/);
@@ -84,37 +90,48 @@ export function sliceFailedStepLog(rawLog: string, maxLines = 45): SlicedLogResu
     }
   }
 
-  // Build a merged window around anchor indices (20 lines before, 15 lines after)
+  // Build merged windows around anchors; include enough preceding context for
+  // traceback frames and following lines for assertions/compiler locations.
   const selectedLineNumbers = new Set<number>();
   const anchorSet = new Set<number>(anchorIndices);
 
   if (anchorIndices.length > 0) {
     for (const anchorIdx of anchorIndices) {
-      const start = Math.max(0, anchorIdx - 20);
-      const end = Math.min(lines.length - 1, anchorIdx + 15);
+      const start = Math.max(0, anchorIdx - 12);
+      const end = Math.min(lines.length - 1, anchorIdx + 10);
       for (let idx = start; idx <= end; idx++) {
         selectedLineNumbers.add(idx);
       }
     }
   }
 
-  // Always include the final 15 tail lines for exit summary context
-  for (let idx = Math.max(0, lines.length - 15); idx < lines.length; idx++) {
+  // Always include the final 8 lines for exit summary context.
+  for (let idx = Math.max(0, lines.length - 8); idx < lines.length; idx++) {
     selectedLineNumbers.add(idx);
   }
 
-  const sortedIndices = Array.from(selectedLineNumbers)
+  let sortedIndices = Array.from(selectedLineNumbers)
     .sort((a, b) => a - b)
-    .slice(-maxLines);
+    .slice(0, maxLines);
+
+  // If there were no explicit anchors, use bounded head and tail fallback.
+  if (sortedIndices.length === 0) {
+    const headCount = Math.ceil(maxLines / 3);
+    const tailCount = maxLines - headCount;
+    sortedIndices = Array.from(new Set([
+      ...Array.from({ length: Math.min(headCount, lines.length) }, (_, i) => i),
+      ...Array.from({ length: Math.min(tailCount, lines.length) }, (_, i) => Math.max(0, lines.length - Math.min(tailCount, lines.length) + i)),
+    ])).sort((a, b) => a - b);
+  }
 
   const highlightedLines: HighlightedLine[] = sortedIndices.map((idx) => ({
     lineNo: idx + 1,
-    text: lines[idx].slice(0, 300), // Guard against minified single-line dumps
+    text: lines[idx].slice(0, 500), // Bound output even for minified single-line dumps
     isErrorAnchor: anchorSet.has(idx),
   }));
 
   return {
-    cleanedSnippet: highlightedLines.map((l) => `[L${l.lineNo}] ${l.text}`).join('\n'),
+    cleanedSnippet: highlightedLines.map((l) => `[L${l.lineNo}] ${l.text}`).join('\n').slice(0, 24_000),
     highlightedLines,
     detectedExitCode,
     detectedTestIdentifier,

@@ -180,6 +180,7 @@ export class HopperEngine {
     // 6. Intelligence: Fingerprinting, Flakiness & Cloud Moat Cache
     const { intelligence, signatureRecord } = await this.intelligence.correlateFailure({
       repoId: pipelineContext.repo.id,
+      workflowName: event.workflowName,
       jobName: event.jobName,
       stepName: event.stepName,
       evidence,

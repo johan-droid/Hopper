@@ -1,5 +1,12 @@
 # Hopper — Known Issues & Technical Debt Register (KNOWN_ISSUES.md)
 
+## ISSUE-038: Flakiness Recency Is Limited by Aggregate Persistence
+
+- **Status:** Resolved with a documented data limitation (2026-12-17).
+- **Scope:** Batch 1 core diagnosis pipeline.
+- **Limitation:** `failure_signatures` stores aggregate occurrence counters and `first_seen_at`/`last_seen_at`, not timestamps for each pass/fail observation. The flakiness engine accepts timestamped observations and applies a deterministic 30-day cutoff; without them it returns `insufficient_data` rather than treating all aggregate counts as recent.
+- **Verification:** `npm --prefix backend run lint`, `npm --prefix backend run build`, and Batch 1 parser/AI/engine suites pass (37 tests, 0 skipped).
+
 ---
 
 ## 1. Issue Tracking Matrix

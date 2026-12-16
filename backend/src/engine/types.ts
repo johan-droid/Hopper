@@ -80,6 +80,7 @@ export interface FailureIntelligence {
   normalizedTemplate: string;
   testIdentifier: string;
   flakinessScore: number;
+  flakinessClassification?: 'deterministic' | 'flaky' | 'infra_transient' | 'insufficient_data';
   totalOccurrences: number;
   sameShaRetryPasses: number;
   uniquePrsAffected: number;

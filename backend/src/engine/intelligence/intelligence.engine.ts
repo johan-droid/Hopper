@@ -9,8 +9,9 @@
  */
 
 import { computeFailureSignature } from '../../lib/parser/fingerprinter.js';
-import { calculateFlakinessScore } from '../../lib/moat/flakiness-engine.js';
+import { assessFlakinessHeuristic, calculateFlakinessScore } from '../../lib/moat/flakiness-engine.js';
 import { generateEmbedding } from '../../lib/ai/embeddings.js';
+import { resolveDiagnosisCache } from '../../lib/ai/diagnosis/diagnosis-cache.js';
 import { FailureSignatureRepository } from '../../db/repositories/failure-signature.repository.js';
 import { NormalizedEvidence, FailureIntelligence } from '../types.js';
 
@@ -22,17 +23,18 @@ export class IntelligenceEngine {
    */
   async correlateFailure(params: {
     repoId: string;
+    workflowName?: string;
     jobName: string;
     stepName: string;
     evidence: NormalizedEvidence;
     isMainBranch: boolean;
     modifiedFiles: string[];
   }): Promise<{ intelligence: FailureIntelligence; signatureRecord: any }> {
-    const { repoId, jobName, stepName, evidence, isMainBranch, modifiedFiles } = params;
+    const { repoId, workflowName = '', jobName, stepName, evidence, isMainBranch, modifiedFiles } = params;
 
     // 1. Compute Deterministic Two-Tier SHA-256 Fingerprint
     const signatureObj = computeFailureSignature(
-      jobName,
+      `${workflowName}:${jobName}`,
       stepName,
       evidence.detectedTestIdentifier,
       evidence.cleanedSnippet,
@@ -119,18 +121,34 @@ export class IntelligenceEngine {
     // 3. Evaluate Cache Hit Condition (valid < 6h, no modified file overlap)
     const sixHoursAgo = new Date(Date.now() - 6 * 60 * 60 * 1000);
     const hasModifiedFileOverlap = modifiedFiles.some((f) => evidence.cleanedSnippet.includes(f));
-    const isCached = Boolean(
-      signatureRecord.cached_root_cause &&
-        signatureRecord.last_seen_at &&
-        new Date(signatureRecord.last_seen_at) >= sixHoursAgo &&
-        !hasModifiedFileOverlap
-    );
+    const cacheHit = resolveDiagnosisCache({
+      signatureHash: signatureObj.signatureHash,
+      exact: signatureRecord.cached_root_cause ? {
+        signatureHash: signatureObj.signatureHash,
+        value: { rootCause: signatureRecord.cached_root_cause, nextCheck: signatureRecord.cached_next_check },
+        lastSeenAt: signatureRecord.last_seen_at,
+      } : null,
+      now: Date.now(),
+      ttlMs: 6 * 60 * 60 * 1000,
+    });
+    const isCached = Boolean(cacheHit && signatureRecord.cached_root_cause && new Date(signatureRecord.last_seen_at) >= sixHoursAgo && !hasModifiedFileOverlap);
 
     const intelligence: FailureIntelligence = {
       signatureHash: signatureObj.signatureHash,
       normalizedTemplate: signatureObj.normalizedTemplate,
       testIdentifier: signatureRecord.test_identifier || stepName,
       flakinessScore: currentFlakinessScore,
+      flakinessClassification: assessFlakinessHeuristic({
+        sameShaRetryPasses: signatureRecord.same_sha_retry_passes,
+        uniquePrsAffected: signatureRecord.unique_prs_affected,
+        totalOccurrences: signatureRecord.total_occurrences,
+        mainBranchOccurrences: signatureRecord.main_branch_occurrences,
+        cleanedSnippet: evidence.cleanedSnippet,
+        partitionKey: `${repoId}:${workflowName}:${jobName}:${stepName}:${signatureObj.signatureHash}`,
+        newestObservationAgeDays: signatureRecord.last_seen_at
+          ? Math.max(0, (Date.now() - new Date(signatureRecord.last_seen_at).getTime()) / 86_400_000)
+          : undefined,
+      }).classification,
       totalOccurrences: signatureRecord.total_occurrences,
       sameShaRetryPasses: signatureRecord.same_sha_retry_passes,
       uniquePrsAffected: signatureRecord.unique_prs_affected,
