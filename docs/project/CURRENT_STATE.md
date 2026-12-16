@@ -153,6 +153,25 @@ The local development environment is 100% self-contained (requiring only Postgre
   - Result: **140 passed, 4 skipped** (skips are documented bounds) — public routes, auth (including legacy-token purge), marketing motion, app shell, 13-stage onboarding tours, multi-viewport dashboard sweep, feedback/admin/notifications, full-stack settings/billing/members/failure/telemetry, route-level populated/empty/error/sign-out coverage (`route-coverage.spec.ts`), URL-backed state & motion (`url-state-and-motion.spec.ts`), Light/Dark/System theme & async sync (`experience-acceptance.spec.ts`), axe WCAG A/AA scans (`a11y.spec.ts`), motion suite, visual baselines
   - Baseline stability: Inter and JetBrains Mono are self-hosted through `next/font/local`, so screenshot metrics no longer depend on host fontconfig. Earlier CI runs failed only because the uninstalled `Inter` fell back to a wider host font.
 
+### 3.4 Production-parity lifecycle execution (December 16, 2026)
+
+Executed the compiled stack, not source or unit mocks: `npm run build` (backend +
+frontend OK), `.next/BUILD_ID` present, compiled `dist/server/index.js` and
+`dist/workers/worker-entry.js` present. `start-prod.mjs` was run on isolated
+ports (`BACKEND_PORT=3100`, `FRONTEND_PORT=5174`) with dummy local-only webhook
+secret and private key values; no real credential was used. Verified:
+PostgreSQL healthy, compiled API healthy (`GET /api/health` → 200 with
+`database.isHealthy: true`, PostgreSQL 16.15 + pgvector), compiled worker ready
+(`Local durable queue worker started`, processing jobs), compiled frontend
+ready (HTTP 200). Both SIGINT and SIGTERM were sent to the orchestrator; each
+run logged graceful frontend/backend/worker shutdown, `[Worker] Local queue
+worker stopped` → `Background worker shut down cleanly` (pool closed only after
+the in-flight tick drained), all child PIDs dead, ports 3100/5174 free, session
+file and orchestrator lock cleared. `findHopperProcesses()` returned `[]` and
+`npm run stop` reported no Hopper processes. A first run with an empty webhook
+secret correctly fail-fast rolled back on backend crash. See
+`docs/design/HOPPER_DESIGN_SYSTEM.md` §12.
+
 ### 3.3 Environment Preflight (`npm run doctor`)
 - **15 passed, 4 expected warnings** (webhook secret, AI key, and API/frontend not running). Covers Node.js (v24), npm, Docker, Docker Compose, workspaces, `.env` configs, database connectivity, and retired Cloudflare artifact guards.
 
