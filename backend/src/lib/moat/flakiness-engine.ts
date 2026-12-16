@@ -1,9 +1,10 @@
 /**
- * Flakiness Engine: Computes a 0-100% flakiness probability based on:
+ * Heuristic Flakiness Engine: Computes a 2-99 additive heuristic score (not a
+ * calibrated probability) based on observed CI signals:
  * 1. Same-SHA Retry Passes (Commit failed on attempt 1, passed on attempt 2)
  * 2. Cross-PR Spread (Same error signature across unrelated PRs)
  * 3. Default branch failure frequency (Occurring on main)
- * 4. Transient error pattern recognition (Timeouts, network resets, docker OOM, race conditions)
+ * 4. Transient error pattern recognition (Timeouts, network resets, OOM, race conditions)
  */
 
 export interface FlakinessInput {
@@ -35,57 +36,79 @@ export const TRANSIENT_PATTERNS: RegExp[] = [
   /Socket closed unexpectedly/i,
 ];
 
-export function calculateFlakinessScore(input: FlakinessInput): number {
-  let score = 0;
+export interface FlakinessAssessment {
+  score: number;
+  modelType: 'heuristic';
+  historyStatus: 'insufficient_history' | 'observed';
+  signals: string[];
+}
 
-  // Signal 1: Confirmed pass-on-retry on the exact same commit SHA (strongest direct signal)
+export function assessFlakinessHeuristic(input: FlakinessInput): FlakinessAssessment {
+  let score = 0;
+  const signals: string[] = [];
+
   if (input.sameShaRetryPasses >= 2) {
     score += 75;
+    signals.push(`same_sha_retry_passes=${input.sameShaRetryPasses} (+75)`);
   } else if (input.sameShaRetryPasses === 1) {
     score += 55;
+    signals.push('same_sha_retry_passes=1 (+55)');
   } else if (input.runAttempt && input.runAttempt > 1) {
     score += 20;
+    signals.push(`run_attempt=${input.runAttempt} (+20)`);
   }
 
-  // Signal 2: Partitioned Default Branch Oscillation without Code Intersection
   if (input.branchClass === 'default_branch') {
     if (input.hasCodeChangeIntersection === false) {
-      // Failed on main even though commit didn't touch the failing code -> strong flake signal
       score += 35;
+      signals.push('default_branch_without_code_intersection (+35)');
     }
     if (input.consecutiveCleanBranchOscillations && input.consecutiveCleanBranchOscillations >= 1) {
       score += 20;
+      signals.push(`branch_oscillations=${input.consecutiveCleanBranchOscillations} (+20)`);
     }
     if (input.mainBranchOccurrences >= 2) {
       score += 10;
+      signals.push(`main_branch_occurrences=${input.mainBranchOccurrences} (+10)`);
     }
   }
 
-  // Signal 3: Appears across multiple unrelated PRs (indicates pre-existing instability)
   if (input.uniquePrsAffected >= 4) {
     score += 25;
+    signals.push(`cross_pr_spread=${input.uniquePrsAffected} (+25)`);
   } else if (input.uniquePrsAffected >= 2) {
     score += 15;
+    signals.push(`cross_pr_spread=${input.uniquePrsAffected} (+15)`);
   }
 
-  // Signal 4: Known transient timing, network, or infra markers in the log snippet
   const matchesTransient = TRANSIENT_PATTERNS.some((rx) => rx.test(input.cleanedSnippet));
   if (matchesTransient) {
     score += 20;
+    signals.push('transient_log_pattern (+20)');
   }
 
-  // Anti-Pattern Suppression: Developer-Induced PR Branch Breakage
-  // If the failure occurs on a feature/PR branch, the developer directly modified the
-  // failing file, and there are NO same-SHA retry passes, this is deterministic author
-  // breakage, NOT flakiness. Suppress flakiness score.
   if (
     input.branchClass === 'pr_branch' &&
     input.hasCodeChangeIntersection === true &&
     input.sameShaRetryPasses === 0
   ) {
     score = Math.min(score, 15);
+    signals.push('pr_branch_code_intersection_cap (<=15)');
   }
 
-  // Bound between 2% and 99%
-  return Math.min(99, Math.max(2, score));
+  const historyStatus: 'insufficient_history' | 'observed' =
+    input.totalOccurrences < 2 && input.sameShaRetryPasses === 0
+      ? 'insufficient_history'
+      : 'observed';
+
+  return {
+    score: Math.min(99, Math.max(2, score)),
+    modelType: 'heuristic',
+    historyStatus,
+    signals,
+  };
+}
+
+export function calculateFlakinessScore(input: FlakinessInput): number {
+  return assessFlakinessHeuristic(input).score;
 }

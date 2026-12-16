@@ -36,6 +36,7 @@
     "test:backend": "npm --prefix backend run test",
     "test:frontend": "npm --prefix frontend run test",
     "test:local": "node scripts/local/tests/test-orchestrator.mjs",
+    "test:prod": "node scripts/local/tests/prod-lifecycle-test.mjs",
     "vercel:build": "npx vercel build",
     "vercel:dev": "npx vercel dev",
     "author": "Hopper Engineering",

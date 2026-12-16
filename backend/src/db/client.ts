@@ -4,7 +4,9 @@
  * for PostgreSQL 16 with pgvector extension.
  */
 
+import fs from 'node:fs';
 import pg from 'pg';
+import type { ConnectionOptions } from 'node:tls';
 
 const { Pool } = pg;
 
@@ -28,18 +30,62 @@ export function getDatabaseConnectionString(): string {
   );
 }
 
-export function createPool(): pg.Pool {
-  let connectionString = getDatabaseConnectionString();
-  const isSsl =
-    connectionString.includes('sslmode=require') ||
+export function resolveDatabaseSslConfig(
+  connectionString: string,
+  env: NodeJS.ProcessEnv = process.env
+): ConnectionOptions | undefined {
+  let sslMode: string | null = null;
+  try {
+    sslMode = new URL(connectionString).searchParams.get('sslmode');
+  } catch {
+    const match = connectionString.match(/[?&]sslmode=([^&]+)/i);
+    sslMode = match ? match[1] : null;
+  }
+  const normalizedMode = (sslMode || env.PGSSLMODE || '').toLowerCase();
+
+  if (normalizedMode === 'disable') {
+    return undefined;
+  }
+
+  const isManagedHost =
     connectionString.includes('supabase.co') ||
     connectionString.includes('supabase.com') ||
-    connectionString.includes('neon.tech') ||
-    process.env.PGSSLMODE === 'require';
+    connectionString.includes('neon.tech');
 
-  // Strip sslmode from connectionString query parameter so pg-connection-string
-  // does not override ssl: { rejectUnauthorized: false } with strict CA validation.
-  if (isSsl) {
+  const isSsl =
+    isManagedHost ||
+    ['require', 'verify-ca', 'verify-full', 'no-verify'].includes(normalizedMode) ||
+    Boolean(env.DATABASE_SSL_CA || env.PGSSLROOTCERT);
+
+  if (!isSsl) {
+    return undefined;
+  }
+
+  const isProduction = env.NODE_ENV === 'production';
+  const explicitInsecureOverride =
+    !isProduction &&
+    (env.DATABASE_SSL_REJECT_UNAUTHORIZED === 'false' || normalizedMode === 'no-verify');
+
+  const sslConfig: ConnectionOptions = {
+    rejectUnauthorized: !explicitInsecureOverride,
+  };
+
+  if (env.DATABASE_SSL_CA?.trim()) {
+    sslConfig.ca = env.DATABASE_SSL_CA.replace(/\\n/g, '\n');
+  } else if (env.PGSSLROOTCERT?.trim() && fs.existsSync(env.PGSSLROOTCERT.trim())) {
+    sslConfig.ca = fs.readFileSync(env.PGSSLROOTCERT.trim(), 'utf8');
+  }
+
+  return sslConfig;
+}
+
+export function createPool(): pg.Pool {
+  let connectionString = getDatabaseConnectionString();
+  const ssl = resolveDatabaseSslConfig(connectionString, process.env);
+
+  // Strip sslmode from connectionString when supplying an explicit ssl object so
+  // pg-connection-string does not override CA/verification options.
+  if (ssl) {
     try {
       const parsed = new URL(connectionString);
       if (parsed.searchParams.has('sslmode')) {
@@ -56,7 +102,7 @@ export function createPool(): pg.Pool {
     max: parseInt(process.env.DB_POOL_MAX || '10', 10),
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: parseInt(process.env.DB_CONNECTION_TIMEOUT_MS || '10000', 10),
-    ssl: isSsl ? { rejectUnauthorized: false } : undefined,
+    ssl,
   });
 }
 
@@ -125,12 +171,15 @@ export async function withTransaction<T>(
  * Execute a series of statements inside a single transaction with authenticated tenant context.
  * Scopes PostgreSQL session setting 'request.jwt.claim.sub' locally to the transaction,
  * ensuring database kernel-level Row-Level Security (RLS) policies are enforced without
- * connection pool leakage.
+ * connection pool leakage. Fails closed when userId is missing.
  */
 export async function withTenantContext<T>(
   userId: string,
   callback: (executor: DatabaseExecutor) => Promise<T>
 ): Promise<T> {
+  if (!userId || !userId.trim()) {
+    throw new Error('[Hopper] Missing tenant context: userId is required');
+  }
   if (customExecutor) {
     return callback(customExecutor);
   }
@@ -140,7 +189,45 @@ export async function withTenantContext<T>(
 
   try {
     await client.query('BEGIN');
-    await client.query('SELECT set_config($1, $2, true)', ['request.jwt.claim.sub', userId]);
+    await client.query('SELECT set_config($1, $2, true)', ['request.jwt.claim.sub', userId.trim()]);
+    const result = await callback(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Execute a series of statements inside a single transaction with both user and
+ * workspace tenant context scoped transaction-locally (set_config(..., true)).
+ * Fails closed when either userId or workspaceId is missing.
+ */
+export async function withWorkspaceContext<T>(
+  userId: string,
+  workspaceId: string,
+  callback: (executor: DatabaseExecutor) => Promise<T>
+): Promise<T> {
+  if (!userId || !userId.trim()) {
+    throw new Error('[Hopper] Missing tenant context: userId is required');
+  }
+  if (!workspaceId || !workspaceId.trim()) {
+    throw new Error('[Hopper] Missing tenant context: workspaceId is required');
+  }
+  if (customExecutor) {
+    return callback(customExecutor);
+  }
+
+  const pool = getDatabasePool();
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT set_config($1, $2, true)', ['request.jwt.claim.sub', userId.trim()]);
+    await client.query('SELECT set_config($1, $2, true)', ['app.current_workspace_id', workspaceId.trim()]);
     const result = await callback(client);
     await client.query('COMMIT');
     return result;

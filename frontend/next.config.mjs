@@ -34,7 +34,7 @@ const nextConfig = {
       "frame-ancestors 'none'",
       "object-src 'none'",
       "base-uri 'self'",
-      "form-action 'self' https://github.com https://checkout.stripe.com",
+      "form-action 'self' https://github.com",
     ].join('; ');
 
     const securityHeaders = [

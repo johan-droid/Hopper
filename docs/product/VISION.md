@@ -90,23 +90,15 @@ Hopper is purpose-built for engineering teams using GitHub Actions for their del
   - **Failure Details:** Deep inspection of individual CI runs with side-by-side log view, signature timeline, and diagnosis report.
   - **Interactive Investigation Sandbox:** Ad-hoc log diagnosis tool allowing engineers to paste raw logs or select test samples, test failure signatures, and inspect structured outputs.
   - **Repository & Workspace Management:** Multi-tenant workspace hierarchy with role-based member permissions (`owner`, `admin`, `developer`, `viewer`).
-  - **Billing & Subscription Management:** Tier status, run limits, and upgrade flows.
+  - **Workspace & Access Settings:** Workspace details, member roles, and security controls.
 
 ---
 
-## 7. Commercial Strategy & Pricing Tiers
+## 7. Free Product Access
 
-Hopper operates a freemium commercial model designed for rapid developer adoption followed by team-level monetization:
+**Hopper is currently free to use. No subscription or payment is required.**
 
-| Feature / Quota | Free Tier ($0) | Pro Developer ($9/mo) | Small Team ($29/mo) |
-|---|---|---|---|
-| **Monthly Diagnoses** | 30 runs/mo | 250 runs/mo | 1,000 runs/mo |
-| **History Retention** | 24 hours | 30 days | 90 days |
-| **Connected Repositories** | 1 repository | 5 repositories | Unlimited |
-| **Flakiness Matrix** | Blurred teaser preview | Full flakiness score | Full flakiness matrix & leaderboard |
-| **PR Comment Delivery** | Basic sticky comment | Sticky comment + code fix | Sticky comment + team insights |
-| **Notifications** | None | None | Slack & Discord webhooks |
-| **Auto-Retry Recommendation** | No | No | High-confidence flakiness triggers |
+All diagnostic, fingerprinting, flakiness, repository integration, and PR comment capabilities are available without paid tiers, checkout flows, or subscription gates.
 
 ---
 

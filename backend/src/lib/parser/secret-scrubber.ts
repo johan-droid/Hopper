@@ -11,24 +11,49 @@ export interface SecretPattern {
 
 export const SECRET_PATTERNS: SecretPattern[] = [
   {
-    name: 'GitHub Personal/OAuth/App Token',
-    pattern: /(gh[pousr]_[A-Za-z0-9_]{36,255})/g,
+    name: 'GitHub Fine-Grained Token',
+    pattern: /\b(github_pat_[A-Za-z0-9_]{20,255})\b/g,
     replacement: '[REDACTED_GITHUB_TOKEN]',
   },
   {
-    name: 'OpenAI API Key',
-    pattern: /(sk-[A-Za-z0-9]{20,})/g,
-    replacement: '[REDACTED_API_KEY]',
+    name: 'GitHub Personal/OAuth/App Token',
+    pattern: /\b(gh[pousr]_[A-Za-z0-9_]{20,255})\b/g,
+    replacement: '[REDACTED_GITHUB_TOKEN]',
+  },
+  {
+    name: 'Slack Token',
+    pattern: /\b(xox[baprs]-[0-9A-Za-z-]{10,255})\b/g,
+    replacement: '[REDACTED_SLACK_TOKEN]',
+  },
+  {
+    name: 'Google API Key',
+    pattern: /\b(AIza[0-9A-Za-z_-]{35})\b/g,
+    replacement: '[REDACTED_GOOGLE_API_KEY]',
   },
   {
     name: 'Anthropic API Key',
-    pattern: /(sk-ant-[A-Za-z0-9\-]{20,})/g,
+    pattern: /(sk-ant-[A-Za-z0-9\-_]{16,})/g,
     replacement: '[REDACTED_ANTHROPIC_KEY]',
   },
   {
+    name: 'OpenAI API Key',
+    pattern: /\b(sk-(?:proj-|svcacct-)?[A-Za-z0-9\-_]{20,})\b/g,
+    replacement: '[REDACTED_API_KEY]',
+  },
+  {
     name: 'AWS Access Key ID',
-    pattern: /(AKIA[0-9A-Z]{16})/g,
+    pattern: /\b((?:AKIA|ASIA)[0-9A-Z]{16})\b/g,
     replacement: '[REDACTED_AWS_KEY]',
+  },
+  {
+    name: 'RSA / EC / OpenSSH Private Key Block',
+    pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
+    replacement: '[REDACTED_PRIVATE_KEY]',
+  },
+  {
+    name: 'Database Connection URI with Credentials',
+    pattern: /(postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?|amqps?):\/\/[^\s"']+/gi,
+    replacement: '$1://[REDACTED_DB_URI]',
   },
   {
     name: 'Bearer Token / JWT',
@@ -36,21 +61,32 @@ export const SECRET_PATTERNS: SecretPattern[] = [
     replacement: 'Bearer [REDACTED_JWT]',
   },
   {
-    name: 'Database Connection URI with Credentials',
-    pattern: /(postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis):\/\/[^\s"']+/gi,
-    replacement: '$1://[REDACTED_DB_URI]',
-  },
-  {
-    name: 'RSA / EC / OpenSSH Private Key Block',
-    pattern: /-----BEGIN [A-Z ]+ PRIVATE KEY-----[\s\S]*?-----END [A-Z ]+ PRIVATE KEY-----/g,
-    replacement: '[REDACTED_PRIVATE_KEY]',
+    name: 'Authorization Header Credential',
+    pattern: /(\bAuthorization\s*:\s*(?:Basic|Token|ApiKey|HMAC-SHA256|Digest)\s+)[^\s\r\n"']+/gi,
+    replacement: '$1[REDACTED_AUTH_CREDENTIAL]',
   },
 ];
 
+const ENV_SECRET_ASSIGNMENT =
+  /\b([A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|ACCESS_KEY|PRIVATE_KEY|AUTH_KEY|CLIENT_SECRET|SECRET_KEY))\s*([=:])\s*(?!\[REDACTED)(?:"([^"\r\n]{4,})"|'([^'\r\n]{4,})'|([^\s"'\r\n,;]{4,}))/gi;
+
+const HARMLESS_ENV_VALUES = new Set(['true', 'false', 'null', 'undefined', 'none', 'disabled', 'empty']);
+
 export function scrubSecrets(input: string): string {
+  if (!input) return input;
   let scrubbed = input;
   for (const { pattern, replacement } of SECRET_PATTERNS) {
     scrubbed = scrubbed.replace(pattern, replacement);
   }
+  scrubbed = scrubbed.replace(
+    ENV_SECRET_ASSIGNMENT,
+    (match, key: string, sep: string, dq?: string, sq?: string, bare?: string) => {
+      const val = (dq ?? sq ?? bare ?? '').trim();
+      if (!val || HARMLESS_ENV_VALUES.has(val.toLowerCase()) || /^<[^>]+>$/.test(val)) {
+        return match;
+      }
+      return `${key}${sep}[REDACTED_SECRET]`;
+    }
+  );
   return scrubbed;
 }

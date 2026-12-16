@@ -17,7 +17,7 @@ Hopper solves this by:
 4. **Fingerprinting failures** by normalizing volatile tokens (UUIDs, memory addresses, timestamps, file line numbers) into canonical SHA-256 signatures to collapse repeated occurrences.
 5. **Detecting and scoring flakiness** across commit SHAs, retries, and branches using Bayesian heuristics.
 6. **Generating root-cause diagnoses** with actionable fixes via AI reasoning (supporting Groq API, NVIDIA NIM Catalog, Anthropic Claude, OpenAI, or deterministic local mock fallback).
-7. **Posting sticky pull-request comments** with gated tier teasers, preventing PR noise by continuously updating a single diagnostic comment.
+7. **Posting sticky pull-request comments** with full diagnostic summaries, preventing PR noise by continuously updating a single diagnostic comment.
 
 Hopper is **not** a generic CI/CD dashboard, **not** a generic chatbot, and **not** a task runner clone. It is a specialized, high-precision intelligence layer for CI failure diagnosis.
 
@@ -51,11 +51,11 @@ The repository is structured as an npm workspaces monorepo:
 | **Frontend** | Next.js 16 (App Router), React 19, Tailwind CSS, TanStack Query v5, Zustand | `frontend/` (entry: `frontend/app/layout.tsx`, `frontend/app/page.tsx`) |
 | **Backend API** | Node.js 20+, Express 4, TypeScript, Zod | `backend/` (entry: `backend/src/server/app.ts`, `backend/src/server/index.ts`) |
 | **Database & Search** | PostgreSQL 16 with `pgvector` extension (Supabase in production, Docker in dev) | `backend/supabase/migrations/0001_initial_schema.sql` .. `0021_*.sql` |
-| **Queue & Outbox** | PostgreSQL durable outbox (`hopper_job_queue`, `hopper_job_dead_letters`) + Vercel Queues push delivery | `backend/src/queue/` (`job-store.ts`, `consumer.ts`, `transport.ts`) |
+| **Queue & Outbox** | PostgreSQL durable outbox (`hopper_job_queue`, `hopper_job_dead_letters`) + `vercel.json` scheduled `/api/cron/queue-drain` | `backend/src/queue/` (`job-store.ts`, `consumer.ts`, `transport.ts`), `vercel.json` |
 | **AI Intelligence** | Multi-provider Agentic AI Gateway: Groq (Primary), NVIDIA NIM (Secondary), Anthropic, OpenAI, Deterministic Fallback | `backend/src/lib/ai/gateway/`, `backend/src/lib/ai/diagnose.ts` |
 | **Agent Orchestrator** | 6-stage bounded diagnostic orchestrator with safe read-only tools and line-grounded validation | `backend/src/lib/ai/gateway/orchestration/` |
 | **Authentication** | GitHub OAuth (session JWTs with HMAC-signed serverless state) + Supabase Auth | `backend/src/server/routes/auth.ts`, `backend/src/server/middleware/auth.ts` |
-| **Billing** | Stripe subscription webhook & checkout integration ($0 Free, $9 Pro, $29 Team) | `backend/src/server/routes/billing.ts`, `backend/src/lib/billing/` |
+| **Product Model** | **Hopper is currently free to use. No subscription or payment is required.** (Billing/Stripe removed) | `backend/tests/free-product.test.ts` |
 | **Hosting & Ingress** | Vercel multi-service routing (`services: { backend, frontend }` in `vercel.json`) | `vercel.json` |
 
 ---
@@ -68,14 +68,14 @@ When making architectural, implementation, or operational changes, refer to and 
 docs/
 ├── README.md                           # Documentation directory overview and navigation
 ├── product/
-│   └── VISION.md                       # Product mission, core value prop, tiers, non-goals
+│   └── VISION.md                       # Product mission, core value prop, free product model, non-goals
 ├── architecture/
 │   ├── SYSTEM_OVERVIEW.md              # System topology, event flows, and delivery guarantees
 │   ├── ARCHITECTURE.md                 # Backend & frontend structural design and subsystems
 │   ├── DATA_MODEL.md                   # Complete database schema, ERD, RLS policies, functions
 │   ├── STATE_MANAGEMENT.md             # Server/client/auth/URL/form state ownership and cache lifecycle
 │   ├── DATA_PROVENANCE.md              # Real-data provenance matrix for every authenticated route
-│   ├── INTEGRATIONS.md                 # GitHub App, Stripe, Groq, NVIDIA NIM, Vercel, and AI providers
+│   ├── INTEGRATIONS.md                 # GitHub App, Groq, NVIDIA NIM, Vercel, and AI providers
 │   └── AI_GATEWAY.md                   # Multi-provider AI gateway, routing, resilience, and orchestrator
 ├── development/
 │   ├── GETTING_STARTED.md              # Prerequisites, local environment setup, and CLI tools

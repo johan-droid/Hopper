@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { scrubSecrets } from '../../lib/parser/secret-scrubber.js';
 
 export class ApiError extends Error {
   public statusCode: number;
@@ -52,14 +53,15 @@ export function errorHandlerMiddleware(
   const statusCode = err.statusCode || err.status || 500;
   const code = err.code || (statusCode === 404 ? 'NOT_FOUND' : statusCode >= 500 ? 'INTERNAL_ERROR' : 'BAD_REQUEST');
   const isProduction = process.env.NODE_ENV === 'production';
-  const message =
+  const rawMessage =
     isProduction && statusCode >= 500
       ? 'An unexpected internal error occurred'
       : err.message || 'An unexpected error occurred';
+  const message = scrubSecrets(String(rawMessage));
   const requestId = (res.getHeader('x-request-id') as string) || (req.headers['x-request-id'] as string) || 'unknown';
 
   if (statusCode >= 500) {
-    console.error(`[Hopper Error] [${requestId}] ${req.method} ${req.path}:`, err.stack || err);
+    console.error(`[Hopper Error] [${requestId}] ${req.method} ${req.path}:`, scrubSecrets(String(err.stack || err.message || err)));
   }
 
   res.status(statusCode).json({
@@ -73,7 +75,7 @@ export function errorHandlerMiddleware(
       method: req.method,
       requestId,
       ...(err.details && !(isProduction && statusCode >= 500) ? { details: err.details } : {}),
-      ...(process.env.NODE_ENV === 'development' && statusCode >= 500 ? { stack: err.stack } : {}),
+      ...(process.env.NODE_ENV === 'development' && statusCode >= 500 ? { stack: scrubSecrets(String(err.stack || '')) } : {}),
     },
   });
 }

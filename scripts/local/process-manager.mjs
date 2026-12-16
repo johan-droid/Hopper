@@ -561,7 +561,14 @@ export async function runStreaming(
   if (outcome === 'timeout' || outcome === 'cancelled') {
     // Tree was killed; wait briefly for the exit event so the parent never
     // reports completion while the child may still be alive.
-    await Promise.race([exitResult, new Promise((r) => setTimeout(r, graceMs + 2000))]);
+    let settleTimer = null;
+    await Promise.race([
+      exitResult,
+      new Promise((r) => {
+        settleTimer = setTimeout(r, graceMs + 2000);
+      }),
+    ]);
+    if (settleTimer) clearTimeout(settleTimer);
     return {
       pid: child.pid,
       code: null,

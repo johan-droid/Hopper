@@ -96,7 +96,8 @@ test.describe('authenticated shell', () => {
     await expect(nav.getByRole('link', { name: 'Overview' })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Repositories' })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Diagnosis History' })).toBeVisible();
-    await expect(nav.getByRole('link', { name: 'Billing & Usage' })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Settings' })).toBeVisible();
+    await expect(nav.getByRole('link', { name: /billing/i })).toHaveCount(0);
 
     await expect(page.getByRole('main')).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('hopper_auth_token'))).toBeNull();
@@ -118,9 +119,9 @@ test.describe('authenticated shell', () => {
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
 
-    await page.keyboard.type('billing');
-    await dialog.getByRole('option', { name: /billing/i }).first().click();
-    await expect(page).toHaveURL(/\/app\/settings\/billing$/);
+    await page.keyboard.type('security');
+    await dialog.getByRole('option', { name: /security/i }).first().click();
+    await expect(page).toHaveURL(/\/app\/settings\/security$/);
   });
 
   test('settings redirects to the general tab and tab links update the URL', async ({ page }) => {

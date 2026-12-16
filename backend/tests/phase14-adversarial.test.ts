@@ -57,7 +57,6 @@ describe('Phase 14: Adversarial Reliability & Architecture Audit', () => {
 
   beforeAll(async () => {
     process.env.GITHUB_APP_WEBHOOK_SECRET = process.env.GITHUB_APP_WEBHOOK_SECRET || 'gh_dev_webhook_secret_for_local_testing_at_least_20_chars';
-    process.env.STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || 'whsec_test_mock_secret_key_for_local_testing';
 
     // Spin up test server
     const app = createServer();

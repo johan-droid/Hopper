@@ -26,7 +26,8 @@ Execute tests across the repository using these commands:
 |---|---|---|---|
 | `npm test` | Backend | Runs all Vitest backend suites | 54 test files / 385 tests |
 | `npm run test:frontend` | Frontend | Runs all Vitest frontend unit tests | 7 test files / 62 tests |
-| `npm run test:local` | Local orchestrator | Process-supervision & readiness regression suite (`scripts/local/tests/test-orchestrator.mjs`) | 43 assertions |
+| `npm run test:local` | Local orchestrator | Process-supervision & readiness regression suite (`scripts/local/tests/test-orchestrator.mjs`) | 46 assertions |
+| `npm run test:prod` | Production parity | Compiled `start-prod.mjs` lifecycle, real outbox job, `SIGINT` + `SIGTERM` drain, 0 orphans | End-to-end local |
 | `npm run test:smoke` | Backend | Rapid smoke test for backend API | `tests/backend-smoke.test.ts` |
 | `npm run test:e2e` (in `frontend/`) | Frontend | Playwright end-to-end browser tests | Browser user flows & visual regression |
 | `npm --prefix backend run simulate -- -s <type>` | Engine | Offline synthetic diagnosis simulation | `-s jest`, `-s timeout`, `-s oom` |

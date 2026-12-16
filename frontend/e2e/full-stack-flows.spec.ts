@@ -285,19 +285,6 @@ async function seedApiEnvironment(page: Page) {
       });
     }
 
-    if (pathname === '/api/billing/checkout' && method === 'POST') {
-      const body = req.postDataJSON();
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          plan: body.plan,
-          url: '/app/settings/billing?success=true',
-          message: `Checkout acknowledged for ${body.plan}.`,
-        }),
-      });
-    }
-
     if (pathname === '/api/telemetry/overview') {
       return route.fulfill({
         status: 200,
@@ -429,12 +416,11 @@ test.describe('Full-stack integrated user flows', () => {
     await expect(page.getByText('Workspace settings updated.')).toBeVisible();
   });
 
-  test('displays live organization quota and inactive subscription notice', async ({ page }) => {
+  test('renders free-product settings without billing route or paywalls', async ({ page }) => {
+    await page.goto('/app/settings/general');
+    await expect(page.getByRole('link', { name: /billing/i })).toHaveCount(0);
     await page.goto('/app/settings/billing');
-    await expect(page.getByText('@acme-eng')).toBeVisible();
-    await expect(page.getByText('12 / 30 (40%)')).toBeVisible();
-    await expect(page.getByText('Subscriptions are currently inactive')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Subscriptions Inactive' }).first()).toBeDisabled();
+    await expect(page.getByText(/page not found|404/i)).toBeVisible();
   });
 
   test('updates member role and confirms member removal in native dialog', async ({ page }) => {
