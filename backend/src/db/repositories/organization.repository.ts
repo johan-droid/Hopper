@@ -67,23 +67,19 @@ export class OrganizationRepository {
   }
 
   async upsert(input: UpsertOrganizationInput): Promise<Organization> {
-    // Hopper is free for all users: there are no paid tiers. The legacy
-    // monthly_run_limit column is inert history and gates nothing.
-    const defaultLimit = input.monthlyRunLimit ?? 30;
-
+    // Hopper is free for all users: no paid tiers or commercial quotas exist.
     const sql = `
       INSERT INTO organizations (
         github_installation_id,
         github_account_login,
         github_account_type,
         plan,
-        monthly_run_limit,
         workspace_id,
         installation_status,
         permissions,
         repository_selection
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
       ON CONFLICT (github_installation_id)
       DO UPDATE SET
         github_account_login = EXCLUDED.github_account_login,
@@ -102,7 +98,6 @@ export class OrganizationRepository {
         input.githubAccountLogin,
         input.githubAccountType,
         input.plan || 'free',
-        defaultLimit,
         input.workspaceId ?? null,
         (input as any).installationStatus || 'active',
         JSON.stringify((input as any).permissions || {}),
@@ -120,10 +115,9 @@ export class OrganizationRepository {
             github_account_login,
             github_account_type,
             plan,
-            monthly_run_limit,
             workspace_id
           )
-          VALUES ($1, $2, $3, $4, $5, $6)
+          VALUES ($1, $2, $3, $4, $5)
           ON CONFLICT (github_installation_id)
           DO UPDATE SET
             github_account_login = EXCLUDED.github_account_login,
@@ -137,7 +131,6 @@ export class OrganizationRepository {
           input.githubAccountLogin,
           input.githubAccountType,
           input.plan || 'free',
-          defaultLimit,
           input.workspaceId ?? null,
         ]);
         return legacyRes.rows[0];

@@ -46,8 +46,6 @@ describe('API contracts', () => {
     const parsed = DashboardSchema.parse({
       orgSlug: 'acme',
       plan: 'free',
-      monthlyRunsLimit: 250,
-      runsUsedThisPeriod: 42,
       flakyTestLeaderboard: [
         {
           rank: 1,
@@ -208,8 +206,6 @@ describe('API contracts', () => {
       login: 'acme',
       account_type: 'Organization',
       plan: 'free',
-      monthly_run_limit: 250,
-      runs_used_this_period: 12,
     });
     expect(org.github_installation_id).toBe(1029384);
 

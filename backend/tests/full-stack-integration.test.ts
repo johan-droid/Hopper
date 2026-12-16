@@ -106,8 +106,7 @@ describe('Full-Stack Integration: Failures, Organizations, Hash Lookup, Telemetr
       githubInstallationId: Number(`55${suffix}`),
       githubAccountLogin: `fs-audit-org-${suffix}`,
       githubAccountType: 'Organization',
-      plan: 'pro_dev',
-      monthlyRunLimit: 250,
+      plan: 'free',
       workspaceId,
     });
     orgId = org.id;
@@ -271,8 +270,8 @@ describe('Full-Stack Integration: Failures, Organizations, Hash Lookup, Telemetr
       expect(data.organizations.length).toBe(1);
       const org = data.organizations[0];
       expect(org.slug).toBe(`fs-audit-org-${suffix}`);
-      expect(org.plan).toBe('pro_dev');
-      expect(org.monthly_run_limit).toBe(250);
+      expect(org.plan).toBe('free');
+      expect(org.monthly_run_limit).toBeUndefined();
       expect(org.has_slack_webhook).toBe(true);
       expect(org.slack_webhook_url).toBeUndefined();
       expect(org.stripe_customer_id).toBeUndefined();

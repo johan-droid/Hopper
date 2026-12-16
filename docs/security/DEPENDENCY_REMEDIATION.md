@@ -2,16 +2,13 @@
 
 **Checkpoint:** `M4-03`  
 **Audit Command:** `npm audit --omit=dev --json`  
-**Result:** `0` Critical, `0` High, `2` Moderate (`@vercel/queue` / `minimatch`)
+**Result:** `0` Critical, `0` High, `0` Moderate (`@vercel/queue` and its transitive `minimatch` dependency were removed when consolidating onto the PostgreSQL outbox).
 
 ---
 
 ## 1. Production Dependency Advisories
 
-| Package | Severity | Vulnerable Range | Path | Runtime Exploitability in Hopper | Disposition |
-|---|---|---|---|---|---|
-| `minimatch` | Moderate | `7.0.0 - 11.0.7` | `backend` → `@vercel/queue` → `minimatch` | **Low / Not reachable from untrusted input:** Hopper does not pass user-controlled strings into `minimatch` globs; `@vercel/queue` is used solely for Vercel Queues push transport. | **ACCEPTED RISK (monitored)** — `npm audit` fix proposes a semver-major downgrade to `@vercel/queue@0.1.1`. Upgrade once upstream `@vercel/queue` ships a patched `minimatch` dependency. |
-| `@vercel/queue` | Moderate | `>=0.1.2` | Direct dependency (`backend/package.json`) | Transitive `minimatch` advisory above. | **ACCEPTED RISK (monitored)** |
+No known vulnerabilities remain in production dependencies (`npm audit --omit=dev --audit-level=high` and `npm audit --omit=dev` both exit `0`).
 
 ---
 

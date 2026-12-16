@@ -68,7 +68,6 @@ describe('Phase 15: Extended User Journeys (H, I, J)', () => {
       githubAccountLogin: testOrgLogin,
       githubAccountType: 'Organization',
       plan: 'free',
-      monthlyRunLimit: 30,
     });
     orgId = org.id;
 

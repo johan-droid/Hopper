@@ -256,7 +256,6 @@ const SHOTS = [
   ['/app/settings/general', 'settings-general', [[1440, 900], [1024, 768], [390, 844]]],
   ['/app/settings/members', 'settings-members', [[1440, 900], [1024, 768], [390, 844]]],
   ['/app/settings/security', 'settings-security', [[1440, 900], [1024, 768], [390, 844]]],
-  ['/app/settings/billing', 'settings-billing', [[1440, 900], [1024, 768], [390, 844]]],
   ['/missing-route', 'not-found', [[1440, 900], [390, 844]]],
 ];
 

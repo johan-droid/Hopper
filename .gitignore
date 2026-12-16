@@ -21,4 +21,6 @@ id_ed25519
 .next/
 *.tsbuildinfo
 coverage/
+docs/design/screenshots/after/
+frontend/test-results/
 

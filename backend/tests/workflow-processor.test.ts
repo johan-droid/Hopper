@@ -39,10 +39,7 @@ Process completed with exit code 1.
       github_installation_id: 20202,
       github_account_login: 'hopper-labs',
       github_account_type: 'Organization',
-      plan: 'pro_dev',
-      monthly_run_limit: 250,
-      runs_used_this_period: 10,
-      billing_period_reset_at: new Date(),
+      plan: 'free',
       slack_webhook_url: null,
       auto_retry_policy: false,
       discord_webhook_url: null,
@@ -205,7 +202,7 @@ Process completed with exit code 1.
     let reportRootCause = '';
     const mockDeps = {
       orgRepo: {
-        upsert: async () => ({ id: 'org-1', plan: 'pro_dev', runs_used_this_period: 5 }),
+        upsert: async () => ({ id: 'org-1', plan: 'free' }),
       } as any,
       repoRepo: {
         upsert: async () => ({ id: 'repo-1' }),
@@ -241,7 +238,7 @@ Process completed with exit code 1.
 
     const mockDeps = {
       orgRepo: {
-        upsert: async () => ({ id: 'org-1', plan: 'pro_dev', runs_used_this_period: 0 }),
+        upsert: async () => ({ id: 'org-1', plan: 'free' }),
       } as any,
       repoRepo: {
         upsert: async () => ({ id: 'repo-1', default_branch: 'main' }),
@@ -264,7 +261,7 @@ Process completed with exit code 1.
 
     const mockDeps = {
       orgRepo: {
-        upsert: async () => ({ id: 'org-1', plan: 'pro_dev', runs_used_this_period: 0 }),
+        upsert: async () => ({ id: 'org-1', plan: 'free' }),
       } as any,
       repoRepo: {
         upsert: async () => ({ id: 'repo-1', default_branch: 'main' }),
@@ -282,7 +279,7 @@ Process completed with exit code 1.
     const enqueued: WorkflowJobEventData[] = [];
     const mockDeps = {
       orgRepo: {
-        upsert: async () => ({ id: 'org-1', plan: 'team', runs_used_this_period: 0, slack_webhook_url: 'https://hooks.slack.com/services/T1/B1/x' }),
+        upsert: async () => ({ id: 'org-1', plan: 'free', slack_webhook_url: 'https://hooks.slack.com/services/T1/B1/x' }),
         findByGithubInstallationId: async () => ({ id: 'org-1', slack_webhook_url: 'https://hooks.slack.com/services/T1/B1/x', discord_webhook_url: null }),
       } as any,
       repoRepo: {

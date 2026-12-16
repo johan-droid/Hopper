@@ -101,21 +101,20 @@ job.
 
 Backend tests are implemented with **Vitest** in `backend/tests/`. All tests run in-process with minimal mocking to ensure genuine subsystem fidelity.
 
-### 3.1 Suite Inventory & Categorization (54 Test Files / 385 Tests)
+### 3.1 Suite Inventory & Categorization
 
-| Category | Test File | Test Count | Key Invariants Verified |
-|---|---|:---:|---|
-| **Core Parser** | `parser.test.ts`<br>`scrubber.test.ts`<br>`fingerprint.test.ts` | 12 | Bottom-up log slicing, AWS/GitHub secret redaction, UUID/hex token normalization |
-| **Flakiness & Moat** | `flakiness.test.ts` | 5 | Bayesian scoring formula, same-SHA retry pass weighting, cross-PR spread |
-| **Database & Migrations**| `database.test.ts`<br>`migrations.test.ts`<br>`workspace-repository.test.ts`<br>`repositories.test.ts` | 20 | Migration idempotency, connection pool health, CRUD operations, cascading deletes |
-| **Queue & Outbox** | `queue.test.ts`<br>`task-lifecycle.test.ts`<br>`workflow-processor.test.ts` | 24 | PostgreSQL outbox enqueue, SKIP LOCKED claim, retry backoff, dead-letter transfer |
-| **Security & Isolation**| `security-tenant-isolation.test.ts`<br>`phase14-adversarial.test.ts`<br>`auth-verification.test.ts`<br>`authorization-matrix.test.ts` | 58 | Cross-tenant RLS enforcement, JWT tampering rejection, expired tokens, RBAC roles |
-| **GitHub Integration** | `webhook.test.ts`<br>`github-integration.test.ts`<br>`github-auth-sync.test.ts`<br>`github-rate-limiting.test.ts`<br>`pr-reporter.test.ts` | 39 | HMAC-SHA256 verification, replay dedup, token-bucket limits, sticky comment upsert |
-| **AI Subsystem** | `ai.test.ts`<br>`ai-provider-reliability.test.ts`<br>`ai-budget-controller.test.ts`<br>`embeddings.test.ts` | 30 | Multi-provider fallback, Zod schema validation, $500 monthly budget cap, token counts |
-| **Billing & Quota** | `stripe-billing.test.ts`<br>`quota-guard.test.ts` | 13 | Stripe webhook signature, checkout sessions, tier limit enforcement (30, 250, 1000) |
-| **Workspace & Journey** | `workspace-api.test.ts`<br>`workspace-org-bridge.test.ts`<br>`user-journeys-e2e.test.ts`<br>`phase15-journeys-h-to-j.test.ts` | 16 | Multi-workspace invitations, user journeys from auth to diagnosis, bridge linking |
-| **Smoke & Performance** | `backend-smoke.test.ts`<br>`performance-benchmark.test.ts`<br>`remediation-hardening.test.ts` | 10 | API boot health, sub-100ms endpoint response times, remediation regression guards |
-| **Gap Closure & Lifecycle** | `ai-gateway.test.ts`<br>`auth-gaps.test.ts`<br>`cron-api.test.ts`<br>`ingestion-engine.test.ts`<br>`log-fetcher.test.ts`<br>`queue-consumer.test.ts`<br>`queue-job-store-postgres.test.ts`<br>`queue-lifecycle.test.ts`<br>`slack-alert.test.ts`<br>`user-profile-api.test.ts`<br>`worker-loop.test.ts`<br>`adhoc-auth.test.ts`<br>`billing-security.test.ts`<br>`onboarding-api.test.ts`<br>`rls-coverage.test.ts`<br>`metrics-api.test.ts`<br>`runtime-config.test.ts` | 128 | Multi-provider gateway routing, JWT/auth edge branches, cron drain auth, webhook ingestion validation, log tail extraction, outbox claim/defer/dead-letter, Slack alert dispatch, profile/workspace API, worker loop lifecycle, authenticated ad-hoc diagnosis, checkout hardening, onboarding state, RLS/grant coverage, protected metrics, production mock-AI rejection |
+| Category | Key Test Suites | Key Invariants Verified |
+|---|---|---|
+| **Core Parser** | `parser.test.ts`, `scrubber.test.ts`, `fingerprint.test.ts` | Bottom-up log slicing, AWS/GitHub/PEM/URI secret redaction, UUID/hex normalization |
+| **Flakiness & Moat** | `flakiness.test.ts` | Heuristic scoring weights, same-SHA retry weighting, cross-PR spread |
+| **Database & Migrations** | `database.test.ts`, `db-tls.test.ts`, `migrations.test.ts`, `workspace-repository.test.ts`, `repositories.test.ts` | Managed-host TLS enforcement, CA/hostname checks, 28 idempotent migrations, CRUD & cascade |
+| **Queue & Outbox** | `queue.test.ts`, `queue-consumer.test.ts`, `queue-job-store-postgres.test.ts`, `queue-lifecycle.test.ts`, `queue-production-contract.test.ts`, `cron-api.test.ts`, `worker-loop.test.ts` | PostgreSQL outbox enqueue, SKIP LOCKED claim, retry/backoff, dead-letter transfer, cron drain |
+| **Security & Isolation** | `security-tenant-isolation.test.ts`, `tenant-context.test.ts`, `rls-coverage.test.ts`, `phase14-adversarial.test.ts`, `auth-verification.test.ts`, `auth-gaps.test.ts`, `authorization-matrix.test.ts`, `adhoc-auth.test.ts` | Transaction-local `withWorkspaceContext`, RLS grant revocation, cross-tenant rejection, JWT/RBAC |
+| **GitHub Integration** | `webhook.test.ts`, `webhook-delivery-state.test.ts`, `github-integration.test.ts`, `github-auth-sync.test.ts`, `github-rate-limiting.test.ts`, `pr-reporter.test.ts`, `log-fetcher.test.ts` | HMAC-SHA256 verification, durable webhook state machine, rate limits, sticky PR comments |
+| **AI Subsystem** | `ai.test.ts`, `ai-gateway.test.ts`, `ai-provider-reliability.test.ts`, `ai-budget-controller.test.ts`, `diagnosis-benchmark.test.ts`, `embeddings.test.ts` | Multi-provider failover, Zod schema, evidence classification, bounded abstention, budget caps |
+| **Free Product & UX APIs** | `free-product.test.ts`, `feedback-and-security-disclosures.test.ts`, `onboarding-api.test.ts`, `user-profile-api.test.ts`, `slack-alert.test.ts` | Free-product guards (zero billing/quotas), encrypted security disclosures, onboarding API |
+| **Workspace & Journey** | `workspace-api.test.ts`, `workspace-org-bridge.test.ts`, `user-journeys-e2e.test.ts`, `phase15-journeys-h-to-j.test.ts`, `full-stack-integration.test.ts` | Multi-workspace invitations, end-to-end user journeys, bridge linking |
+| **Smoke, Health & Perf** | `backend-smoke.test.ts`, `health-api.test.ts`, `metrics-api.test.ts`, `performance-benchmark.test.ts`, `remediation-hardening.test.ts`, `runtime-config.test.ts` | Dependency-aware health gate, Prometheus metrics, microbenchmarks, fail-closed config |
 
 ---
 
@@ -185,7 +184,7 @@ npm run lifecycle
 The lifecycle runner validates:
 1. **System Doctor & Preflight:** Checks Node version, environment variables, and Docker status.
 2. **SDLC Specification Verification:** Validates architecture contracts and component baselines.
-3. **Database Migration & DDL Check:** Verifies all 21 migrations apply cleanly.
+3. **Database Migration & DDL Check:** Verifies all 28 migrations apply cleanly.
 4. **Static Quality & Secret Audit:** Runs strict TypeScript compilation (`tsc --noEmit`).
 5. **Automated Test Suite:** Executes backend and frontend Vitest suites.
 6. **Production Compilation:** Builds production bundles for backend (`tsup`).

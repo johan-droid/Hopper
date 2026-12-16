@@ -7,10 +7,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Payment-specific terms only: `checkout` alone also names GitHub's standard
 // CI action, and the diagnosis benchmark intentionally contains sample logs
 // from arbitrary user code.
-const FORBIDDEN = /\bstripe\b|\bbilling\b|\bsubscription\b|checkout\.stripe\.com|price_id|customer_id|paid_plan|pro_dev|Upgrade to Pro/i;
+const FORBIDDEN =
+  /\bstripe\b|\bbilling\b|\bsubscription\b|checkout\.stripe\.com|price_id|customer_id|paid_plan|pro_dev|Upgrade to Pro|monthly_run_limit|runs_used_this_period|billing_period_reset_at/i;
 // Diagnosis fixtures may quote arbitrary user code; Supabase auth uses the
 // generic word "subscription" for its auth-state listener.
-const FIXTURES = /evaluation\/dataset\.ts|github\/log-fetcher\.ts|auth\/useSession\.ts|db\/types\.ts/i;
+const FIXTURES = /github\/log-fetcher\.ts|auth\/useSession\.ts/i;
 
 function sourceFiles(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];

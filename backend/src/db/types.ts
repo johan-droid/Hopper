@@ -4,11 +4,9 @@
  */
 
 /**
- * Legacy schema-only tier values retained because the published organizations
- * table still carries these columns. They no longer gate any feature: Hopper
- * is free for all users. A future forward-only migration can drop them.
+ * Hopper is free for all users: no paid tiers or commercial quotas exist.
  */
-export type PlanTier = 'free' | 'pro_dev' | 'team';
+export type PlanTier = 'free';
 
 export type ErrorCategory =
   | 'test_assertion'
@@ -25,9 +23,6 @@ export interface Organization {
   github_account_login: string;
   github_account_type: 'Organization' | 'User';
   plan: PlanTier;
-  monthly_run_limit: number;
-  runs_used_this_period: number;
-  billing_period_reset_at: Date;
   slack_webhook_url: string | null;
   discord_webhook_url: string | null;
   auto_retry_policy: boolean;
@@ -123,7 +118,6 @@ export interface UpsertOrganizationInput {
   githubAccountLogin: string;
   githubAccountType: 'Organization' | 'User';
   plan?: PlanTier;
-  monthlyRunLimit?: number;
   workspaceId?: string | null;
 }
 

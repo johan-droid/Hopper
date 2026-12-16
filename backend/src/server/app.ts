@@ -296,12 +296,17 @@ export function createApp(options: CreateAppOptions = {}) {
   // Health
   // ---------------------------------------------------------------------------
   let cachedHealth: { payload: any; timestamp: number } | null = null;
-  const HEALTH_CACHE_TTL_MS = 10_000;
+  const HEALTH_CACHE_TTL_MS = 5_000;
 
   app.get('/api/health', async (_req: Request, res: Response) => {
     const now = Date.now();
-    if (cachedHealth && (now - cachedHealth.timestamp) < HEALTH_CACHE_TTL_MS && process.env.NODE_ENV !== 'test') {
-      res.setHeader('Cache-Control', 'public, max-age=5, s-maxage=10, stale-while-revalidate=30');
+    if (
+      cachedHealth &&
+      cachedHealth.payload.status === 'healthy' &&
+      now - cachedHealth.timestamp < HEALTH_CACHE_TTL_MS &&
+      process.env.NODE_ENV !== 'test'
+    ) {
+      res.setHeader('Cache-Control', 'public, max-age=5, s-maxage=5');
       res.json(cachedHealth.payload);
       return;
     }
@@ -312,7 +317,7 @@ export function createApp(options: CreateAppOptions = {}) {
       checkQueueHealth(),
     ]);
 
-    const isOverallHealthy = dbHealth.isHealthy && coordination.isHealthy;
+    const isOverallHealthy = dbHealth.isHealthy && coordination.isHealthy && queue.isHealthy;
 
     const payload = {
       status: isOverallHealthy ? 'healthy' : 'degraded',
@@ -338,8 +343,13 @@ export function createApp(options: CreateAppOptions = {}) {
       },
     };
 
-    cachedHealth = { payload, timestamp: now };
-    res.setHeader('Cache-Control', 'public, max-age=5, s-maxage=10, stale-while-revalidate=30');
+    if (isOverallHealthy) {
+      cachedHealth = { payload, timestamp: now };
+      res.setHeader('Cache-Control', 'public, max-age=5, s-maxage=5');
+    } else {
+      cachedHealth = null;
+      res.setHeader('Cache-Control', 'no-store');
+    }
     res.json(payload);
   });
 

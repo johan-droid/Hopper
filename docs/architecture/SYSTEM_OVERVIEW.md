@@ -114,17 +114,17 @@ Hopper enforces strict **at-least-once delivery** with defense-in-depth idempote
 | Subsystem | Architectural Role | Implementation Status | Evidence in Codebase |
 |---|---|---|---|
 | **Webhook Ingress** | Verifies HMAC, applies rate limits, enqueues to outbox | **Implemented** | `backend/src/server/routes/webhooks.ts`, `backend/tests/webhook.test.ts` |
-| **Durable Queue** | PostgreSQL outbox + Vercel Queues push adapter | **Implemented** | `backend/src/queue/job-store.ts`, `0010_durable_queue_and_coordination.sql` |
+| **Durable Queue** | PostgreSQL durable outbox + scheduled queue drain | **Implemented** | `backend/src/queue/job-store.ts`, `backend/src/server/routes/cron.ts`, `0010_durable_queue_and_coordination.sql` |
 | **Log Parser & Slicer** | ANSI strip, sliding window, secret scrubber | **Implemented** | `backend/src/lib/parser/`, `backend/tests/parser.test.ts`, `scrubber.test.ts` |
 | **Fingerprinter & Moat** | Token normalization, SHA-256 hash, pgvector | **Implemented** | `backend/src/lib/parser/fingerprinter.ts`, `0002_hnsw_index.sql` |
-| **Flakiness Engine** | Bayesian heuristics across retries and branches | **Implemented** | `backend/src/lib/moat/flakiness-engine.ts`, `backend/tests/flakiness.test.ts` |
+| **Flakiness Engine** | Multi-signal weighted heuristic scoring across retries and branches | **Implemented** | `backend/src/lib/moat/flakiness-engine.ts`, `backend/tests/flakiness.test.ts` |
 | **AI Diagnosis Engine** | Multi-provider LLM caller + Zod schema validation | **Implemented** | `backend/src/lib/ai/diagnose.ts`, `backend/tests/ai.test.ts` |
 | **Agentic AI Gateway** | Groq & NVIDIA NIM multi-provider gateway + failover | **Implemented** | `backend/src/lib/ai/gateway/`, `backend/tests/ai-gateway.test.ts` |
 | **Agent Orchestrator** | 6-stage bounded diagnostic workflow with safe tools | **Implemented** | `backend/src/lib/ai/gateway/orchestration/` |
-| **PR Reporter** | Sticky GitHub PR comment upsert with tier gating | **Implemented** | `backend/src/lib/github/pr-reporter.ts`, `backend/tests/pr-reporter.test.ts` |
+| **PR Reporter** | Sticky GitHub PR comment upsert with signature deduplication | **Implemented** | `backend/src/lib/github/pr-reporter.ts`, `backend/tests/pr-reporter.test.ts` |
 | **Workspace & RLS** | Multi-tenant organization & workspace hierarchy | **Implemented** | `backend/src/server/routes/workspaces.ts`, `0005_rls_policies.sql`, `0011_*.sql` |
-| **Stripe Billing** | Checkout session & subscription lifecycle webhooks | **Implemented** | `backend/src/server/routes/billing.ts`, `backend/tests/stripe-billing.test.ts` |
+| **Free Product Model** | Hopper is currently free to use. No subscription or payment is required. | **Enforced** | `backend/tests/free-product.test.ts`, `0026_*.sql`, `0028_*.sql` |
 | **Single Primary Agent** | Single-agent repository governance | **Enforced** | `AGENTS.md` |
-| **Production SaaS Setup** | Live Supabase, GitHub App, Stripe accounts | **Blocked on Credentials** | Documented in `docs/project/CURRENT_STATE.md` & `KNOWN_ISSUES.md` |
+| **Production SaaS Setup** | Live Supabase & GitHub App accounts | **Blocked on Credentials** | Documented in `docs/project/CURRENT_STATE.md` & `KNOWN_ISSUES.md` |
 | **Redis / BullMQ** | Legacy queue and caching infrastructure | **DEPRECATED & REMOVED** | Replaced by PostgreSQL outbox in Migration `0010` |
 | **Cloudflare Edge** | Legacy Edge worker and Cloudflare AI bindings | **DEPRECATED & REMOVED** | Replaced by Vercel Function & Express Gateway |

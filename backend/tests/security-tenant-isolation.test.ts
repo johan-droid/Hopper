@@ -108,7 +108,7 @@ describe('Phase H Security Hardening: Tenant Isolation & Authentication', () => 
       githubInstallationId: parseInt(runSuffix, 10),
       githubAccountLogin: orgSlugA,
       githubAccountType: 'Organization',
-      plan: 'pro_dev',
+      plan: 'free',
       workspaceId: workspaceAId,
     });
 

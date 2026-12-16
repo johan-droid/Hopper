@@ -30,50 +30,90 @@ export function getDatabaseConnectionString(): string {
   );
 }
 
+const MANAGED_DB_HOST_SUFFIXES = ['supabase.co', 'supabase.com', 'neon.tech'] as const;
+
+export function isManagedDatabaseHost(hostname: string | null | undefined): boolean {
+  if (!hostname) return false;
+  const normalized = hostname.trim().toLowerCase().replace(/\.$/, '');
+  return MANAGED_DB_HOST_SUFFIXES.some(
+    (suffix) => normalized === suffix || normalized.endsWith(`.${suffix}`)
+  );
+}
+
 export function resolveDatabaseSslConfig(
   connectionString: string,
   env: NodeJS.ProcessEnv = process.env
 ): ConnectionOptions | undefined {
-  let sslMode: string | null = null;
+  let hostname = '';
+  let urlSslMode = '';
   try {
-    sslMode = new URL(connectionString).searchParams.get('sslmode');
+    const parsed = new URL(connectionString);
+    hostname = parsed.hostname;
+    urlSslMode = (parsed.searchParams.get('sslmode') || '').trim().toLowerCase();
   } catch {
     const match = connectionString.match(/[?&]sslmode=([^&]+)/i);
-    sslMode = match ? match[1] : null;
+    urlSslMode = (match ? match[1] : '').trim().toLowerCase();
   }
-  const normalizedMode = (sslMode || env.PGSSLMODE || '').toLowerCase();
 
-  if (normalizedMode === 'disable') {
+  const envSslMode = (env.PGSSLMODE || '').trim().toLowerCase();
+  const isManagedHost = isManagedDatabaseHost(hostname);
+  const isProduction = env.NODE_ENV === 'production';
+
+  const hasDisableMode = urlSslMode === 'disable' || envSslMode === 'disable';
+  const hasDowngradeMode = ['allow', 'prefer'].includes(urlSslMode) || ['allow', 'prefer'].includes(envSslMode);
+  const hasInsecureOverride =
+    urlSslMode === 'no-verify' ||
+    envSslMode === 'no-verify' ||
+    env.DATABASE_SSL_REJECT_UNAUTHORIZED === 'false';
+
+  if (isProduction) {
+    if (isManagedHost && (hasDisableMode || hasDowngradeMode)) {
+      throw new Error(
+        `[Hopper] Refusing to disable or downgrade TLS for managed database host "${hostname}" in production`
+      );
+    }
+    if (hasInsecureOverride && (isManagedHost || urlSslMode || envSslMode || env.DATABASE_SSL_CA || env.PGSSLROOTCERT)) {
+      throw new Error(
+        '[Hopper] Refusing insecure PostgreSQL TLS override (no-verify / rejectUnauthorized=false) in production'
+      );
+    }
+  }
+
+  const effectiveMode = urlSslMode || envSslMode;
+  if (effectiveMode === 'disable' && !(isProduction && isManagedHost)) {
     return undefined;
   }
 
-  const isManagedHost =
-    connectionString.includes('supabase.co') ||
-    connectionString.includes('supabase.com') ||
-    connectionString.includes('neon.tech');
-
   const isSsl =
     isManagedHost ||
-    ['require', 'verify-ca', 'verify-full', 'no-verify'].includes(normalizedMode) ||
-    Boolean(env.DATABASE_SSL_CA || env.PGSSLROOTCERT);
+    ['require', 'verify-ca', 'verify-full', 'no-verify'].includes(urlSslMode) ||
+    ['require', 'verify-ca', 'verify-full', 'no-verify'].includes(envSslMode) ||
+    Boolean(env.DATABASE_SSL_CA?.trim() || env.PGSSLROOTCERT?.trim());
 
   if (!isSsl) {
     return undefined;
   }
 
-  const isProduction = env.NODE_ENV === 'production';
-  const explicitInsecureOverride =
-    !isProduction &&
-    (env.DATABASE_SSL_REJECT_UNAUTHORIZED === 'false' || normalizedMode === 'no-verify');
-
   const sslConfig: ConnectionOptions = {
-    rejectUnauthorized: !explicitInsecureOverride,
+    rejectUnauthorized: isProduction ? true : !hasInsecureOverride,
   };
 
   if (env.DATABASE_SSL_CA?.trim()) {
-    sslConfig.ca = env.DATABASE_SSL_CA.replace(/\\n/g, '\n');
-  } else if (env.PGSSLROOTCERT?.trim() && fs.existsSync(env.PGSSLROOTCERT.trim())) {
-    sslConfig.ca = fs.readFileSync(env.PGSSLROOTCERT.trim(), 'utf8');
+    const pem = env.DATABASE_SSL_CA.replace(/\\n/g, '\n').trim();
+    if (!pem.includes('-----BEGIN CERTIFICATE-----')) {
+      throw new Error('[Hopper] Invalid DATABASE_SSL_CA: expected PEM certificate');
+    }
+    sslConfig.ca = pem;
+  } else if (env.PGSSLROOTCERT?.trim()) {
+    const caPath = env.PGSSLROOTCERT.trim();
+    if (!fs.existsSync(caPath)) {
+      throw new Error(`[Hopper] PGSSLROOTCERT file not found: ${caPath}`);
+    }
+    const pem = fs.readFileSync(caPath, 'utf8').trim();
+    if (!pem.includes('-----BEGIN CERTIFICATE-----')) {
+      throw new Error(`[Hopper] Invalid PGSSLROOTCERT certificate file: ${caPath}`);
+    }
+    sslConfig.ca = pem;
   }
 
   return sslConfig;
@@ -83,17 +123,17 @@ export function createPool(): pg.Pool {
   let connectionString = getDatabaseConnectionString();
   const ssl = resolveDatabaseSslConfig(connectionString, process.env);
 
-  // Strip sslmode from connectionString when supplying an explicit ssl object so
-  // pg-connection-string does not override CA/verification options.
+  // Strip connection-string SSL parameters when supplying an explicit ssl object
+  // so pg-connection-string cannot silently override our TLS options.
   if (ssl) {
     try {
       const parsed = new URL(connectionString);
-      if (parsed.searchParams.has('sslmode')) {
-        parsed.searchParams.delete('sslmode');
-        connectionString = parsed.toString();
+      for (const param of ['sslmode', 'sslrootcert', 'sslcert', 'sslkey']) {
+        parsed.searchParams.delete(param);
       }
+      connectionString = parsed.toString();
     } catch {
-      connectionString = connectionString.replace(/[?&]sslmode=[^&]+/g, '');
+      connectionString = connectionString.replace(/[?&](?:sslmode|sslrootcert|sslcert|sslkey)=[^&]+/g, '');
     }
   }
 

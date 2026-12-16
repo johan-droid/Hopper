@@ -122,14 +122,10 @@ stateDiagram-v2
 ### 3.1 Queue Components
 1. **Durable Job Store (`job-store.ts`):** Interacts with table `hopper_job_queue`. Manages job creation with unique idempotency keys, atomic state transitions, and automatic backoff increments.
 2. **Coordination Store (`coordination.ts`):** Provides distributed concurrency primitives in SQL:
-   - `claimWebhookDelivery`: Replay protection for GitHub and Stripe deliveries.
+   - `beginWebhookDelivery` / `completeWebhookDelivery` / `failWebhookDelivery`: Recoverable webhook delivery state machine (`received` → `processing` → `completed` / `retryable_failed` / `dead_lettered`).
    - `consumeRateLimit`: Fixed-window token bucket rate limiter per tenant.
    - `acquireDiagnosisLock` / `releaseDiagnosisLock`: Mutex preventing duplicate concurrent diagnoses for identical failure signatures.
-3. **Queue Transport (`transport.ts`):** Supports three operating modes:
-   - `off` (default in local dev): Direct PostgreSQL outbox polling by local worker.
-   - `vercel`: Publishes job notifications to `@vercel/queue` for instantaneous serverless push invocations.
-   - `auto`: Uses Vercel Queues when running in production, falls back to PostgreSQL outbox locally.
-4. **Queue Consumer (`consumer.ts`):** Processes `ci-events` jobs. Wraps execution in lease heartbeat renewals and dispatches jobs to `WorkflowJobProcessor`.
+3. **Queue Consumer (`consumer.ts`) & Drainer (`routes/cron.ts`, `workers/index.ts`):** Processes durable outbox jobs with lease heartbeat renewals via `/api/cron/queue-drain` in production and the local worker loop in development, dispatching jobs to `WorkflowJobProcessor`.
 
 ---
 

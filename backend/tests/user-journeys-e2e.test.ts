@@ -144,7 +144,6 @@ describe('Phase 13: End-to-End SaaS User Journeys (A through G)', () => {
       githubAccountLogin: 'alpha-labs',
       githubAccountType: 'Organization',
       plan: 'free',
-      monthlyRunLimit: 30,
       workspaceId,
     });
     expect(org.id).toBeDefined();

@@ -44,8 +44,6 @@ describe('OrganizationRepository', () => {
       github_account_login: 'acme-corp',
       github_account_type: 'Organization',
       plan: 'free',
-      monthly_run_limit: 30,
-      runs_used_this_period: 0,
     };
 
     const spy = createSpyExecutor([mockOrg]);
@@ -63,8 +61,8 @@ describe('OrganizationRepository', () => {
     expect(params[0]).toBe(12345);
     expect(params[1]).toBe('acme-corp');
     expect(params[3]).toBe('free');
-    // Inert legacy counter: no tier branching and no quota enforcement remains.
-    expect(params[4]).toBe(30);
+    expect(sql).not.toContain('monthly_run_limit');
+    expect(params[4]).toBeNull();
     expect(result.id).toBe('org-uuid-1');
   });
 });

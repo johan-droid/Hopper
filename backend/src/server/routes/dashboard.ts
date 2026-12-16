@@ -45,12 +45,6 @@ export function createDashboardRouter(
         throw ApiError.forbidden(`You do not have access to organization ${orgSlug}`);
       }
 
-      // Get tenant stats
-      const tenantStats = {
-        monthlyRunLimit: org.monthly_run_limit,
-        runsUsedThisPeriod: org.runs_used_this_period,
-      };
-
       // Get flaky test leaderboard - batched indexed queries (zero N+1)
       const repos = await repoRepo.listByOrgId(org.id);
       const repoIds = repos.map((repo) => repo.id);
@@ -98,8 +92,6 @@ export function createDashboardRouter(
       res.json({
         orgSlug,
         plan: org.plan,
-        monthlyRunsLimit: tenantStats.monthlyRunLimit,
-        runsUsedThisPeriod: tenantStats.runsUsedThisPeriod,
         flakyTestLeaderboard,
       });
     } catch (err) {

@@ -4,45 +4,84 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { resolveDatabaseSslConfig } from '../src/db/client.js';
+import { resolveDatabaseSslConfig, isManagedDatabaseHost } from '../src/db/client.js';
 
 describe('Database TLS Verification', () => {
-  it('disables TLS for local non-SSL connection strings', () => {
-    const ssl = resolveDatabaseSslConfig('postgresql://postgres:postgres@localhost:5432/hopper_db', {
-      NODE_ENV: 'development',
-    });
-    expect(ssl).toBeUndefined();
-  });
-
-  it('enforces rejectUnauthorized: true for managed hosts and sslmode=require', () => {
+  it('1. enables strict TLS (rejectUnauthorized: true) for managed hosts', () => {
     const supa = resolveDatabaseSslConfig('postgresql://user:pass@db.example.supabase.co:5432/postgres', {
       NODE_ENV: 'production',
     });
     expect(supa?.rejectUnauthorized).toBe(true);
 
-    const req = resolveDatabaseSslConfig('postgresql://user:pass@db.internal:5432/app?sslmode=require', {
+    const neon = resolveDatabaseSslConfig('postgresql://user:pass@ep-cool.us-east-2.aws.neon.tech:5432/neondb', {
       NODE_ENV: 'production',
     });
-    expect(req?.rejectUnauthorized).toBe(true);
+    expect(neon?.rejectUnauthorized).toBe(true);
   });
 
-  it('refuses insecure override in production even if DATABASE_SSL_REJECT_UNAUTHORIZED=false', () => {
-    const ssl = resolveDatabaseSslConfig('postgresql://user:pass@db.example.supabase.co:5432/postgres', {
-      NODE_ENV: 'production',
-      DATABASE_SSL_REJECT_UNAUTHORIZED: 'false',
-    });
-    expect(ssl?.rejectUnauthorized).toBe(true);
+  it('2. rejects managed host + sslmode=disable in production', () => {
+    expect(() =>
+      resolveDatabaseSslConfig('postgresql://user:pass@db.example.supabase.co:5432/postgres?sslmode=disable', {
+        NODE_ENV: 'production',
+      })
+    ).toThrow(/Refusing to disable or downgrade TLS/);
   });
 
-  it('allows explicit insecure override only outside production', () => {
-    const ssl = resolveDatabaseSslConfig('postgresql://user:pass@db.local:5432/app?sslmode=require', {
+  it('3. rejects managed host + PGSSLMODE=disable in production (even when URL has sslmode=require)', () => {
+    expect(() =>
+      resolveDatabaseSslConfig('postgresql://user:pass@db.example.supabase.co:5432/postgres?sslmode=require', {
+        NODE_ENV: 'production',
+        PGSSLMODE: 'disable',
+      })
+    ).toThrow(/Refusing to disable or downgrade TLS/);
+  });
+
+  it('4. rejects insecure production overrides (no-verify or DATABASE_SSL_REJECT_UNAUTHORIZED=false)', () => {
+    expect(() =>
+      resolveDatabaseSslConfig('postgresql://user:pass@db.example.supabase.co:5432/postgres', {
+        NODE_ENV: 'production',
+        DATABASE_SSL_REJECT_UNAUTHORIZED: 'false',
+      })
+    ).toThrow(/Refusing insecure PostgreSQL TLS override/);
+
+    expect(() =>
+      resolveDatabaseSslConfig('postgresql://user:pass@db.internal:5432/app?sslmode=no-verify', {
+        NODE_ENV: 'production',
+      })
+    ).toThrow(/Refusing insecure PostgreSQL TLS override/);
+  });
+
+  it('5. preserves legitimate local development behavior', () => {
+    expect(
+      resolveDatabaseSslConfig('postgresql://postgres:postgres@localhost:5432/hopper_db', {
+        NODE_ENV: 'development',
+      })
+    ).toBeUndefined();
+
+    const devOverride = resolveDatabaseSslConfig('postgresql://u:p@db.local:5432/app?sslmode=require', {
       NODE_ENV: 'development',
       DATABASE_SSL_REJECT_UNAUTHORIZED: 'false',
     });
-    expect(ssl?.rejectUnauthorized).toBe(false);
+    expect(devOverride?.rejectUnauthorized).toBe(false);
   });
 
-  it('loads custom CA from DATABASE_SSL_CA and verifies a real TLS handshake', async () => {
+  it('6 & 7. validates custom CA from DATABASE_SSL_CA and fails closed on invalid/missing CA file', () => {
+    expect(() =>
+      resolveDatabaseSslConfig('postgresql://u:p@db.internal:5432/app?sslmode=require', {
+        NODE_ENV: 'production',
+        PGSSLROOTCERT: '/nonexistent/path/ca.crt',
+      })
+    ).toThrow(/PGSSLROOTCERT file not found/);
+
+    expect(() =>
+      resolveDatabaseSslConfig('postgresql://u:p@db.internal:5432/app?sslmode=require', {
+        NODE_ENV: 'production',
+        DATABASE_SSL_CA: 'not-a-pem-cert',
+      })
+    ).toThrow(/Invalid DATABASE_SSL_CA/);
+  });
+
+  it('8. verifies hostname and certificate chain in a real TLS handshake', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hopper-tls-test-'));
     const keyPath = path.join(tmpDir, 'server.key');
     const certPath = path.join(tmpDir, 'server.crt');
@@ -73,14 +112,12 @@ describe('Database TLS Verification', () => {
       const key = fs.readFileSync(keyPath, 'utf8');
       const cert = fs.readFileSync(certPath, 'utf8');
 
-      const server = tls.createServer({ key, cert }, (socket) => {
-        socket.end('OK');
-      });
+      const server = tls.createServer({ key, cert }, (socket) => socket.end('OK'));
       await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
       const { port } = server.address() as { port: number };
 
       try {
-        // 1. Default strict config rejects untrusted self-signed cert
+        // Rejects untrusted self-signed cert by default
         const strictConfig = resolveDatabaseSslConfig(`postgresql://u:p@localhost:${port}/db?sslmode=require`, {
           NODE_ENV: 'production',
         });
@@ -94,11 +131,22 @@ describe('Database TLS Verification', () => {
           })
         ).rejects.toThrow();
 
-        // 2. With DATABASE_SSL_CA set, handshake verifies chain & hostname and succeeds
+        // Rejects hostname mismatch even when CA is trusted
         const caConfig = resolveDatabaseSslConfig(`postgresql://u:p@localhost:${port}/db?sslmode=require`, {
           NODE_ENV: 'production',
           DATABASE_SSL_CA: cert,
         });
+        await expect(
+          new Promise<void>((resolve, reject) => {
+            const sock = tls.connect({ host: '127.0.0.1', port, servername: 'wrong.host.example', ...caConfig }, () => {
+              sock.end();
+              resolve();
+            });
+            sock.on('error', reject);
+          })
+        ).rejects.toThrow();
+
+        // Succeeds when both CA and hostname match
         await new Promise<void>((resolve, reject) => {
           const sock = tls.connect({ host: '127.0.0.1', port, servername: 'localhost', ...caConfig }, () => {
             sock.end();
@@ -112,5 +160,26 @@ describe('Database TLS Verification', () => {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('9. does not treat hostname lookalikes as managed database hosts', () => {
+    expect(isManagedDatabaseHost('db.example.supabase.co')).toBe(true);
+    expect(isManagedDatabaseHost('supabase.co')).toBe(true);
+    expect(isManagedDatabaseHost('supabase.co.attacker.example')).toBe(false);
+    expect(isManagedDatabaseHost('evil-neon.tech')).toBe(false);
+    expect(
+      resolveDatabaseSslConfig('postgresql://u:p@supabase.co.attacker.example:5432/db?sslmode=disable', {
+        NODE_ENV: 'production',
+      })
+    ).toBeUndefined();
+  });
+
+  it('10. resolves conflicting URL + PGSSLMODE parameters safely in production', () => {
+    expect(() =>
+      resolveDatabaseSslConfig('postgresql://u:p@db.example.supabase.co:5432/db?sslmode=verify-full', {
+        NODE_ENV: 'production',
+        PGSSLMODE: 'no-verify',
+      })
+    ).toThrow(/Refusing insecure PostgreSQL TLS override/);
   });
 });

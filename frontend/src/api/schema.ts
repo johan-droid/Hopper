@@ -68,8 +68,6 @@ export type FlakyLeaderboardItem = z.infer<typeof FlakyLeaderboardItemSchema>;
 export const DashboardSchema = z.object({
   orgSlug: z.string(),
   plan: z.string(),
-  monthlyRunsLimit: z.number(),
-  runsUsedThisPeriod: z.number(),
   flakyTestLeaderboard: z.array(FlakyLeaderboardItemSchema),
 });
 export type DashboardData = z.infer<typeof DashboardSchema>;
@@ -311,9 +309,6 @@ export const OrganizationSummarySchema = z.object({
   login: z.string(),
   account_type: z.string(),
   plan: z.string(),
-  monthly_run_limit: z.number(),
-  runs_used_this_period: z.number(),
-  billing_period_reset_at: z.string().nullable().optional(),
   installation_status: z.string().default('active'),
   auto_retry_policy: z.boolean().default(false),
   has_slack_webhook: z.boolean().default(false),

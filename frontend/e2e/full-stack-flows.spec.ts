@@ -273,8 +273,6 @@ async function seedApiEnvironment(page: Page) {
               login: 'acme-eng',
               account_type: 'Organization',
               plan: 'free',
-              monthly_run_limit: 30,
-              runs_used_this_period: 12,
               installation_status: 'active',
               auto_retry_policy: false,
               has_slack_webhook: true,

@@ -48,4 +48,25 @@ describe('Transaction-Local Tenant Context & Pool Isolation', () => {
     expect(afterRollback.rows[0].sub || '').toBe('');
     expect(afterRollback.rows[0].ws || '').toBe('');
   });
+
+  it('evaluates auth.uid() and workspace RLS helpers strictly within the active tenant transaction', async () => {
+    const tenantA = 'aaaaaaaa-1111-2222-3333-444444444444';
+    const tenantB = 'bbbbbbbb-1111-2222-3333-444444444444';
+
+    const uidInsideA = await withTenantContext(tenantA, async (exec) => {
+      const res = await exec.query<{ uid: string | null }>('SELECT auth.uid()::text AS uid');
+      return res.rows[0]?.uid ?? null;
+    });
+    expect(uidInsideA).toBe(tenantA);
+
+    const uidInsideB = await withTenantContext(tenantB, async (exec) => {
+      const res = await exec.query<{ uid: string | null }>('SELECT auth.uid()::text AS uid');
+      return res.rows[0]?.uid ?? null;
+    });
+    expect(uidInsideB).toBe(tenantB);
+
+    // Pooled connection outside tenant context must have null auth.uid() (fail closed)
+    const outside = await query<{ uid: string | null }>('SELECT auth.uid()::text AS uid');
+    expect(outside.rows[0]?.uid ?? null).toBeNull();
+  });
 });

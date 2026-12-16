@@ -170,17 +170,9 @@ Implemented in `backend/src/lib/ai/budget-controller.ts`:
 
 ---
 
-## 4. Stripe Billing Integration
+## 4. Product Access Model
 
-Hopper integrates with Stripe for subscription tier enforcement:
-
-- **Webhook Route:** `POST /api/webhooks/stripe` verified via `stripe.webhooks.constructEvent()` against `STRIPE_WEBHOOK_SECRET`.
-- **Checkout Route:** `POST /api/billing/checkout` creates a Stripe Checkout session mapped to `STRIPE_PRICE_ID_PRO_DEV_9` ($9/mo) or `STRIPE_PRICE_ID_TEAM_29` ($29/mo).
-- **Subscription Lifecycle:**
-  - `checkout.session.completed`: Attaches `stripe_customer_id` and activates the subscription plan on `organizations`.
-  - `customer.subscription.updated`: Updates `plan` and `monthly_run_limit`.
-  - `customer.subscription.deleted`: Reverts organization to the Free tier (30 runs/mo).
-- **Quota Guard (`quota-guard.ts`):** Evaluates `runs_used_this_period >= monthly_run_limit` before processing incoming jobs. Free-tier users exceeding 30 runs receive a quota exhaustion notification on their PR.
+Hopper is currently free to use. No subscription, checkout flow, or payment configuration is required. Commercial billing and legacy monthly quota columns were removed in migrations `0026` and `0028`.
 
 ---
 
@@ -210,5 +202,4 @@ Hopper's deployment architecture is defined in `vercel.json`:
 ```
 
 - **Same-Origin Architecture:** Because both the frontend SPA and backend API are served from the same domain, cross-origin CORS issues are completely avoided in standard production deployments.
-- **Queue Push Delivery:** In production, `@vercel/queue` delivers jobs to the background consumer.
-- **Cron Backstop:** Vercel Cron triggers `/api/cron/queue-drain` once daily on Hobby plans, providing an automated backstop that unlocks abandoned job leases.
+- **PostgreSQL Outbox & Scheduled Drain:** GitHub webhooks enqueue jobs into `hopper_job_queue`, and the Vercel schedule invokes `POST /api/cron/queue-drain` (authenticated via `CRON_SECRET`) to drain queued jobs and recover expired leases.

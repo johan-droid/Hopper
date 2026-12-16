@@ -26,7 +26,6 @@ export default defineConfig({
         'bin/**',
         'src/index.ts',
         'src/cli/**',
-        'src/lib/ai/evaluation/**',
         'src/workers/worker-entry.ts',
       ],
     },

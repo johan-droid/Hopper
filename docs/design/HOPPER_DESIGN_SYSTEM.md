@@ -289,21 +289,16 @@ npm run build                         # backend tsup + Next.js 16.5 build
 npm --prefix frontend run test:e2e    # 105 passed, 1 skipped (desktop + mobile)
 ```
 
-Screenshots in `docs/design/screenshots/after/` were captured from that build
-with `/api/**` stubbed by Playwright fixtures, using
-`frontend/scripts/capture-design.mjs` (see `screenshots/README.md`). They verify
-layout, hierarchy and overflow — not backend behaviour. 53 captures across
-1920/1440/1280/1024/768/390 reported zero horizontal overflow and zero
-console errors; the only reported 4xx is the 404 document request made by the
-not-found page itself.
+Generated screenshots from `frontend/scripts/capture-design.mjs` write to the
+gitignored `docs/design/screenshots/after/` directory (historical `before/`
+and `after/` PNG archives were purged from git to eliminate ~18.9 MB of asset
+bloat; canonical Playwright visual baselines live in
+`frontend/e2e/visual.spec.ts-snapshots/` and theme parity references live in
+`docs/design/screenshots/theme-parity/`).
 
-`npx playwright test` covers the behaviour contract: 105 passed, 1 skipped
-(including route coverage, axe scans, and the visual baselines).
-
-Known limitations (unchanged, documented in-product): no workspace-wide
-activity endpoint (Activity is per repository), no repository health/last-sync
-field, billing usage not exposed, profile editing not wired to a validated
-form.
+`npx playwright test` covers the behaviour contract: desktop + mobile route
+coverage, axe WCAG scans, light/dark/system themes, 7-chapter tour, and visual
+baselines. Hopper is currently free to use with no billing or paid-tier gates.
 
 ## 11. Theme & visual remediation design (2026-12-16)
 

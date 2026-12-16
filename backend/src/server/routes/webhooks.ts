@@ -301,8 +301,6 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
       });
     }
 
-    const published = enqueued.transport.published;
-
     await completeDelivery();
 
     return res.status(202).json({
@@ -310,7 +308,7 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
       jobId: enqueued.jobId,
       githubJobId: eventData.githubJobId,
       conclusion: eventData.conclusion,
-      delivery: published ? 'vercel-queue' : 'postgres-outbox',
+      delivery: 'postgres-outbox',
       receivedAt: new Date().toISOString(),
     });
   });

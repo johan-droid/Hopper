@@ -43,10 +43,7 @@
     "license": "Apache-2.0"
   },
   "overrides": {
-    "@vercel/cli-config": "^0.3.8",
-    "@vercel/queue": {
-      "minimatch": "^11.0.8"
-    }
+    "@vercel/cli-config": "^0.3.8"
   },
   "allowScripts": {
     "esbuild": true,

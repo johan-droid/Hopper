@@ -243,6 +243,97 @@ export function isPermanentHttpError(status: number): boolean {
   return [400, 401, 403, 404, 422].includes(status);
 }
 
+async function fetchWithBoundedRetry(
+  providerLabel: string,
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  retryConfig?: RetryPolicyConfig
+): Promise<Response> {
+  const overallStartTime = Date.now();
+  const maxRetries = retryConfig?.maxRetries ?? 2;
+  const initialDelayMs =
+    retryConfig?.initialDelayMs ??
+    (process.env.AI_RETRY_INITIAL_DELAY_MS
+      ? parseInt(process.env.AI_RETRY_INITIAL_DELAY_MS, 10)
+      : process.env.NODE_ENV === 'test'
+      ? 25
+      : 500);
+  const maxDelayMs = retryConfig?.maxDelayMs ?? 10000;
+  const overallDeadlineMs = retryConfig?.overallDeadlineMs ?? timeoutMs;
+
+  let response: Response | null = null;
+  let lastError: Error | null = null;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const remainingDeadline = overallDeadlineMs - (Date.now() - overallStartTime);
+    if (remainingDeadline <= 50) {
+      throw new Error(`Overall AI request deadline of ${overallDeadlineMs}ms exceeded before attempt ${attempt + 1}`);
+    }
+
+    const attemptTimeout = Math.min(remainingDeadline, 10000);
+    try {
+      response = await fetch(url, {
+        ...init,
+        signal: AbortSignal.timeout(attemptTimeout),
+      });
+
+      if (response.ok) return response;
+
+      if (isPermanentHttpError(response.status)) {
+        const errText = await response.text();
+        throw new Error(`${providerLabel} permanent authentication/client error (${response.status}): ${errText}`);
+      }
+
+      if (response.status === 429 || response.status >= 500) {
+        if (attempt >= maxRetries) {
+          const errText = await response.text();
+          throw new Error(
+            `${providerLabel} rate-limit/server error (${response.status}) persisted after ${maxRetries} retries: ${errText}`
+          );
+        }
+
+        const retryAfterMs = parseRetryAfterHeader(response.headers.get('retry-after'));
+        const baseDelay = initialDelayMs * Math.pow(2, attempt);
+        const jitter = Math.random() * (initialDelayMs * 0.2);
+        let delayMs = Math.min(
+          retryAfterMs !== null && retryAfterMs > 0 ? Math.max(baseDelay + jitter, retryAfterMs) : baseDelay + jitter,
+          maxDelayMs
+        );
+
+        const currentRemaining = overallDeadlineMs - (Date.now() - overallStartTime);
+        if (delayMs >= currentRemaining) {
+          throw new Error(
+            `Overall AI request deadline of ${overallDeadlineMs}ms exceeded by backoff delay (${Math.round(delayMs)}ms)`
+          );
+        }
+
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
+
+      const errText = await response.text();
+      throw new Error(`${providerLabel} API returned unhandled status ${response.status}: ${errText}`);
+    } catch (err: any) {
+      lastError = err;
+      if (err.message?.includes('permanent authentication/client error')) {
+        throw err;
+      }
+      if (Date.now() - overallStartTime >= overallDeadlineMs) {
+        throw new Error(`Overall AI request deadline of ${overallDeadlineMs}ms exceeded: ${err.message}`);
+      }
+      if (attempt >= maxRetries) break;
+
+      const currentRemaining = overallDeadlineMs - (Date.now() - overallStartTime);
+      const networkDelay = Math.min(initialDelayMs * Math.pow(2, attempt), 2000);
+      if (networkDelay >= currentRemaining) throw err;
+      await new Promise((r) => setTimeout(r, networkDelay));
+    }
+  }
+
+  throw lastError || new Error(`${providerLabel} request failed after retries`);
+}
+
 /**
  * Calls live Anthropic Claude 3.5 Haiku API with overall deadline, bounded backoff retry,
  * Retry-After header enforcement, and token telemetry.
@@ -255,129 +346,33 @@ export async function callAnthropicLlm(
 ): Promise<DiagnosisOutput> {
   const model = process.env.AI_MODEL || 'claude-3-5-haiku-20241022';
   const start = performance.now();
-  const overallStartTime = Date.now();
-
-  const maxRetries = retryConfig?.maxRetries ?? 2;
-  const initialDelayMs = retryConfig?.initialDelayMs ?? (
-    process.env.AI_RETRY_INITIAL_DELAY_MS
-      ? parseInt(process.env.AI_RETRY_INITIAL_DELAY_MS, 10)
-      : (process.env.NODE_ENV === 'test' ? 25 : 500)
+  const response = await fetchWithBoundedRetry(
+    'Anthropic',
+    'https://api.anthropic.com/v1/messages',
+    {
+      method: 'POST',
+      headers: {
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-beta': 'prompt-caching-2024-07-31',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 1500,
+        system: [
+          {
+            type: 'text',
+            text: buildDiagnosisSystemPrompt(),
+            cache_control: { type: 'ephemeral' },
+          },
+        ],
+        messages: [{ role: 'user', content: buildDiagnosisUserPrompt(params) }],
+      }),
+    },
+    timeoutMs,
+    retryConfig
   );
-  const maxDelayMs = retryConfig?.maxDelayMs ?? 10000;
-  const overallDeadlineMs = retryConfig?.overallDeadlineMs ?? timeoutMs;
-
-  let response: Response | null = null;
-  let lastError: Error | null = null;
-
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    const timeSpent = Date.now() - overallStartTime;
-    const remainingDeadline = overallDeadlineMs - timeSpent;
-    if (remainingDeadline <= 50) {
-      throw new Error(`Overall AI request deadline of ${overallDeadlineMs}ms exceeded before attempt ${attempt + 1}`);
-    }
-
-    const attemptTimeout = Math.min(remainingDeadline, 10000);
-
-    try {
-      response = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
-          'anthropic-beta': 'prompt-caching-2024-07-31',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model,
-          max_tokens: 1500,
-          // NOTE on Anthropic Prompt Caching (Phase H Architecture Verification):
-          // Anthropic enforces a strict minimum cacheable prompt prefix of 2,048 tokens
-          // for Claude 3.5 Haiku (and 1,024 tokens for Sonnet/Opus).
-          // If the cached prefix is below 2,048 tokens on Haiku, Anthropic ignores the cache_control
-          // directive and charges standard input pricing without caching discounts.
-          system: [
-            {
-              type: 'text',
-              text: buildDiagnosisSystemPrompt(),
-              cache_control: { type: 'ephemeral' },
-            },
-          ],
-          messages: [
-            {
-              role: 'user',
-              content: buildDiagnosisUserPrompt(params),
-            },
-          ],
-        }),
-        signal: AbortSignal.timeout(attemptTimeout),
-      });
-
-      // 1. Successful response
-      if (response.ok) {
-        break;
-      }
-
-      // 2. Permanent authentication or client error: 400, 401, 403, 404, 422 -> DO NOT RETRY
-      if (isPermanentHttpError(response.status)) {
-        const errText = await response.text();
-        throw new Error(`Anthropic permanent authentication/client error (${response.status}): ${errText}`);
-      }
-
-      // 3. Transient error: 429 Rate Limit or 5xx Server Error -> Bounded Retry with Backoff
-      if (response.status === 429 || response.status >= 500) {
-        if (attempt >= maxRetries) {
-          const errText = await response.text();
-          throw new Error(`Anthropic rate-limit/server error (${response.status}) persisted after ${maxRetries} retries: ${errText}`);
-        }
-
-        const retryAfterHeader = response.headers.get('retry-after');
-        const retryAfterMs = parseRetryAfterHeader(retryAfterHeader);
-        const baseDelay = initialDelayMs * Math.pow(2, attempt);
-        const jitter = Math.random() * (initialDelayMs * 0.2);
-        let delayMs = baseDelay + jitter;
-        if (retryAfterMs !== null && retryAfterMs > 0) {
-          delayMs = Math.max(delayMs, retryAfterMs);
-        }
-        delayMs = Math.min(delayMs, maxDelayMs);
-
-        const currentRemaining = overallDeadlineMs - (Date.now() - overallStartTime);
-        if (delayMs >= currentRemaining) {
-          throw new Error(`Overall AI request deadline of ${overallDeadlineMs}ms exceeded by backoff delay (${Math.round(delayMs)}ms)`);
-        }
-
-        await new Promise((r) => setTimeout(r, delayMs));
-        continue;
-      }
-
-      // Any other unexpected status: do not retry
-      const errText = await response.text();
-      throw new Error(`Anthropic API returned unhandled status ${response.status}: ${errText}`);
-    } catch (err: any) {
-      lastError = err;
-      // If error is permanent authentication error, rethrow immediately without retrying
-      if (err.message && err.message.includes('permanent authentication/client error')) {
-        throw err;
-      }
-      // If deadline exceeded, rethrow immediately
-      if (Date.now() - overallStartTime >= overallDeadlineMs) {
-        throw new Error(`Overall AI request deadline of ${overallDeadlineMs}ms exceeded: ${err.message}`);
-      }
-      // If network error occurred, check if we can retry
-      if (attempt >= maxRetries) {
-        break;
-      }
-      const currentRemaining = overallDeadlineMs - (Date.now() - overallStartTime);
-      const networkDelay = Math.min(initialDelayMs * Math.pow(2, attempt), 2000);
-      if (networkDelay >= currentRemaining) {
-        throw err;
-      }
-      await new Promise((r) => setTimeout(r, networkDelay));
-    }
-  }
-
-  if (!response || !response.ok) {
-    throw lastError || new Error('Anthropic request failed after retries');
-  }
 
   const data = (await response.json()) as any;
   const rawText = data.content?.[0]?.text || '{}';
@@ -390,13 +385,12 @@ export async function callAnthropicLlm(
   const promptTokens = regularInputTokens + cacheReadTokens + cacheCreationTokens;
   const completionTokens = data.usage?.output_tokens ?? Math.round(rawText.length / 4);
 
-  // Claude 3.5 Haiku pricing: $0.80/MTok base input, $0.08/MTok cache read, $1.00/MTok cache write, $4.00/MTok output
   const costUsd = Number(
     (
-      (regularInputTokens * 0.0000008) +
-      (cacheReadTokens * 0.00000008) +
-      (cacheCreationTokens * 0.000001) +
-      (completionTokens * 0.000004)
+      regularInputTokens * 0.0000008 +
+      cacheReadTokens * 0.00000008 +
+      cacheCreationTokens * 0.000001 +
+      completionTokens * 0.000004
     ).toFixed(6)
   );
 
@@ -426,110 +420,27 @@ export async function callOpenAiLlm(
 ): Promise<DiagnosisOutput> {
   const model = process.env.AI_MODEL || 'gpt-4o-mini';
   const start = performance.now();
-  const overallStartTime = Date.now();
-
-  const maxRetries = retryConfig?.maxRetries ?? 2;
-  const initialDelayMs = retryConfig?.initialDelayMs ?? (
-    process.env.AI_RETRY_INITIAL_DELAY_MS
-      ? parseInt(process.env.AI_RETRY_INITIAL_DELAY_MS, 10)
-      : (process.env.NODE_ENV === 'test' ? 25 : 500)
+  const response = await fetchWithBoundedRetry(
+    'OpenAI',
+    'https://api.openai.com/v1/chat/completions',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: buildDiagnosisSystemPrompt() },
+          { role: 'user', content: buildDiagnosisUserPrompt(params) },
+        ],
+      }),
+    },
+    timeoutMs,
+    retryConfig
   );
-  const maxDelayMs = retryConfig?.maxDelayMs ?? 10000;
-  const overallDeadlineMs = retryConfig?.overallDeadlineMs ?? timeoutMs;
-
-  let response: Response | null = null;
-  let lastError: Error | null = null;
-
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    const timeSpent = Date.now() - overallStartTime;
-    const remainingDeadline = overallDeadlineMs - timeSpent;
-    if (remainingDeadline <= 50) {
-      throw new Error(`Overall AI request deadline of ${overallDeadlineMs}ms exceeded before attempt ${attempt + 1}`);
-    }
-
-    const attemptTimeout = Math.min(remainingDeadline, 10000);
-
-    try {
-      response = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: buildDiagnosisSystemPrompt() },
-            { role: 'user', content: buildDiagnosisUserPrompt(params) },
-          ],
-        }),
-        signal: AbortSignal.timeout(attemptTimeout),
-      });
-
-      // 1. Successful response
-      if (response.ok) {
-        break;
-      }
-
-      // 2. Permanent authentication or client error: 400, 401, 403, 404, 422 -> DO NOT RETRY
-      if (isPermanentHttpError(response.status)) {
-        const errText = await response.text();
-        throw new Error(`OpenAI permanent authentication/client error (${response.status}): ${errText}`);
-      }
-
-      // 3. Transient error: 429 Rate Limit or 5xx Server Error -> Bounded Retry with Backoff
-      if (response.status === 429 || response.status >= 500) {
-        if (attempt >= maxRetries) {
-          const errText = await response.text();
-          throw new Error(`OpenAI rate-limit/server error (${response.status}) persisted after ${maxRetries} retries: ${errText}`);
-        }
-
-        const retryAfterHeader = response.headers.get('retry-after');
-        const retryAfterMs = parseRetryAfterHeader(retryAfterHeader);
-        const baseDelay = initialDelayMs * Math.pow(2, attempt);
-        const jitter = Math.random() * (initialDelayMs * 0.2);
-        let delayMs = baseDelay + jitter;
-        if (retryAfterMs !== null && retryAfterMs > 0) {
-          delayMs = Math.max(delayMs, retryAfterMs);
-        }
-        delayMs = Math.min(delayMs, maxDelayMs);
-
-        const currentRemaining = overallDeadlineMs - (Date.now() - overallStartTime);
-        if (delayMs >= currentRemaining) {
-          throw new Error(`Overall AI request deadline of ${overallDeadlineMs}ms exceeded by backoff delay (${Math.round(delayMs)}ms)`);
-        }
-
-        await new Promise((r) => setTimeout(r, delayMs));
-        continue;
-      }
-
-      // Any other unexpected status: do not retry
-      const errText = await response.text();
-      throw new Error(`OpenAI API returned unhandled status ${response.status}: ${errText}`);
-    } catch (err: any) {
-      lastError = err;
-      if (err.message && err.message.includes('permanent authentication/client error')) {
-        throw err;
-      }
-      if (Date.now() - overallStartTime >= overallDeadlineMs) {
-        throw new Error(`Overall AI request deadline of ${overallDeadlineMs}ms exceeded: ${err.message}`);
-      }
-      if (attempt >= maxRetries) {
-        break;
-      }
-      const currentRemaining = overallDeadlineMs - (Date.now() - overallStartTime);
-      const networkDelay = Math.min(initialDelayMs * Math.pow(2, attempt), 2000);
-      if (networkDelay >= currentRemaining) {
-        throw err;
-      }
-      await new Promise((r) => setTimeout(r, networkDelay));
-    }
-  }
-
-  if (!response || !response.ok) {
-    throw lastError || new Error('OpenAI request failed after retries');
-  }
 
   const data = (await response.json()) as any;
   const rawText = data.choices?.[0]?.message?.content || '{}';
@@ -538,9 +449,7 @@ export async function callOpenAiLlm(
   const latencyMs = Math.round((performance.now() - start) * 10) / 10;
   const promptTokens = data.usage?.prompt_tokens ?? Math.round((params.slicedLogSnippet.length + 800) / 4);
   const completionTokens = data.usage?.completion_tokens ?? Math.round(rawText.length / 4);
-  const costUsd = Number(
-    ((promptTokens * 0.00000015) + (completionTokens * 0.0000006)).toFixed(6)
-  );
+  const costUsd = Number(((promptTokens * 0.00000015) + (completionTokens * 0.0000006)).toFixed(6));
 
   const output = DiagnosisOutputSchema.parse(parsedJson);
   output.telemetry = {

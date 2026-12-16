@@ -26,11 +26,6 @@ erDiagram
         text github_account_login UK
         text github_account_type
         text plan
-        text stripe_customer_id
-        text stripe_subscription_id
-        integer monthly_run_limit
-        integer runs_used_this_period
-        timestamptz billing_period_reset_at
         text slack_webhook_url
         text discord_webhook_url
         boolean auto_retry_policy

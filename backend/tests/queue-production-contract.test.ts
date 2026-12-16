@@ -18,7 +18,6 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from '../src/server/index.js';
-import { getQueueTransportMode } from '../src/queue/transport.js';
 
 const BACKEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_ROOT = path.resolve(BACKEND_ROOT, '..');
@@ -80,24 +79,5 @@ describe('Production queue consumer wiring', () => {
     });
 
     expect(res.status).toBe(404);
-  });
-
-  it('leaves push publishing opt-in because no consumer is registered', () => {
-    const originalTransport = process.env.QUEUE_TRANSPORT;
-    const originalVercel = process.env.VERCEL;
-
-    try {
-      delete process.env.QUEUE_TRANSPORT;
-      process.env.VERCEL = '1';
-      expect(getQueueTransportMode()).toBe('disabled');
-
-      process.env.QUEUE_TRANSPORT = 'vercel';
-      expect(getQueueTransportMode()).toBe('vercel-queue');
-    } finally {
-      if (originalTransport === undefined) delete process.env.QUEUE_TRANSPORT;
-      else process.env.QUEUE_TRANSPORT = originalTransport;
-      if (originalVercel === undefined) delete process.env.VERCEL;
-      else process.env.VERCEL = originalVercel;
-    }
   });
 });

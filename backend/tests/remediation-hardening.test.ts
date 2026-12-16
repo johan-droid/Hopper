@@ -24,16 +24,16 @@ describe('Production Remediation & Architecture Hardening', () => {
   beforeAll(async () => {
     // 1. Create two isolated test organizations
     const orgARes = await db.query<any>(
-      `INSERT INTO organizations (github_installation_id, github_account_login, github_account_type, plan, monthly_run_limit)
-       VALUES (99001, 'test-org-alpha', 'Organization', 'free', 10)
+      `INSERT INTO organizations (github_installation_id, github_account_login, github_account_type, plan)
+       VALUES (99001, 'test-org-alpha', 'Organization', 'free')
        ON CONFLICT (github_installation_id) DO UPDATE SET github_account_login = EXCLUDED.github_account_login
        RETURNING id`
     );
     orgAId = orgARes.rows[0].id;
 
     const orgBRes = await db.query<any>(
-      `INSERT INTO organizations (github_installation_id, github_account_login, github_account_type, plan, monthly_run_limit)
-       VALUES (99002, 'test-org-beta', 'Organization', 'team', 1000)
+      `INSERT INTO organizations (github_installation_id, github_account_login, github_account_type, plan)
+       VALUES (99002, 'test-org-beta', 'Organization', 'free')
        ON CONFLICT (github_installation_id) DO UPDATE SET github_account_login = EXCLUDED.github_account_login
        RETURNING id`
     );

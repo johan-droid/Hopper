@@ -17,13 +17,9 @@ The local development environment is 100% self-contained (requiring only Postgre
 
 > **System tour v4 (chapter restructure):** the flat 13-stage guided tour was rebuilt into a **7-chapter, 26-step learning journey** (`workspace-tour.v1` v4): Welcome → Dashboard & Workspace → Repositories & GitHub → Failure Intelligence → Diagnosis & Developer Workflow → Feedback & Support → Personalization & Productivity. New steps cover what Hopper does not do, bounded log extraction & secret scrubbing, flaky-test limitations, reading diagnosis confidence/uncertainty, sticky PR comments, feedback categories & private security disclosure, themes, and the command palette. `TourSpotlightOverlay` gained a chapter overview navigator, skip-chapter navigation, segmented chapter progress, direction-aware animated step content, a fade+double-pulse spotlight reveal (opacity/transform only, central motion tokens, no new animation dependency), resize re-centering, and a **non-blocking** spotlight backdrop (users can operate the app mid-tour; Escape yields to other dialogs first). Persistence: per-step checkpoints resume after reload; `introducedIn` flags + `computeVersionUpgradeStartIndex` auto-offer only the new chapters to users who completed v3, exactly once per version. Targets added: `feedback-button`, `command-palette-button`, `diagnose-result`. Coverage: `frontend/src/features/onboarding/tourDefinitions.test.ts` (new), updated `lifecycle.test.ts`, new `e2e/tour-chapters.spec.ts` (10 tests, desktop+mobile), updated `onboarding.spec.ts`. See `docs/SYSTEM_TOUR.md`.
 
-> **Architecture rollback (December 5, 2026):** the incomplete Cloudflare
-> Workers + Vite migration was reverted on branch `rollback/vercel-restore`
-> (restore commit `7702d3f`, recovery point `9a8321a`). The tree is identical to
-> the verified Vercel baseline again: Vercel is the sole hosting platform,
-> `frontend/app/**` is the Next.js App Router build, and the PostgreSQL outbox +
-> Vercel Queues transport is restored. See
-> `docs/deployment/VERCEL_ROLLBACK_RUNBOOK.md` §9.
+> **Latest remediation update (December 16, 2026):** Completed deep remediation & dead-code reduction: (1) P0 PostgreSQL TLS downgrade fix (`backend/src/db/client.ts`) rejecting `sslmode=disable`/`allow`/`prefer`/`no-verify` on managed hosts (`supabase.co`, `supabase.com`, `neon.tech`) in production via exact suffix matching (`db-tls.test.ts`); (2) P1 `/api/health` now includes `queue.isHealthy` in `isOverallHealthy` and disables response caching when degraded (`health-api.test.ts`); (3) P1 free-product completion (`0028_drop_commercial_quota_columns.sql` drops `monthly_run_limit`, `runs_used_this_period`, `billing_period_reset_at`; `PlanTier = 'free'`; `free-product.test.ts`); (4) P1 queue consolidation onto the PostgreSQL outbox + `/api/cron/queue-drain` (removed dead `transport.ts` & `@vercel/queue`, leaving 0 prod dependency advisories); (5) P1 shared `fetchWithBoundedRetry()` in `diagnose.ts`, `tenant-context.test.ts` RLS `auth.uid()` check, removal of dead `evaluation/` modules + `WorkflowVisualizer.tsx` + `@vercel/analytics` + 123 obsolete PNG screenshots.
+
+> **Architecture note:** Hopper runs on Vercel (`vercel.json` multi-service routing), Next.js 16 App Router (`frontend/app/**`), and Express + PostgreSQL durable outbox with scheduled `POST /api/cron/queue-drain` (`backend/src/server/routes/cron.ts`). Cloudflare, Redis, BullMQ, Stripe Billing, and `@vercel/queue` are retired and removed.
 
 > **Hallmark bento pass (December 5, 2026):** `/` and `/login` (and the shared
 > `/signup` gateway) were rebuilt at full depth with the Hallmark skill,
@@ -94,9 +90,10 @@ The local development environment is 100% self-contained (requiring only Postgre
 | **Single Failure & Org APIs** | **WORKING** | `backend/src/server/routes/{failures,organizations,signatures,dashboard}.ts`, `frontend/src/features/failures/FailureDetailPage.tsx` | Tenant-verified `GET /api/failures/:failureId`, `GET /api/organizations`, SHA-256 signature hash resolution, batched dashboard queries |
 | **Operational Telemetry & Audit** | **WORKING** | `backend/supabase/migrations/0017_audit_logs_and_telemetry.sql`, `backend/src/lib/telemetry/event-recorder.ts`, `backend/src/server/routes/telemetry.ts` | Scrubbed workspace telemetry + owner/admin-gated audit logs + 90-day cron pruning (`full-stack-integration.test.ts`) |
 | **Envelope Credential Encryption** | **WORKING** | `backend/src/lib/security/credential-crypto.ts` | AES-256-GCM authenticated encryption + key rotation verified in `full-stack-integration.test.ts` |
-| **Editable Settings & Members** | **WORKING** | `frontend/src/features/settings/{SettingsPage,MembersPage,BillingPage,SecurityPage}.tsx`, `Sidebar.tsx`, `NativeModal.tsx` | Live profile/workspace editing, native `<dialog>` workspace creation & member removal modals, org quota billing (`full-stack-flows.spec.ts`) |
+| **Editable Settings & Members** | **WORKING** | `frontend/src/features/settings/{SettingsPage,MembersPage,SecurityPage}.tsx`, `Sidebar.tsx`, `NativeModal.tsx` | Live profile/workspace editing, native `<dialog>` workspace creation & member removal modals, free-product settings route checks (`full-stack-flows.spec.ts`) |
 | **Serverless OAuth State** | **WORKING** | `backend/src/server/routes/auth.ts` | HMAC-signed state tested in `github-auth-sync.test.ts` |
-| **Stripe Billing Lifecycle** | **WORKING** | `backend/src/server/routes/billing.ts` | Webhooks and checkout tested in `stripe-billing.test.ts` |
+| **Free Product Model** | **ENFORCED** | `backend/src/db/types.ts`, migrations `0026` & `0028` | Hopper is currently free to use; Stripe/commercial tiers/quotas removed (`free-product.test.ts`) |
+| **PostgreSQL TLS & Health Gate** | **WORKING** | `backend/src/db/client.ts`, `backend/src/server/app.ts` | Managed-host TLS downgrade rejection (`db-tls.test.ts`); `isOverallHealthy` includes DB, coordination & queue (`health-api.test.ts`) |
 | **Next.js 16 App Router** | **WORKING** | `frontend/app/` (20 build routes) | `next build` compilation check (0 errors) |
 | **Marketing Landing Page** | **WORKING** | `frontend/src/features/marketing/` (sections in `landing/`, `tokens.css`, `landing.css`, `brand.tsx`) | Own brand surface: paper/forest/lime tokens scoped to `.hop-landing`, pixel grasshopper mark + wordmark + favicon/OG assets in `frontend/public/brand/`, hero specimen plate with the live `DiagnosisDemo`, `#security` section, pricing/FAQ/CTA/footer restyled; `sloplint --kept` 0 FAIL (1 pre-existing WARN), lint + vitest (58) + backend (375) + `next build` + Playwright (79) pass |
 | **Overview Dashboard (health-led)** | **WORKING** | `frontend/src/features/overview/OverviewPage.tsx`, `overview/health.ts`, `frontend/src/components/ui/Chart.tsx` | Graph-first redesign: health verdict + ring, area trend chart with 7/14/30-day window, stacked category band, repeat-signature meters; dependency-free SVG charts with sr-only data tables; verdict logic unit-tested in `health.test.ts`; tsc + vitest (43) + `next build` + Playwright app-shell/visual suites pass |
@@ -105,12 +102,11 @@ The local development environment is 100% self-contained (requiring only Postgre
 | **Protected Observability Metrics** | **WORKING** | `backend/src/server/routes/metrics.ts`, `backend/src/lib/observability/http-metrics.ts` | `/api/metrics` requires `METRICS_TOKEN`/`CRON_SECRET`; returns HTTP latency/status, DB health, queue/dead letters, AI gateway 24h, alerts, proposed SLOs (`metrics-api.test.ts`) |
 | **Extended Retention** | **WORKING** | `backend/supabase/migrations/0021_extended_operational_retention.sql`, `backend/src/lib/telemetry/event-recorder.ts` | Bounded 90-day pruning for GitHub audit events, dead letters, stale rate limits; invoked by cron (`cron-api.test.ts`) |
 | **Adaptive Onboarding & Tours** | **WORKING** | `backend/src/server/routes/onboarding.ts`, `backend/supabase/migrations/0015_onboarding_guidance_state.sql`, `frontend/src/features/onboarding/` | Welcome modal with pixel-art `HopperMark` & `~4 min` badge, 13-stage cross-route spotlight tour + context-aware completion screen, optional interactive checkpoints with skip, Settings → General tour restart card, keyboard nav (`ArrowRight`/`ArrowLeft`/`Escape`/`Tab`) with input guard, contextual first-visit banners (`ContextualGuideBanner`), real-state checklist, 14d/30d UTC suppression/expiry, user-isolated persistence including per-user in-progress tour step (`onboarding-api.test.ts`, `lifecycle.test.ts`, `onboarding.spec.ts`, `dashboard-transformation-and-tour.spec.ts`) |
-| **Billing Checkout Hardening** | **WORKING** | `backend/src/server/routes/billing.ts` | Auth + org membership + redirect origin validation (`billing-security.test.ts`) |
+| **Tenant-Local Postgres Context** | **WORKING** | `backend/src/db/client.ts` | `withTenantContext`/`withWorkspaceContext` transaction-local claims & fail-closed checks (`tenant-context.test.ts`) |
 | **Feedback & Security Disclosures** | **WORKING** | `backend/supabase/migrations/0019_feedback_and_security_disclosures.sql`, `backend/src/db/repositories/{feedback,security-report,notifications}.repository.ts`, `backend/src/server/routes/{feedback,security-reports,admin-feedback,admin-security-reports,notifications}.ts`, `frontend/src/features/feedback/*`, `frontend/app/{dashboard,admin}/feedback/page.tsx` | Magic-byte raster validation, idempotent submission, strict role separation (`is_feedback_admin` vs `is_security_reviewer` vs workspace admin), AES-256-GCM encrypted disclosures, internal note isolation, notifications & E2E (`feedback-and-security-disclosures.test.ts`, `diagnostics.test.ts`, `feedback-system.spec.ts`) |
 | **Minimal OAuth Identity** | **WORKING** | `backend/src/lib/github/user-auth.ts` | Scoped strictly to `read:user,user:email`; tested in `github-auth-sync.test.ts` |
 | **Single-Agent Governance** | **ENFORCED** | `AGENTS.md` | Single primary agent policy documented and enforced |
 | **Live GitHub App Ingress** | **GATED** | `backend/src/lib/github/` | Requires production `GITHUB_APP_PRIVATE_KEY` |
-| **Live Stripe Webhooks** | **GATED** | `backend/src/lib/billing/` | Requires production `STRIPE_WEBHOOK_SECRET` |
 | **Live Supabase Auth** | **GATED** | `backend/src/server/middleware/auth.ts` | Requires production `SUPABASE_JWT_PUBLIC_KEY` |
 
 ---
@@ -122,9 +118,9 @@ The local development environment is 100% self-contained (requiring only Postgre
   - Runner: `scripts/local/validate.mjs` — phase-aware, streaming, bounded (per-phase timeout 300s, fail-fast, exit-code propagation; `npm run lint:parallel` opts into bounded concurrency 2)
   - Backend: `tsc --noEmit` -> **0 errors, 0 warnings** (4.1s)
   - Frontend: `tsc --noEmit` -> **0 errors, 0 warnings** (1.9s; `.next/dev/**` added to `tsconfig.json` `exclude` — Next.js 16 re-adds its dev include on every `next dev`/`next build`, but `exclude` wins, so dev sessions no longer poison typecheck)
-- **Local Orchestrator Reliability Suite (`npm run test:local`):**
-  - Result: **36/36 assertions passed** — bounded subprocess execution (`runStreaming` timeout → SIGTERM → SIGKILL process tree), live streaming with bounded tail, worker readiness contract (`readyPattern`) resolution/timeout/crash-rollback, stale lock recovery and cleanup, competing-orchestrator prevention. Wired into CI `quality-gate`.
-  - `npm run dev` readiness: worker gated on its real `[Worker] Local durable queue worker started` output (15s bound) — the former fixed 1.2s sleep is retired. Live startup + Ctrl+C shutdown verified with exit code 0 and zero orphan processes.
+- **Local Orchestrator Reliability Suite (`npm run test:local` / `npm run test:prod`):**
+  - `npm run test:local`: **48/48 assertions passed** — bounded subprocess execution (`runStreaming` timeout → SIGTERM → SIGKILL process tree), live streaming with bounded tail, worker readiness contract (`readyPattern`) resolution/timeout/crash-rollback, stale lock recovery and cleanup, competing-orchestrator prevention. Wired into CI `quality-gate`.
+  - `npm run test:prod`: Production-parity lifecycle test starting compiled frontend (`next start`), compiled backend, and compiled worker (`worker-entry.js`) and verifying PostgreSQL, health, worker polling, SIGINT/SIGTERM drain, and orphan-free teardown.
 
 ### 3.2 Production Compilation (`npm run build`)
 - **Backend Build (`npm run build:backend`):**
@@ -140,17 +136,16 @@ The local development environment is 100% self-contained (requiring only Postgre
 ### 3.3 Automated Test Execution
 - **Backend Test Suite (`npm test`):**
   - Test runner: Vitest v5.1.2
-  - Result: **56 passed (56 test files)**
-  - Test count: **404 passed (404 tests)**
-  - Duration: ~34.5s
+  - Result: **60 passed (60 test files)**
+  - Test count: **414 passed (414 tests)**
 - **Frontend Test Suite (`npm run test:frontend`):**
   - Test runner: Vitest v5.1.2
   - Result: **9 passed (9 test files)**
-  - Test count: **76 passed (76 tests)**
-  - Duration: ~1.3s
+  - Test count: **75 passed (75 tests)**
+  - Duration: ~1.4s
 - **End-to-End Suite (`npm --prefix frontend run test:e2e`):**
   - Runner: Playwright (desktop 1440×900 + mobile 390×844 projects, production build via `next start`)
-  - Result: **146 passed, 4 skipped** (skips are documented bounds) — public routes, auth (including legacy-token purge), marketing motion, app shell, 13-stage onboarding tours, multi-viewport dashboard sweep, feedback/admin/notifications, full-stack settings/billing/members/failure/telemetry, route-level populated/empty/error/sign-out coverage (`route-coverage.spec.ts`), URL-backed state & motion (`url-state-and-motion.spec.ts`), Light/Dark/System theme & async sync (`experience-acceptance.spec.ts`), axe WCAG A/AA scans (`a11y.spec.ts`), motion suite, visual baselines
+  - Scope: public routes, auth (including legacy-token purge), marketing motion, app shell, 7-chapter/26-step onboarding tours, multi-viewport dashboard sweep, feedback/admin/notifications, free-product settings/members/failure/telemetry (`full-stack-flows.spec.ts`), route-level populated/empty/error/sign-out coverage (`route-coverage.spec.ts`), URL-backed state & motion (`url-state-and-motion.spec.ts`), Light/Dark/System theme & async sync (`experience-acceptance.spec.ts`), axe WCAG A/AA scans (`a11y.spec.ts`), motion suite, visual baselines
   - Baseline stability: Inter and JetBrains Mono are self-hosted through `next/font/local`, so screenshot metrics no longer depend on host fontconfig. Earlier CI runs failed only because the uninstalled `Inter` fell back to a wider host font.
 
 ### 3.4 Production-parity lifecycle execution (December 16, 2026)
@@ -201,7 +196,7 @@ secret correctly fail-fast rolled back on backend crash. See
   - Before: `2 FAIL, 4 WARN` (marketing/auth) and `44 FAIL, 7 REFLEX, 11 WARN` (app components and routes).
   - After: **0 FAIL, 0 REFLEX, 0 WARN** across both marketing/auth (`15` files) and app scope (`35` files).
 - **Browser & Responsive Sweep (`1440px`, `1280px`, `768px`, `390px`, `360px`):**
-  - Captured 43 before/after screenshots across `/`, `/login`, `/auth`, `/app/overview`, `/app/investigations`, `/app/investigations/:signatureId`, `/app/activity`, `/app/diagnoses`, `/app/repositories`, `/app/trends`, `/app/integrations`, `/app/settings/general`, `/app/settings/billing`, `/app/failures/:failureId` with `0` horizontal overflow and `0` console/page errors.
+  - Covered routes include `/`, `/login`, `/auth`, `/app/overview`, `/app/investigations`, `/app/investigations/:signatureId`, `/app/activity`, `/app/diagnoses`, `/app/repositories`, `/app/trends`, `/app/integrations`, `/app/settings/general`, `/app/settings/members`, `/app/failures/:failureId` with `0` horizontal overflow and `0` console/page errors.
 - **Key Architectural & Craft Improvements:** Locked `design.md`; eliminated tracked-caps eyebrows (`PageHeader`, `Sidebar`, `DataTable`, `InvestigationPage`, `DiagnosesPage`, `TrendsPage`, `IntegrationsPage`, `CommandPalette`, `TourSpotlightOverlay`, `RouteErrorBoundary`); raised all functional text to `>= 11px`; replaced `HealthRing` donut gauge with a typographic tabular Health Score verdict tile; removed decorative glow orbs and translucent blur washes; unified `/auth` (`LoginPage.tsx`) with Hallmark gateway craft; aligned landing pricing limits with `quota-guard.ts`.
 
 ---
@@ -214,7 +209,7 @@ The application code is complete and the local gates are green, but the system i
 |---|---|---|---|---|
 | **BLOCKER-01** | **Supabase Cloud** | `VITE_SUPABASE_URL`<br>`VITE_SUPABASE_ANON_KEY`<br>`SUPABASE_JWT_SECRET` | External users cannot register via Supabase Auth | Create Supabase project; configure secrets in Vercel |
 | **BLOCKER-02** | **GitHub App** | `GITHUB_APP_ID`<br>`GITHUB_APP_CLIENT_ID`<br>`GITHUB_APP_CLIENT_SECRET`<br>`GITHUB_APP_WEBHOOK_SECRET`<br>`GITHUB_APP_PRIVATE_KEY` | External repos cannot install Hopper; cannot receive live webhooks or post PR comments | Register GitHub App in GitHub Developer Settings; generate `.pem` private key |
-| **BLOCKER-03** | **Stripe Billing** | `STRIPE_SECRET_KEY`<br>`STRIPE_WEBHOOK_SECRET`<br>`STRIPE_PRICE_ID_PRO_DEV_9`<br>`STRIPE_PRICE_ID_TEAM_29` | Users cannot checkout or upgrade to Pro ($9) or Team ($29) | Create Stripe account; create products; register webhook endpoint |
+| **BLOCKER-03** | **Free Product Model** | None (Stripe removed) | — | **RESOLVED** — Hopper is free; migrations `0026`/`0028` removed Stripe/quotas |
 | **BLOCKER-04** | **Repository License** | `LICENSE` file present | — | **RESOLVED** — Apache-2.0 text committed |
 
 ---
