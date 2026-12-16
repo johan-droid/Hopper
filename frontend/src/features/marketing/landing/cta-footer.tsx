@@ -103,6 +103,9 @@ export function CtaFooter() {
           <p className="mt-12 text-sm text-lh-ink-3">
             © {new Date().getFullYear()} Hopper. Open source under Apache-2.0.
           </p>
+          <p className="mt-4 text-xs text-lh-ink-2">
+            Designated Copyright Agent: Hopper Legal &lt;legal@hopper.dev&gt; &bull; Mail: 123 Innovation Drive, San Francisco, CA 94105, USA
+          </p>
         </div>
       </footer>
     </>

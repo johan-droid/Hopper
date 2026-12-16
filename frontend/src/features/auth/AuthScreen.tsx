@@ -35,7 +35,7 @@ const COPY = {
     busyCta: 'Redirecting to GitHub',
     exchangingCta: 'Finishing sign-up…',
     successCta: 'Signed in',
-    footnote: 'Identity authentication only (read:user, user:email). Repository access is granted separately via GitHub App installation.',
+    footnote: 'Identity authentication only (read:user, user:email). Repository access is granted separately via GitHub App installation. This product is not intended for children under 13. By signing up, you confirm you are 13+.',
   },
 } as const;
 
@@ -59,6 +59,7 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
   const busy = phase === 'redirecting' || phase === 'exchanging' || phase === 'success';
   const label =
     phase === 'exchanging' ? copy.exchangingCta : phase === 'success' ? copy.successCta : busy ? copy.busyCta : copy.cta;
+  const [ageVerified, setAgeVerified] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -164,10 +165,22 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
               {copy.sentence}
             </p>
 
+            <div className={mode === 'signup' ? 'mt-6' : 'hidden'}>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={ageVerified}
+                  onChange={(e) => setAgeVerified(e.target.checked)}
+                  className="rounded border-lh-on-panel border"
+                />
+                I am 13 years of age or older
+              </label>
+            </div>
+
             <button
               type="button"
               onClick={handleSignIn}
-              disabled={busy}
+              disabled={busy || mode === 'signup' && !ageVerified}
               aria-busy={busy}
               className="seq-enter lh-btn lh-btn-primary mt-8 w-full disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
               style={index(3)}
