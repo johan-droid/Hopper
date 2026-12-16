@@ -22,6 +22,22 @@ Hopper ingests failing continuous-integration runs, slices and sanitizes raw ter
 
 ---
 
+## Legal Risks Audit (2026)
+
+This project underwent a legal compliance audit for 6 key areas:
+
+| Risk | Status | Fix |
+|------|--------|-----|
+| COPPA age gate at signup | ✅ Fixed | Age verification checkbox added to `/signup` screen |
+| Google Fonts CSP (GDPR) | ✅ Fixed | Removed Google Fonts domains from Vercel CSP |
+| CIPA session replay | ✅ Clean | No session replay scripts in codebase |
+| CAN-SPAM marketing emails | ✅ Clean | No email marketing functionality |
+| California auto-renewal law | ✅ Clean | No checkout/subscription/billing |
+| DMCA registered agent | ✅ Fixed | Copyright agent contact in footer |
+
+Full audit report: `LEGAL_RISKS_AUDIT.md`
+
+
 ## How It Works
 
 ```mermaid
