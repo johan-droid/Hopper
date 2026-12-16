@@ -51,6 +51,25 @@
     --lh-on-panel-2: var(--lh-paper-dim);
     --lh-on-lime: var(--lh-ink);
     --lh-alert: var(--lh-rust);
+
+    /*
+     * Shared semantic contract. Public pages and the console consume the same
+     * token names; the landing supplies its own palette as the expression of
+     * those names. Values reference the field-guide ladder so they flip with
+     * `.hop-landing[data-theme='dark']` without a second definition.
+     */
+    --surface-canvas: var(--lh-paper);
+    --surface-base: var(--lh-paper-2);
+    --surface-raised: var(--lh-paper);
+    --surface-overlay: var(--lh-paper-2);
+    --surface-inset: var(--lh-fern-2);
+    --text-primary: var(--lh-ink);
+    --text-secondary: var(--lh-ink-2);
+    --text-muted: var(--lh-ink-3);
+    --text-faint: var(--lh-ink-3);
+    --border-subtle: var(--lh-ink);
+    --border-subtle-alpha: 0.16;
+    --border-strong-alpha: 0.26;
   }
 
   .hop-landing[data-theme='dark'] {

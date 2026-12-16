@@ -6,9 +6,6 @@ import { useAnimatedPresence } from '../../../components/ui/motion';
 import { HopperBadge } from '../brand';
 import { ThemeToggle } from '../ThemeToggle';
 
-const PAPER_TOGGLE =
-  'border-lh-ink/20 text-lh-ink-2 hover:border-lh-ink/45 hover:text-lh-ink';
-
 const NAV_LINKS = [
   { label: 'How it works', href: '#how-it-works' },
   { label: 'Capabilities', href: '#capabilities' },
@@ -133,7 +130,7 @@ export function LandingNav() {
         </div>
 
         <div className="hidden items-center gap-2 lg:flex lg:gap-4">
-          <ThemeToggle className={PAPER_TOGGLE} />
+          <ThemeToggle />
           <a
             href={REPO_URL}
             target="_blank"
@@ -211,7 +208,7 @@ export function LandingNav() {
             );
           })}
           <div className="mt-1 flex items-center gap-2 px-2">
-            <ThemeToggle className={PAPER_TOGGLE} />
+            <ThemeToggle />
             <span className="text-sm text-lh-ink-2">Theme</span>
           </div>
           <a

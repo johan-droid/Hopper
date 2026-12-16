@@ -136,7 +136,7 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
           Hopper
         </Link>
         <div className="flex items-center gap-2 sm:gap-4">
-          <ThemeToggle className="border-lh-rule/20 text-lh-on-surface-2 hover:border-lh-rule/45 hover:text-lh-on-surface" />
+          <ThemeToggle />
           <Link
             href={mode === 'signin' ? '/signup' : '/login'}
             className="text-sm whitespace-nowrap text-lh-on-surface-2 underline decoration-lh-rule/30 underline-offset-4 transition-colors duration-fast hover:text-lh-on-surface hover:decoration-lh-rule"

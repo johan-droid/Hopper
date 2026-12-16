@@ -11,7 +11,7 @@ import { useResolvedTheme } from '../../lib/theme';
  * gateway. The reveal origin is written to the document root so the View
  * Transition in landing.css can read it without a React-managed style.
  */
-export function ThemeToggle({ className = '' }: { className?: string }) {
+export function ThemeToggle() {
   const setTheme = useUiStore((state) => state.setTheme);
   const resolvedTheme = useResolvedTheme();
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -49,7 +49,7 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
       type="button"
       onClick={toggleTheme}
       aria-label={isDark ? 'Switch to white theme' : 'Switch to black theme'}
-      className={`inline-flex h-9 items-center justify-center gap-2 rounded-[3px] border px-2 text-xs font-medium transition-colors duration-fast ease-standard sm:px-3 ${className}`}
+      className="inline-flex h-9 items-center justify-center gap-2 rounded-[3px] border border-hairline px-2 text-xs font-medium text-ink-secondary transition-colors duration-fast ease-standard hover:border-accent/50 hover:text-ink sm:px-3"
     >
       {isDark ? (
         <Sun className="h-4 w-4 shrink-0" aria-hidden="true" />
