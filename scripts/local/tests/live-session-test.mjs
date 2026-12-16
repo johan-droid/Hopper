@@ -8,6 +8,7 @@ import { spawn, execSync } from 'node:child_process';
 import * as http from 'node:http';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { raceWithTimeout } from './race-timeout.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -62,10 +63,7 @@ async function run() {
   if (!ready) {
     console.error('\n✖ Orchestrator did not report readiness in time!');
     orchestrator.kill('SIGTERM');
-    await Promise.race([
-      new Promise((resolve) => orchestrator.once('exit', resolve)),
-      wait(8000),
-    ]);
+    await raceWithTimeout(new Promise((resolve) => orchestrator.once('exit', resolve)), 8000);
     execSync('node scripts/local/stop.mjs', { cwd: REPO_ROOT, stdio: 'inherit' });
     process.exit(1);
   }
@@ -104,7 +102,7 @@ async function run() {
     });
   });
 
-  await Promise.race([exitPromise, wait(10000)]);
+  await raceWithTimeout(exitPromise, 10000);
 
   // 5. Verify no orphaned Hopper processes remain
   console.log('\n--- VERIFYING NO ORPHANED PROCESSES REMAIN ---');

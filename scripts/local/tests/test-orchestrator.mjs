@@ -12,6 +12,7 @@ import * as path from 'node:path';
 import * as net from 'node:net';
 import * as http from 'node:http';
 import { spawn, execSync } from 'node:child_process';
+import { raceWithTimeout } from './race-timeout.mjs';
 import {
   REPO_ROOT,
   LOCK_FILE,
@@ -439,14 +440,39 @@ async function runTests() {
     prodProc.stdout.on('data', (d) => { prodOut += d.toString(); });
     prodProc.stderr.on('data', (d) => { prodOut += d.toString(); });
 
-    const exitInfo = await Promise.race([
+    const outcome = await raceWithTimeout(
       new Promise((resolve) => prodProc.once('exit', (code, signal) => resolve({ code, signal }))),
-      new Promise((resolve) => setTimeout(() => { prodProc.kill('SIGKILL'); resolve({ timeout: true }); }, 10000)),
-    ]);
+      10000,
+      () => prodProc.kill('SIGKILL')
+    );
+    const exitInfo = outcome.timedOut ? { timeout: true } : outcome.value;
     const elapsedMs = Date.now() - startMs;
     assert(!exitInfo.timeout && exitInfo.code === 1, `start-prod.mjs failed fast on backend crash (code=${exitInfo.code}, ${elapsedMs}ms)`);
     assert(elapsedMs < 8000, `Fail-fast completed well under 40s readiness timeout (${elapsedMs}ms)`);
     assert(!fs.existsSync(LOCK_FILE), 'start-prod.mjs released orchestrator lock on startup failure');
+  }
+
+  // -------------------------------------------------------------------------
+  // Test 22: cleanup-safe race timeout never keeps the process alive
+  // -------------------------------------------------------------------------
+  console.log('\n[Test 22] raceWithTimeout clears its timer after the child settles:');
+  {
+    const startMs = Date.now();
+    const probe = spawn(
+      'node',
+      [
+        '--input-type=module',
+        '-e',
+        "import { raceWithTimeout } from './scripts/local/tests/race-timeout.mjs'; const r = await raceWithTimeout(Promise.resolve('ok'), 5000); if (r.value !== 'ok') process.exit(2);",
+      ],
+      { cwd: REPO_ROOT, stdio: ['ignore', 'pipe', 'pipe'] }
+    );
+    const exited = await new Promise((resolve) => {
+      probe.once('exit', (code) => resolve({ code, ms: Date.now() - startMs }));
+      setTimeout(() => resolve({ code: null, ms: Date.now() - startMs }), 2500);
+    });
+    assert(exited.code === 0, `race probe exited cleanly (code=${exited.code})`);
+    assert(exited.ms < 2000, `settled race did not keep the process alive (${exited.ms}ms vs 5000ms timer)`);
   }
 
   // -------------------------------------------------------------------------
