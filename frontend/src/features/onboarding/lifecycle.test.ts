@@ -268,13 +268,14 @@ describe('Adaptive Onboarding Lifecycle Engine', () => {
     expect(loadLocalOnboardingRecords('user-2', null).length).toBe(0);
   });
 
-  it('defines all 13 stages for the main Hopper product tour ending in completion', () => {
+  it('defines all chapters and steps for the main Hopper product tour ending in completion', () => {
     const mainTour = TOUR_DEFINITIONS[GUIDANCE_IDS.workspaceTour];
     expect(mainTour).toBeDefined();
-    expect(mainTour.steps.length).toBe(13);
+    expect(mainTour.steps.length).toBe(26);
+    expect(mainTour.chapters?.length).toBe(7);
     expect(mainTour.steps[0].route).toBe('/app/overview');
-    expect(mainTour.steps[12].kind).toBe('completion');
-    expect(mainTour.steps[12].title).toContain('ready to use Hopper');
+    expect(mainTour.steps[25].kind).toBe('completion');
+    expect(mainTour.steps[25].title).toContain('ready to use Hopper');
   });
 
   it('persists and clears an in-progress tour checkpoint scoped to one user', () => {
@@ -307,7 +308,8 @@ describe('Adaptive Onboarding Lifecycle Engine', () => {
   it('keeps unique stage IDs and valid 320px mobile popover coordinates', () => {
     const mainTour = TOUR_DEFINITIONS[GUIDANCE_IDS.workspaceTour];
     const ids = new Set(mainTour.steps.map((s) => s.id));
-    expect(ids.size).toBe(13);
+    expect(ids.size).toBe(mainTour.steps.length);
+    expect(ids.size).toBe(26);
     for (const step of mainTour.steps) {
       expect(step.title.trim().length).toBeGreaterThan(0);
       expect(step.body.trim().length).toBeGreaterThan(0);

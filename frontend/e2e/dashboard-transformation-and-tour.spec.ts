@@ -34,7 +34,7 @@ async function setupDashboardMock(page: Page, options: { skipInitialWelcome?: bo
         },
         {
           guidanceId: 'workspace-tour.v1',
-          guidanceVersion: 3,
+          guidanceVersion: 4,
           type: 'tour',
           status: 'completed',
         },
@@ -235,7 +235,7 @@ test.describe('dashboard transformation & interactive system tour', () => {
     const welcome = page.getByTestId('welcome-modal');
     await expect(welcome).toBeVisible();
     await expect(welcome).toContainText('Interactive Field Tour');
-    await expect(welcome).toContainText('~4 min');
+    await expect(welcome).toContainText('~6 min');
 
     // Skip welcome, navigate to Settings -> General, restart tour from Settings
     await page.getByRole('button', { name: /skip for now/i }).click();
@@ -248,7 +248,7 @@ test.describe('dashboard transformation & interactive system tour', () => {
 
     const popover = page.getByTestId('tour-popover');
     await expect(popover).toBeVisible();
-    await expect(page.getByTestId('tour-step-counter')).toContainText('Step 1 of 13');
+    await expect(page.getByTestId('tour-step-counter')).toContainText('Step 1 of 26');
     await expect(page).toHaveURL(/\/app\/overview$/);
   });
 

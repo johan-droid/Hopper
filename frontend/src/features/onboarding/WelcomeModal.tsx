@@ -36,12 +36,12 @@ export const WelcomeModal: React.FC = () => {
             </span>
             <div>
               <p className="text-xs font-medium text-ink">Interactive Field Tour</p>
-              <p className="text-[11px] text-ink-muted">13 stages covering navigation, failures, AI diagnosis &amp; settings</p>
+              <p className="text-[11px] text-ink-muted">7 chapters covering navigation, failure intelligence, diagnosis &amp; settings</p>
             </div>
           </div>
           <Badge tone="accent">
             <Clock className="h-3 w-3" aria-hidden />
-            ~4 min
+            ~6 min
           </Badge>
         </div>
 

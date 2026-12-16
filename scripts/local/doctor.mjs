@@ -28,7 +28,7 @@ function record(name, status, detail) {
 
 function commandWorks(command) {
   try {
-    execSync(command, { stdio: 'ignore' });
+    execSync(command, { stdio: 'ignore', timeout: 5000 });
     return true;
   } catch {
     return false;

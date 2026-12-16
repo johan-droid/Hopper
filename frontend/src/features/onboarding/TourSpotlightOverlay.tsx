@@ -1,12 +1,14 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronRight,
   FolderGit2,
   LayoutDashboard,
+  ListTree,
   RotateCcw,
   X,
   XCircle,
@@ -101,8 +103,8 @@ export function computePopoverPosition(
 }
 
 /**
- * Stage 12 next action derived from real workspace records. Rendered only on the
- * completion step, so no extra queries run during the rest of the tour.
+ * Completion next action derived from real workspace records. Rendered only on
+ * the completion step, so no extra queries run during the rest of the tour.
  */
 function TourCompletionActions({
   onFinish,
@@ -197,19 +199,37 @@ function TourCompletionActions({
   );
 }
 
+/** Fraction of a chapter completed by the current step index (0..1). */
+export function computeChapterProgress(
+  chapter: { startIndex: number; endIndex: number },
+  stepIndex: number
+): number {
+  if (stepIndex >= chapter.endIndex) return 1;
+  if (stepIndex < chapter.startIndex) return 0;
+  const size = chapter.endIndex - chapter.startIndex + 1;
+  return (stepIndex - chapter.startIndex + 1) / size;
+}
+
 export const TourSpotlightOverlay: React.FC = () => {
   const {
     activeTour,
     activeStep,
     activeStepIndex,
+    chapters,
+    activeChapterIndex,
+    enteredViaUpgrade,
     nextStep,
     prevStep,
-    skipTour,
+    goToChapter,
+    skipChapter,
     closeTour,
     finishTour,
     startTour,
   } = useOnboarding();
   const [checkpointChoice, setCheckpointChoice] = useState<number | 'skipped' | null>(null);
+  const [chapterNavOpen, setChapterNavOpen] = useState(false);
+  const [direction, setDirection] = useState<'forward' | 'backward'>('forward');
+  const prevStepIndexRef = useRef<number>(-1);
 
   const [targetRect, setTargetRect] = useState<TargetRect | null>(null);
   const [viewport, setViewport] = useState<{ width: number; height: number }>({
@@ -234,10 +254,22 @@ export const TourSpotlightOverlay: React.FC = () => {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  // Reset the optional checkpoint answer whenever the active step changes.
+  // Reset the optional checkpoint answer and close the chapter navigator on step change.
   useEffect(() => {
     setCheckpointChoice(null);
+    setChapterNavOpen(false);
   }, [activeStep?.id]);
+
+  // Direction-aware content transitions: compare against the previously rendered step.
+  useEffect(() => {
+    if (activeStepIndex < 0) return;
+    setDirection(
+      prevStepIndexRef.current < 0 || activeStepIndex >= prevStepIndexRef.current
+        ? 'forward'
+        : 'backward'
+    );
+    prevStepIndexRef.current = activeStepIndex;
+  }, [activeStepIndex]);
 
   // Measure target element whenever step changes, viewport resizes, or page scrolls
   useEffect(() => {
@@ -306,6 +338,27 @@ export const TourSpotlightOverlay: React.FC = () => {
 
     locateAndScroll();
 
+    const recenterIfNeeded = () => {
+      // After a viewport resize, keep the highlighted element inside the
+      // viewport so the spotlight never lingers half off-screen. Deliberately
+      // not applied on user scroll, which must stay free.
+      const el = activeStep
+        ? (document.querySelector(`[data-tour="${activeStep.target}"]`) as HTMLElement | null)
+        : null;
+      if (el) {
+        const r = el.getBoundingClientRect();
+        const margin = 8;
+        const outside =
+          r.top < margin ||
+          r.left < margin ||
+          r.right > window.innerWidth - margin ||
+          r.bottom > window.innerHeight - margin;
+        if (outside && typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ behavior: 'auto', block: 'center', inline: 'nearest' });
+        }
+      }
+    };
+
     const onViewportChange = () => {
       cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
@@ -313,7 +366,15 @@ export const TourSpotlightOverlay: React.FC = () => {
       });
     };
 
-    window.addEventListener('resize', onViewportChange, { passive: true });
+    const onResize = () => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        recenterIfNeeded();
+        measure();
+      });
+    };
+
+    window.addEventListener('resize', onResize, { passive: true });
     window.addEventListener('scroll', onViewportChange, { passive: true, capture: true });
 
     return () => {
@@ -321,7 +382,7 @@ export const TourSpotlightOverlay: React.FC = () => {
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       for (const timer of settleTimers) window.clearTimeout(timer);
       resizeObserver?.disconnect();
-      window.removeEventListener('resize', onViewportChange);
+      window.removeEventListener('resize', onResize);
       window.removeEventListener('scroll', onViewportChange, { capture: true });
     };
   }, [activeTour, activeStep, reducedMotion]);
@@ -349,13 +410,32 @@ export const TourSpotlightOverlay: React.FC = () => {
     }
   }, [activeStep, popoverHeight]);
 
-  // Keyboard handling (Escape closes tour, ArrowRight/ArrowLeft navigates when not typing)
+  // Keyboard handling (Escape closes the chapter navigator first, then the tour;
+  // ArrowRight/ArrowLeft navigates when not typing)
   useEffect(() => {
     if (!activeTour || !activeStep) return;
 
     const onKeyDown = (event: KeyboardEvent) => {
+      // The spotlight backdrop is deliberately non-blocking, so other overlays
+      // (command palette, dropdowns, modals) can open while the tour runs.
+      // Escape must close that layer first, never the tour underneath — but
+      // arrow navigation stays global so the tour remains keyboard-reachable
+      // even while a closing dialog still holds focus.
+      if (event.key === 'Escape') {
+        const popoverEl = popoverRef.current;
+        if (popoverEl && document.activeElement instanceof Node) {
+          const otherLayerOwnsFocus = Array.from(
+            document.querySelectorAll('[role="dialog"], [role="menu"], [role="listbox"]')
+          ).some((el) => el !== popoverEl && el.contains(document.activeElement));
+          if (otherLayerOwnsFocus) return;
+        }
+      }
       if (event.key === 'Escape') {
         event.preventDefault();
+        if (chapterNavOpen) {
+          setChapterNavOpen(false);
+          return;
+        }
         closeTour();
         return;
       }
@@ -386,7 +466,13 @@ export const TourSpotlightOverlay: React.FC = () => {
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [activeTour, activeStep, activeStepIndex, closeTour, nextStep, prevStep]);
+  }, [activeTour, activeStep, activeStepIndex, chapterNavOpen, closeTour, nextStep, prevStep]);
+
+  const activeChapter = activeChapterIndex >= 0 ? chapters[activeChapterIndex] : null;
+  const chapterProgress = useMemo(
+    () => chapters.map((range) => computeChapterProgress(range, activeStepIndex)),
+    [chapters, activeStepIndex]
+  );
 
   if (!activeTour || !activeStep) return null;
 
@@ -394,6 +480,7 @@ export const TourSpotlightOverlay: React.FC = () => {
   const isFirst = activeStepIndex === 0;
   const isLast = activeStepIndex + 1 >= totalSteps;
   const isCompletion = activeStep.kind === 'completion';
+  const hasChapters = chapters.length > 1;
   const progressPct = Math.round(((activeStepIndex + 1) / totalSteps) * 100);
   const pos = computePopoverPosition(
     isCompletion ? null : targetRect,
@@ -402,51 +489,60 @@ export const TourSpotlightOverlay: React.FC = () => {
     activeStep.placement ?? 'auto'
   );
 
-  const transitionClass = reducedMotion
-    ? 'transition-opacity duration-fast ease-standard'
-    : 'transition-[top,left,width,height,opacity,transform] duration-panel ease-enter';
+  const contentDirectionClass = reducedMotion
+    ? 'tour-fade-in'
+    : direction === 'forward'
+      ? 'tour-content-forward'
+      : 'tour-content-backward';
+  const isNewInVersion =
+    enteredViaUpgrade &&
+    typeof activeStep.introducedIn === 'number' &&
+    activeStep.introducedIn === activeTour.guidanceVersion;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-layer-modal" data-testid="tour-overlay">
-      {/* 4-pane dim backdrop leaving the target element unobstructed & clickable */}
+      {/* 4-pane dim backdrop. The dimmed region stays visually clear of the
+          target and deliberately does not block clicks: users can keep
+          interacting with the rest of the app while the tour is open. */}
       {targetRect && !isCompletion ? (
         <>
           <div
-            className={`pointer-events-auto fixed inset-x-0 top-0 bg-canvas/75 ${transitionClass}`}
+            className={`pointer-events-none fixed inset-x-0 top-0 bg-canvas/75 tour-fade-in`}
             style={{ height: Math.max(0, targetRect.top) }}
-            onClick={closeTour}
             aria-hidden
           />
           <div
-            className={`pointer-events-auto fixed left-0 bg-canvas/75 ${transitionClass}`}
+            className={`pointer-events-none fixed left-0 bg-canvas/75 tour-fade-in`}
             style={{
               top: targetRect.top,
               height: targetRect.height,
               width: Math.max(0, targetRect.left),
             }}
-            onClick={closeTour}
             aria-hidden
           />
           <div
-            className={`pointer-events-auto fixed right-0 bg-canvas/75 ${transitionClass}`}
+            className={`pointer-events-none fixed right-0 bg-canvas/75 tour-fade-in`}
             style={{
               top: targetRect.top,
               height: targetRect.height,
               left: targetRect.left + targetRect.width,
             }}
-            onClick={closeTour}
             aria-hidden
           />
           <div
-            className={`pointer-events-auto fixed inset-x-0 bottom-0 bg-canvas/75 ${transitionClass}`}
+            className={`pointer-events-none fixed inset-x-0 bottom-0 bg-canvas/75 tour-fade-in`}
             style={{ top: targetRect.top + targetRect.height }}
-            onClick={closeTour}
             aria-hidden
           />
-          {/* Subtle spotlight ring */}
+          {/* Spotlight ring: reveals with a fade, pulses twice, then rests */}
           <div
             data-testid="tour-spotlight"
-            className={`pointer-events-none fixed rounded-lg border-2 border-accent shadow-glow-accent ${transitionClass}`}
+            className={cn(
+              'pointer-events-none fixed rounded-lg border-2 border-accent shadow-glow-accent',
+              reducedMotion
+                ? 'transition-opacity duration-fast ease-standard'
+                : 'transition-[top,left,width,height,opacity] duration-panel ease-enter tour-spotlight-pulse'
+            )}
             style={{
               top: targetRect.top,
               left: targetRect.left,
@@ -458,7 +554,7 @@ export const TourSpotlightOverlay: React.FC = () => {
         </>
       ) : (
         <div
-          className="pointer-events-auto fixed inset-0 bg-canvas/75"
+          className="pointer-events-auto fixed inset-0 bg-canvas/75 tour-fade-in"
           onClick={closeTour}
           aria-hidden
         />
@@ -484,10 +580,18 @@ export const TourSpotlightOverlay: React.FC = () => {
         }
         className={
           pos.isMobile
-            ? `pointer-events-auto fixed inset-x-3 bottom-3 z-layer-modal rounded-lg border border-hairline bg-raised p-4 shadow-raised ${transitionClass}`
-            : `pointer-events-auto fixed z-layer-modal rounded-lg border border-hairline bg-raised p-4 shadow-raised ${transitionClass}`
+            ? `pointer-events-auto fixed inset-x-3 bottom-3 z-layer-modal rounded-lg border border-hairline bg-raised p-4 shadow-raised tour-panel-enter`
+            : `pointer-events-auto fixed z-layer-modal rounded-lg border border-hairline bg-raised p-4 shadow-raised tour-panel-enter`
         }
       >
+        {/* Step-change announcements for screen readers */}
+        <p className="sr-only" role="status" aria-live="polite" data-testid="tour-announcer">
+          {hasChapters && activeChapter && !isCompletion
+            ? `Chapter ${activeChapterIndex + 1} of ${chapters.length}: ${activeChapter.chapter.title}. `
+            : ''}
+          Step {activeStepIndex + 1} of {totalSteps}: {activeStep.title}
+        </p>
+
         {/* Header & Progress */}
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-start gap-2.5">
@@ -499,24 +603,52 @@ export const TourSpotlightOverlay: React.FC = () => {
             ) : null}
             <div className="min-w-0">
               <p className="text-xs font-medium text-accent">
-                {activeTour.title}
+                {hasChapters && activeChapter && !isCompletion
+                  ? `Chapter ${activeChapterIndex + 1} of ${chapters.length} · ${activeChapter.chapter.title}`
+                  : activeTour.title}
               </p>
               <h3 id="tour-step-title" className="mt-0.5 text-sm font-semibold text-ink">
                 {activeStep.title}
               </h3>
             </div>
           </div>
-          <IconButton label="Close tour" size="sm" onClick={closeTour}>
+          <IconButton label="Exit tour" size="sm" onClick={closeTour}>
             <X className="h-3.5 w-3.5" aria-hidden />
           </IconButton>
         </div>
 
-        <p id="tour-step-body" className="mt-2 text-xs leading-relaxed text-ink-secondary">
-          {activeStep.body}
-        </p>
+        {/* Direction-aware animated step content */}
+        <div key={activeStep.id} className={contentDirectionClass}>
+          {isNewInVersion ? (
+            <span
+              className="mt-2 inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-accent"
+              data-testid="tour-new-badge"
+            >
+              New in this tour
+            </span>
+          ) : null}
+
+          <p id="tour-step-body" className="mt-2 text-xs leading-relaxed text-ink-secondary">
+            {activeStep.body}
+          </p>
+
+          {activeStep.example ? (
+            <p className="mt-2 border-l-2 border-hairline pl-2.5 text-[11px] leading-relaxed text-ink-muted">
+              <span className="font-medium text-ink-secondary">Example: </span>
+              {activeStep.example}
+            </p>
+          ) : null}
+
+          {activeStep.action && !isCompletion ? (
+            <p className="mt-2 text-[11px] leading-relaxed text-accent" data-testid="tour-step-action">
+              <span className="font-medium">Try it: </span>
+              {activeStep.action}
+            </p>
+          ) : null}
+        </div>
 
         {!targetRect && !isCompletion && activeStep.missingTargetHint ? (
-          <p className="mt-2 rounded border border-hairline bg-inset px-2.5 py-1.5 text-xs text-ink-muted">
+          <p className="mt-2 rounded border border-hairline bg-inset px-2.5 py-1.5 text-xs text-ink-muted" role="status">
             {activeStep.missingTargetHint}
           </p>
         ) : null}
@@ -597,32 +729,87 @@ export const TourSpotlightOverlay: React.FC = () => {
           />
         ) : null}
 
-        {/* Progress Bar */}
-        <div className="mt-3">
-          <div className="flex items-center justify-between text-xs text-ink-muted" aria-live="polite">
+        {/* Progress: per-chapter segments on multi-chapter tours, single bar otherwise */}
+        <div className="mt-3" data-testid="tour-progress">
+          <div className="flex items-center justify-between text-xs text-ink-muted">
             <span data-testid="tour-step-counter">
               Step {activeStepIndex + 1} of {totalSteps}
             </span>
             <span className="tabular-nums">{progressPct}%</span>
           </div>
-          <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-inset">
+          {hasChapters ? (
             <div
-              className={
-                reducedMotion
-                  ? 'h-full w-full origin-left rounded-full bg-accent'
-                  : 'h-full w-full origin-left rounded-full bg-accent transition-transform duration-panel ease-standard'
-              }
-              style={{ transform: `scaleX(${progressPct / 100})` }}
-            />
-          </div>
+              className="mt-1 flex w-full gap-1"
+              aria-label="Tour progress by chapter"
+            >
+              {chapters.map((range, index) => {
+                const fill = chapterProgress[index];
+                const state = fill >= 1 ? 'done' : fill > 0 ? 'current' : 'todo';
+                return (
+                  <button
+                    key={range.chapter.id}
+                    type="button"
+                    data-testid="tour-chapter-segment"
+                    data-chapter-state={state}
+                    onClick={() => goToChapter(index)}
+                    title={range.chapter.title}
+                    aria-label={`Chapter ${index + 1}: ${range.chapter.title}${
+                      state === 'done' ? ' (completed)' : state === 'current' ? ' (current)' : ''
+                    }`}
+                    className="group relative h-2 flex-1 overflow-hidden rounded-full bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <span
+                      className={cn(
+                        'absolute inset-y-0 left-0 w-full origin-left rounded-full bg-accent',
+                        reducedMotion
+                          ? ''
+                          : 'transition-transform duration-panel ease-standard'
+                      )}
+                      style={{ transform: `scaleX(${fill})` }}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-inset">
+              <div
+                className={
+                  reducedMotion
+                    ? 'h-full w-full origin-left rounded-full bg-accent'
+                    : 'h-full w-full origin-left rounded-full bg-accent transition-transform duration-panel ease-standard'
+                }
+                style={{ transform: `scaleX(${progressPct / 100})` }}
+              />
+            </div>
+          )}
         </div>
 
         {/* Navigation Controls */}
         <div className="mt-4 flex items-center justify-between gap-2">
           {!isCompletion ? (
-            <Button variant="ghost" size="sm" onClick={skipTour}>
-              Skip tour
-            </Button>
+            <div className="flex items-center gap-1.5">
+              <Button variant="ghost" size="sm" onClick={closeTour}>
+                Exit
+              </Button>
+              {hasChapters ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setChapterNavOpen((open) => !open)}
+                  aria-expanded={chapterNavOpen}
+                  data-testid="tour-chapter-button"
+                >
+                  <ListTree className="h-3 w-3" aria-hidden />
+                  Chapters
+                </Button>
+              ) : null}
+              {hasChapters && activeChapterIndex < chapters.length - 1 ? (
+                <Button variant="ghost" size="sm" onClick={skipChapter} data-testid="tour-skip-chapter">
+                  Skip chapter
+                </Button>
+              ) : null}
+            </div>
           ) : (
             <span className="inline-flex items-center gap-1.5 text-xs text-success">
               <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
@@ -647,6 +834,73 @@ export const TourSpotlightOverlay: React.FC = () => {
             )}
           </div>
         </div>
+
+        {/* Chapter overview navigator */}
+        {chapterNavOpen && hasChapters ? (
+          <div
+            className="absolute inset-2 z-10 flex flex-col rounded-lg border border-hairline bg-overlay p-3 shadow-raised"
+            data-testid="tour-chapter-overview"
+            role="group"
+            aria-label="Chapter overview"
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-ink">Tour chapters</p>
+              <IconButton label="Close chapter overview" size="sm" onClick={() => setChapterNavOpen(false)}>
+                <X className="h-3.5 w-3.5" aria-hidden />
+              </IconButton>
+            </div>
+            <ol className="mt-2 flex-1 space-y-1 overflow-y-auto">
+              {chapters.map((range, index) => {
+                const state =
+                  index < activeChapterIndex ? 'done' : index === activeChapterIndex ? 'current' : 'todo';
+                const stepCount = range.endIndex - range.startIndex + 1;
+                return (
+                  <li key={range.chapter.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        goToChapter(index);
+                        setChapterNavOpen(false);
+                      }}
+                      data-testid="tour-chapter-item"
+                      aria-current={state === 'current' ? 'step' : undefined}
+                      className={cn(
+                        'flex w-full items-center gap-2 rounded-md border px-2.5 py-2 text-left text-xs transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                        state === 'current'
+                          ? 'border-accent/50 bg-accent/10 text-ink'
+                          : 'border-transparent text-ink-secondary hover:border-hairline hover:bg-inset hover:text-ink'
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-medium tabular-nums',
+                          state === 'done'
+                            ? 'border-success/50 bg-success/10 text-success'
+                            : state === 'current'
+                              ? 'border-accent/60 bg-accent/15 text-accent'
+                              : 'border-hairline text-ink-muted'
+                        )}
+                      >
+                        {state === 'done' ? <Check className="h-3 w-3" aria-hidden /> : index + 1}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium">{range.chapter.title}</span>
+                        <span className="block truncate text-[10px] text-ink-muted">
+                          {stepCount} step{stepCount === 1 ? '' : 's'} · {range.chapter.summary}
+                        </span>
+                      </span>
+                      <ChevronRight className="h-3 w-3 shrink-0 text-ink-faint" aria-hidden />
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+            <p className="mt-2 border-t border-hairline pt-2 text-[10px] text-ink-muted">
+              Jump to any chapter — your progress is saved. Use “Exit” to leave the tour; you can
+              restart it anytime from Help or Settings.
+            </p>
+          </div>
+        ) : null}
       </div>
     </div>
   );

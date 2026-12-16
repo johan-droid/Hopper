@@ -228,26 +228,26 @@ test.describe('interactive onboarding & product tours', () => {
     await page.getByRole('button', { name: /start guided tour/i }).click();
     const popover = page.getByTestId('tour-popover');
     await expect(popover).toBeVisible();
-    await expect(popover).toContainText('Step 1 of 13');
+    await expect(popover).toContainText('Step 1 of 26');
     await page.screenshot({ path: 'test-results/onboarding-spotlight.png' });
 
     // Advance & go back via buttons
     await page.getByRole('button', { name: /^next$/i }).click();
-    await expect(popover).toContainText('Step 2 of 13');
+    await expect(popover).toContainText('Step 2 of 26');
     await page.getByRole('button', { name: /^previous$/i }).click();
-    await expect(popover).toContainText('Step 1 of 13');
+    await expect(popover).toContainText('Step 1 of 26');
 
     // Keyboard navigation: ArrowRight and ArrowLeft
     await page.keyboard.press('ArrowRight');
-    await expect(popover).toContainText('Step 2 of 13');
+    await expect(popover).toContainText('Step 2 of 26');
     await page.keyboard.press('ArrowLeft');
-    await expect(popover).toContainText('Step 1 of 13');
+    await expect(popover).toContainText('Step 1 of 26');
 
-    // Optional interactive checkpoint on Stage 4 (connect repositories)
-    for (let i = 0; i < 3; i += 1) {
+    // Optional interactive checkpoint on the connect-repositories step (7)
+    for (let i = 0; i < 6; i += 1) {
       await page.getByRole('button', { name: /^next$/i }).click();
     }
-    await expect(popover).toContainText('Step 4 of 13');
+    await expect(popover).toContainText('Step 7 of 26');
     const checkpoint = page.getByTestId('tour-checkpoint');
     await expect(checkpoint).toBeVisible();
     await checkpoint
@@ -256,8 +256,8 @@ test.describe('interactive onboarding & product tours', () => {
     await expect(checkpoint).toContainText(/correct\./i);
     await expect(page.getByTestId('tour-checkpoint-skip')).toBeVisible();
 
-    // Skip tour and verify clean overlay removal + persistence across reload
-    await page.getByRole('button', { name: /skip tour/i }).click();
+    // Exit tour and verify clean overlay removal + persistence across reload
+    await page.getByRole('button', { name: /^exit$/i }).click();
     await expect(popover).toBeHidden();
 
     // Reload: welcome must not reappear automatically
@@ -288,7 +288,7 @@ test.describe('interactive onboarding & product tours', () => {
     await expect(popover).toBeHidden();
   });
 
-  test('walks through all 13 cross-route stages to completion without firing AI requests and persists completion', async ({ page }) => {
+  test('walks through all 26 cross-route steps across 7 chapters to completion without firing AI requests and persists completion', async ({ page }) => {
     const adhocTracker = { count: 0 };
     await setupMockApi(page, { trackAdhoc: adhocTracker });
     await page.goto('/app/overview');
@@ -296,33 +296,35 @@ test.describe('interactive onboarding & product tours', () => {
     await expect(page.getByTestId('welcome-modal')).toBeVisible();
     await page.getByRole('button', { name: /start guided tour/i }).click();
 
+    const overview = /\/app\/overview$/;
+    const repositories = /\/app\/repositories$/;
     const expectedRoutes = [
-      /\/app\/overview$/,
-      /\/app\/overview$/,
-      /\/app\/overview$/,
-      /\/app\/repositories$/,
-      /\/app\/repositories$/,
-      /\/app\/activity$/,
-      /\/app\/diagnoses$/,
-      /\/app\/investigations$/,
-      /\/app\/trends$/,
-      /\/app\/integrations$/,
-      /\/app\/overview$/,
-      /\/app\/settings\/general$/,
+      overview, overview, overview, overview, overview, overview, // Chapter 1-2
+      repositories, repositories, // Chapter 3: connect + index
+      /\/app\/integrations$/, // Chapter 3: authorization boundaries
+      /\/app\/activity$/, /\/app\/activity$/, // Chapter 4: events + scrubbing
+      /\/app\/diagnoses$/, /\/app\/diagnoses$/, // Chapter 4: fingerprints + flakiness
+      /\/app\/trends$/, // Chapter 4: analytics
+      /\/app\/investigations$/, /\/app\/investigations$/, /\/app\/investigations$/, // Chapter 5
+      /\/app\/diagnoses$/, // Chapter 5: PR workflow
+      overview, overview, overview, // Chapter 6: feedback
+      /\/app\/settings\/general$/, // Chapter 7: theme
+      overview, // Chapter 7: command palette
+      /\/app\/settings\/general$/, /\/app\/settings\/general$/, // Chapter 7: settings + tour control
     ];
 
     for (let i = 0; i < expectedRoutes.length; i += 1) {
       const popover = page.getByTestId('tour-popover');
       await expect(popover).toBeVisible();
-      await expect(popover).toContainText(`Step ${i + 1} of 13`);
+      await expect(popover).toContainText(`Step ${i + 1} of 26`);
       await expect(page).toHaveURL(expectedRoutes[i]);
       await page.getByRole('button', { name: /^next$/i }).click();
     }
 
-    // Step 10 Completion screen
+    // Final completion screen
     const completion = page.getByTestId('tour-completion-card');
     await expect(completion).toBeVisible();
-    await expect(completion).toContainText('Step 13 of 13');
+    await expect(completion).toContainText('Step 26 of 26');
     await expect(completion).toContainText(/ready to use hopper/i);
     // Context-aware next action: mock workspace has a repository with a recorded failure
     await expect(completion.getByTestId('tour-next-action')).toHaveText(/open failure investigation/i);
@@ -349,7 +351,7 @@ test.describe('interactive onboarding & product tours', () => {
     await expect(page.getByTestId('welcome-modal')).toBeVisible();
     await page.getByRole('button', { name: /start guided tour/i }).click();
 
-    for (let i = 0; i < 12; i += 1) {
+    for (let i = 0; i < 25; i += 1) {
       await page.getByRole('button', { name: /^next$/i }).click();
     }
 

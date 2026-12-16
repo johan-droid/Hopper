@@ -425,6 +425,31 @@ async function runTests() {
   }
 
   // -------------------------------------------------------------------------
+  // Test 21: start-prod.mjs — fail-fast rollback on backend startup crash
+  // -------------------------------------------------------------------------
+  console.log('\n[Test 21] start-prod.mjs: Fail-Fast Rollback on Startup Crash:');
+  {
+    const startMs = Date.now();
+    const prodProc = spawn('node', ['scripts/local/start-prod.mjs'], {
+      cwd: REPO_ROOT,
+      env: { ...process.env, GITHUB_APP_WEBHOOK_SECRET: '' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let prodOut = '';
+    prodProc.stdout.on('data', (d) => { prodOut += d.toString(); });
+    prodProc.stderr.on('data', (d) => { prodOut += d.toString(); });
+
+    const exitInfo = await Promise.race([
+      new Promise((resolve) => prodProc.once('exit', (code, signal) => resolve({ code, signal }))),
+      new Promise((resolve) => setTimeout(() => { prodProc.kill('SIGKILL'); resolve({ timeout: true }); }, 10000)),
+    ]);
+    const elapsedMs = Date.now() - startMs;
+    assert(!exitInfo.timeout && exitInfo.code === 1, `start-prod.mjs failed fast on backend crash (code=${exitInfo.code}, ${elapsedMs}ms)`);
+    assert(elapsedMs < 8000, `Fail-fast completed well under 40s readiness timeout (${elapsedMs}ms)`);
+    assert(!fs.existsSync(LOCK_FILE), 'start-prod.mjs released orchestrator lock on startup failure');
+  }
+
+  // -------------------------------------------------------------------------
   // Final Results
   // -------------------------------------------------------------------------
   console.log('\n--------------------------------------------------');

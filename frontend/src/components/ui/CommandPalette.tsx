@@ -73,7 +73,7 @@ export const CommandPalette: React.FC = () => {
         id: 'action-guided-tour',
         label: 'Start / Restart guided tour',
         section: 'Actions',
-        keywords: 'onboarding walkthrough help 13 stage tour',
+        keywords: 'onboarding walkthrough help chapters tour',
         run: () => startTour(GUIDANCE_IDS.workspaceTour, { isManual: true, startAt: 0 }),
         icon: Compass,
       },
@@ -128,9 +128,11 @@ export const CommandPalette: React.FC = () => {
   }, [open, setOpen]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setQuery('');
+      return;
+    }
     previouslyFocused.current = document.activeElement as HTMLElement | null;
-    setQuery('');
     const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 0);
     return () => {
       window.clearTimeout(focusTimer);

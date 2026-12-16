@@ -60,7 +60,7 @@ const seedSession = async (page: Page) => {
         success: true,
         records: [
           { guidance_id: 'welcome.v1', guidance_version: 1, lifecycle_status: 'completed' },
-          { guidance_id: 'workspace-tour.v1', guidance_version: 1, lifecycle_status: 'completed' },
+          { guidance_id: 'workspace-tour.v1', guidance_version: 4, lifecycle_status: 'completed' },
         ],
       });
     }

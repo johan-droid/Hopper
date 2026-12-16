@@ -130,7 +130,7 @@ async function seedApiEnvironment(page: Page) {
             },
             {
               guidance_id: 'workspace-tour.v1',
-              guidance_version: 1,
+              guidance_version: 4,
               lifecycle_status: 'completed',
             },
           ],

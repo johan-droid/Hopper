@@ -17,7 +17,15 @@ import {
   type GuidanceType,
   type TourCheckpoint,
 } from './lifecycle';
-import { GUIDANCE_IDS, TOUR_DEFINITIONS, type TourDefinition, type TourStep } from './tourDefinitions';
+import {
+  computeChapterRanges,
+  computeVersionUpgradeStartIndex,
+  GUIDANCE_IDS,
+  TOUR_DEFINITIONS,
+  type TourChapter,
+  type TourDefinition,
+  type TourStep,
+} from './tourDefinitions';
 
 interface OnboardingContextValue {
   records: OnboardingStateRecord[];
@@ -27,14 +35,27 @@ interface OnboardingContextValue {
   activeTour: TourDefinition | null;
   activeStepIndex: number;
   activeStep: TourStep | null;
+  /** Ordered chapter ranges for the active tour (empty when the tour has no chapters) */
+  chapters: Array<{ chapter: TourChapter; startIndex: number; endIndex: number }>;
+  /** Index into `chapters` for the step currently shown; -1 when inactive or out of range */
+  activeChapterIndex: number;
+  /** True only when the current tour session was auto-entered as a version upgrade */
+  enteredViaUpgrade: boolean;
   checklistDismissed: boolean;
   autoTipsDisabled: boolean;
   checkpoint: TourCheckpoint | null;
   setHelpOpen: (open: boolean) => void;
-  startTour: (tourId: string, options?: { isManual?: boolean; startAt?: number }) => void;
+  startTour: (
+    tourId: string,
+    options?: { isManual?: boolean; startAt?: number; viaUpgrade?: boolean }
+  ) => void;
   goToStep: (stepIndex: number) => void;
+  /** Jump to the first step of a chapter (by index into `chapters`) */
+  goToChapter: (chapterIndex: number) => void;
   nextStep: () => void;
   prevStep: () => void;
+  /** Leave the current chapter: jump to the next chapter's first step, or the completion summary on the last chapter */
+  skipChapter: () => void;
   skipTour: () => void;
   closeTour: () => void;
   finishTour: (navigateTo?: string) => void;
@@ -92,6 +113,8 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [helpOpen, setHelpOpen] = useState(false);
   const [activeTourId, setActiveTourId] = useState<string | null>(null);
   const [activeStepIndex, setActiveStepIndex] = useState(0);
+  const [enteredViaUpgrade, setEnteredViaUpgrade] = useState(false);
+  const versionUpgradeRef = useRef(false);
   const [checkpoint, setCheckpoint] = useState<TourCheckpoint | null>(() =>
     loadTourCheckpoint(user?.id ?? null)
   );
@@ -238,6 +261,18 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const activeTour = activeTourId ? TOUR_DEFINITIONS[activeTourId] ?? null : null;
   const activeStep = activeTour ? activeTour.steps[activeStepIndex] ?? null : null;
 
+  const chapters = useMemo(
+    () => (activeTour ? computeChapterRanges(activeTour) : []),
+    [activeTour]
+  );
+  const activeChapterIndex = useMemo(() => {
+    if (chapters.length === 0) return -1;
+    const found = chapters.findIndex(
+      (range) => activeStepIndex >= range.startIndex && activeStepIndex <= range.endIndex
+    );
+    return found;
+  }, [chapters, activeStepIndex]);
+
   // Resume an unfinished tour from its last checkpoint, unless the guidance
   // record shows the tour was already completed, skipped, or dismissed.
   useEffect(() => {
@@ -268,24 +303,11 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setCheckpoint(saved);
   }, [loading, workspaceLoading, isAuthenticated, sessionStatus, records, userId]);
 
-  // Persist the active tour checkpoint on every step change (scoped to this user).
-  useEffect(() => {
-    if (!activeTour || !activeStep) return;
-    setCheckpoint(
-      saveTourCheckpoint({ tourId: activeTour.id, stepIndex: activeStepIndex }, userId)
-    );
-  }, [activeTour, activeStep, activeStepIndex, userId]);
-
-  // Navigate to step's route if needed when tour step changes
-  useEffect(() => {
-    if (!activeStep) return;
-    if (location.pathname !== activeStep.route) {
-      navigate(activeStep.route);
-    }
-  }, [activeStep, location.pathname, navigate]);
-
   const startTour = useCallback(
-    (tourId: string, options?: { isManual?: boolean; startAt?: number }) => {
+    (
+      tourId: string,
+      options?: { isManual?: boolean; startAt?: number; viaUpgrade?: boolean }
+    ) => {
       const tour = TOUR_DEFINITIONS[tourId];
       if (!tour) return;
       setWelcomeOpen(false);
@@ -296,6 +318,7 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         Math.max(0, options?.startAt ?? 0),
         Math.max(0, tour.steps.length - 1)
       );
+      setEnteredViaUpgrade(options?.viaUpgrade === true);
       setActiveTourId(tourId);
       setActiveStepIndex(startAt);
       persistTransition({
@@ -312,6 +335,52 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     },
     [location.pathname, navigate, persistTransition, userId]
   );
+
+  // Tour version upgrade: users who completed an older tour version are
+  // auto-offered the newly introduced chapters (starting at the first new
+  // step) exactly once per version, without replaying the entire tour.
+  useEffect(() => {
+    if (versionUpgradeRef.current) return;
+    if (loading || workspaceLoading || !isAuthenticated || sessionStatus !== 'authenticated') return;
+    if (activeTourId || welcomeOpen || helpOpen) return;
+
+    versionUpgradeRef.current = true;
+    const tour = TOUR_DEFINITIONS[GUIDANCE_IDS.workspaceTour];
+    if (!tour) return;
+    const record = records.find((r) => r.guidance_id === tour.guidanceId);
+    if (!record || record.lifecycle_status !== 'completed') return;
+    const startIndex = computeVersionUpgradeStartIndex(tour, record.guidance_version);
+    if (startIndex < 0) return;
+
+    setEnteredViaUpgrade(true);
+    startTour(tour.id, { startAt: startIndex, viaUpgrade: true });
+  }, [
+    loading,
+    workspaceLoading,
+    isAuthenticated,
+    sessionStatus,
+    records,
+    activeTourId,
+    welcomeOpen,
+    helpOpen,
+    startTour,
+  ]);
+
+  // Persist the active tour checkpoint on every step change (scoped to this user).
+  useEffect(() => {
+    if (!activeTour || !activeStep) return;
+    setCheckpoint(
+      saveTourCheckpoint({ tourId: activeTour.id, stepIndex: activeStepIndex }, userId)
+    );
+  }, [activeTour, activeStep, activeStepIndex, userId]);
+
+  // Navigate to step's route if needed when tour step changes
+  useEffect(() => {
+    if (!activeStep) return;
+    if (location.pathname !== activeStep.route) {
+      navigate(activeStep.route);
+    }
+  }, [activeStep, location.pathname, navigate]);
 
   const finishTour = useCallback(
     (navigateTo?: string) => {
@@ -342,6 +411,26 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     },
     [activeTour]
   );
+
+  const goToChapter = useCallback(
+    (chapterIndex: number) => {
+      if (chapters.length === 0) return;
+      const clamped = Math.min(Math.max(0, chapterIndex), chapters.length - 1);
+      setActiveStepIndex(chapters[clamped].startIndex);
+    },
+    [chapters]
+  );
+
+  const skipChapter = useCallback(() => {
+    if (chapters.length === 0 || !activeTour) return;
+    const next = activeChapterIndex + 1;
+    if (next >= 0 && next < chapters.length) {
+      setActiveStepIndex(chapters[next].startIndex);
+      return;
+    }
+    // Skipping the final chapter lands on the completion summary
+    setActiveStepIndex(activeTour.steps.length - 1);
+  }, [activeChapterIndex, activeTour, chapters]);
 
   const nextStep = useCallback(() => {
     if (!activeTour) return;
@@ -521,14 +610,19 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       activeTour,
       activeStepIndex,
       activeStep,
+      chapters,
+      activeChapterIndex,
+      enteredViaUpgrade,
       checklistDismissed,
       autoTipsDisabled,
       checkpoint,
       setHelpOpen,
       startTour,
       goToStep,
+      goToChapter,
       nextStep,
       prevStep,
+      skipChapter,
       skipTour,
       closeTour,
       finishTour,
@@ -549,13 +643,18 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       activeTour,
       activeStepIndex,
       activeStep,
+      chapters,
+      activeChapterIndex,
+      enteredViaUpgrade,
       checklistDismissed,
       autoTipsDisabled,
       checkpoint,
       startTour,
       goToStep,
+      goToChapter,
       nextStep,
       prevStep,
+      skipChapter,
       skipTour,
       closeTour,
       finishTour,

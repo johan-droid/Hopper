@@ -18,7 +18,7 @@ const action = process.argv[2] || 'up';
 
 function run(command) {
   console.log(`${COLORS.gray}$ ${command}${COLORS.reset}`);
-  execSync(command, { cwd: REPO_ROOT, stdio: 'inherit' });
+  execSync(command, { cwd: REPO_ROOT, stdio: 'inherit', timeout: 60000 });
 }
 
 /**
@@ -32,11 +32,11 @@ export function reclaimStalePostgresContainer() {
   try {
     project = execSync(
       `docker inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' hopper-postgres`,
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }
     ).trim();
     status = execSync(
       `docker inspect -f '{{ .State.Status }}' hopper-postgres`,
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }
     ).trim();
   } catch {
     return; // no container to reclaim

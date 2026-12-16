@@ -387,7 +387,7 @@ const SettingsPage: React.FC = () => {
         <Card data-tour="settings-tour-card">
           <CardHeader
             title="System Tour & Guidance"
-            description="Restart the 13-stage interactive Hopper console tour or adjust contextual tips."
+            description="Restart the 7-chapter interactive Hopper console tour or adjust contextual tips."
             actions={
               <Badge
                 tone={

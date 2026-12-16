@@ -516,6 +516,82 @@
     }
   }
 
+  /*
+   * Guided-tour motion. Opacity/transform only: the backdrop and panel fade in
+   * on entry, panel content slides direction-aware between steps, and the
+   * spotlight ring pulses exactly twice before resting. Geometry (top/left/
+   * width/height) is set per step without transitions so the ring never
+   * animates layout properties.
+   */
+  .tour-fade-in {
+    animation: page-enter-reduced var(--motion-modal) var(--ease-standard) both;
+  }
+  @keyframes tour-panel-enter {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  .tour-panel-enter {
+    animation: tour-panel-enter var(--motion-panel) var(--ease-enter) both;
+  }
+  @keyframes tour-content-forward {
+    from {
+      opacity: 0;
+      transform: translateX(14px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes tour-content-backward {
+    from {
+      opacity: 0;
+      transform: translateX(-14px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  .tour-content-forward {
+    animation: tour-content-forward var(--motion-panel) var(--ease-enter) both;
+  }
+  .tour-content-backward {
+    animation: tour-content-backward var(--motion-panel) var(--ease-enter) both;
+  }
+  @keyframes tour-spotlight-pulse {
+    0% {
+      box-shadow: 0 0 0 0 rgb(var(--accent) / 0.35);
+    }
+    70% {
+      box-shadow: 0 0 0 7px rgb(var(--accent) / 0);
+    }
+    100% {
+      box-shadow: 0 0 0 0 rgb(var(--accent) / 0);
+    }
+  }
+  .tour-spotlight-pulse {
+    animation: tour-spotlight-pulse 1.6s var(--ease-standard) 2 both;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tour-panel-enter {
+      animation: page-enter-reduced 100ms var(--ease-standard) both;
+    }
+    .tour-content-forward,
+    .tour-content-backward {
+      animation: page-enter-reduced 100ms var(--ease-standard) both;
+    }
+    .tour-spotlight-pulse {
+      animation: none;
+    }
+  }
+
   @keyframes toast-enter {
     from {
       opacity: 0;

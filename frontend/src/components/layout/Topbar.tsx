@@ -142,6 +142,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
 
       <button
         type="button"
+        data-tour="command-palette-button"
         onClick={() => setCommandPaletteOpen(true)}
         className="flex h-8 items-center gap-2 rounded-md border border-hairline bg-inset px-2.5 text-xs text-ink-muted transition-[color,border-color,background-color] duration-fast ease-standard hover:border-ink-muted/50 hover:bg-overlay/60 hover:text-ink"
       >
@@ -227,6 +228,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
       <Tooltip label="Send feedback or report a bug">
         <IconButton
           label="Send feedback"
+          data-tour="feedback-button"
           onClick={() => useUiStore.getState().openFeedbackModal('bug_report')}
         >
           <MessageSquarePlus className="h-4 w-4" aria-hidden />

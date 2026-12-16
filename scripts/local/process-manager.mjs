@@ -205,7 +205,10 @@ export function getListeningPidForPort(port) {
 
   // Fallback: try lsof -iTCP:<port> -sTCP:LISTEN -t
   try {
-    const out = execSync(`lsof -iTCP:${port} -sTCP:LISTEN -t 2>/dev/null`, { encoding: 'utf8' }).trim();
+    const out = execSync(`lsof -iTCP:${port} -sTCP:LISTEN -t 2>/dev/null`, {
+      encoding: 'utf8',
+      timeout: 3000,
+    }).trim();
     if (out) {
       const firstPid = parseInt(out.split('\n')[0], 10);
       if (firstPid && !isNaN(firstPid)) return firstPid;

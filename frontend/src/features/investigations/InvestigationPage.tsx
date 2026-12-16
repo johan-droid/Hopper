@@ -376,7 +376,7 @@ const InvestigationPage: React.FC = () => {
       ) : null}
 
       {activeResult ? (
-        <Card variant="focus" className="mt-4 overflow-hidden">
+        <Card variant="focus" className="mt-4 overflow-hidden" data-tour="diagnose-result">
           <CardHeader
             title="Diagnosis result"
             description={`Fingerprint ${activeResult.signatureHash.slice(0, 32)}…`}
