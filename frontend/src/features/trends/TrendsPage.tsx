@@ -13,6 +13,7 @@ import {
   EmptyState,
   ErrorState,
   InlineNotice,
+  MetricCard,
   PageHeader,
   Skeleton,
 } from '../../components/ui/primitives';
@@ -79,37 +80,32 @@ const TrendsPage: React.FC = () => {
         description="Derived from stored events in this workspace. Charts only include buckets that have data, so an empty chart means no failures were recorded, not zero activity."
       />
 
-      <Card className="px-5 py-3.5" data-tour="trends-overview">
-        <dl className="flex flex-wrap items-center gap-x-8 gap-y-2 text-xs">
-          <div>
-            <dt className="text-xs font-medium text-ink-muted">Sampled events</dt>
-            <dd className="mt-0.5 font-mono text-sm font-semibold text-ink tabular-nums">
-              {loading ? '…' : formatNumber(failures.length)}
-              <span className="ml-1.5 font-sans text-xs font-normal text-ink-muted">
-                ({sampled.length} repo{sampled.length === 1 ? '' : 's'})
-              </span>
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs font-medium text-ink-muted">Failed events</dt>
-            <dd className="mt-0.5 font-mono text-sm font-semibold text-danger tabular-nums">
-              {loading ? '…' : formatNumber(failCount)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs font-medium text-ink-muted">Pass rate (sampled)</dt>
-            <dd className="mt-0.5 font-mono text-sm font-semibold text-accent tabular-nums">
-              {loading ? '…' : formatPercent(passRate, 0)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs font-medium text-ink-muted">Distinct categories</dt>
-            <dd className="mt-0.5 font-mono text-sm font-semibold text-ink tabular-nums">
-              {diagnosesQuery.isLoading ? '…' : formatNumber(categories.length)}
-            </dd>
-          </div>
-        </dl>
-      </Card>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" data-tour="trends-overview">
+        <MetricCard
+          label="Sampled events"
+          value={loading ? '…' : formatNumber(failures.length)}
+          hint={`${sampled.length} repo${sampled.length === 1 ? '' : 's'} included in the sample`}
+          tone="accent"
+        />
+        <MetricCard
+          label="Failed events"
+          value={loading ? '…' : formatNumber(failCount)}
+          hint="Workflow failures recorded in the sample"
+          tone={failCount > 0 ? 'danger' : 'neutral'}
+        />
+        <MetricCard
+          label="Pass rate (sampled)"
+          value={loading ? '…' : formatPercent(passRate, 0)}
+          hint="Exit code 0 among sampled events"
+          tone={passRate !== null && passRate > 0 ? 'success' : 'neutral'}
+        />
+        <MetricCard
+          label="Distinct categories"
+          value={diagnosesQuery.isLoading ? '…' : formatNumber(categories.length)}
+          hint="Error categories across stored diagnoses"
+          tone="neutral"
+        />
+      </div>
 
       {repositoriesQuery.isError ? (
         <div className="mt-4">

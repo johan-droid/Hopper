@@ -102,7 +102,14 @@ const RepositoryDetailPage: React.FC = () => {
         actions={
           repository ? (
             <>
-              <Badge tone={repository.is_active ? 'success' : 'neutral'}>
+              <Badge tone="neutral">
+                <span
+                  aria-hidden
+                  className={
+                    'inline-block h-1.5 w-1.5 ' +
+                    (repository.is_active ? 'bg-lh-moss' : 'bg-ink-muted')
+                  }
+                />
                 {repository.is_active ? 'Active' : 'Inactive'}
               </Badge>
               <Button size="sm" variant="ghost" onClick={() => void failuresQuery.refetch()} loading={failuresQuery.isFetching}>
@@ -199,7 +206,7 @@ const RepositoryDetailPage: React.FC = () => {
                   );
                 }}
                 placeholder="Search commit, branch, workflow, job or PR number"
-                className="h-8 w-full rounded-md border border-hairline bg-inset px-2.5 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
+                className="h-8 w-full rounded-md border border-hairline bg-raised px-2.5 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
               />
             </div>
 

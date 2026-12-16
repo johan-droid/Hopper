@@ -195,7 +195,7 @@ export const CodeBlock: React.FC<{
   className?: string;
   maxHeight?: string;
 }> = ({ code, label, className, maxHeight = '20rem' }) => (
-  <div className={cn('overflow-hidden rounded-md border border-hairline bg-inset', className)}>
+  <div className={cn('hop-log-surface overflow-hidden rounded-md border border-hairline', className)}>
     <div className="flex items-center justify-between gap-2 border-b border-hairline px-3 py-1.5">
       <span className="text-xs font-medium text-ink-muted">{label ?? 'text'}</span>
       <CopyButton value={code} label="Copy" />
@@ -220,17 +220,17 @@ export const SegmentedNav: React.FC<{
   className?: string;
 }> = ({ label, items, className }) => (
   <nav aria-label={label} className={cn('mb-4 overflow-x-auto', className)}>
-    <ul className="flex w-fit items-center gap-1 rounded-xl border border-hairline bg-inset/80 p-1 shadow-e1">
+    <ul className="flex w-fit items-center gap-1 rounded-lg border border-hairline bg-inset/80 p-1 shadow-e1">
       {items.map((item) => (
         <li key={item.to}>
           <NavLink
             to={item.to}
             className={({ isActive }) =>
               cn(
-                'flex h-7 items-center rounded-lg px-3 text-xs transition-[color,background-color,box-shadow] duration-fast ease-standard',
+                'flex h-8 items-center rounded-md px-3 text-xs transition-[color,background-color,box-shadow] duration-fast ease-standard',
                 isActive
-                  ? 'bg-raised font-medium text-ink shadow-e2'
-                  : 'text-ink-muted hover:text-ink'
+                  ? 'bg-action font-medium text-action-contrast shadow-e2'
+                  : 'text-ink-secondary hover:bg-overlay/60 hover:text-ink'
               )
             }
           >

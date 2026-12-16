@@ -88,7 +88,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
   });
 
   return (
-    <div className={cn('overflow-hidden rounded-md border border-hairline bg-inset', className)}>
+    <div className={cn('hop-log-surface overflow-hidden rounded-md border border-hairline', className)}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-3 py-2">
         <div className="flex items-center gap-2">
           <label className="sr-only" htmlFor="log-search">

@@ -99,9 +99,9 @@ export function computeHealthSummary(input: {
   if (!hasData) {
     return {
       verdict: {
-        label: 'No signal yet',
+        label: 'Unknown',
         tone: 'neutral',
-        sentence: 'Connect a repository and let one workflow run through Hopper to see health here.',
+        sentence: 'No workflow signal yet. Hopper will not call a workspace healthy without data.',
       },
       score: null,
       trend: 'unknown',
@@ -123,11 +123,11 @@ export function computeHealthSummary(input: {
 
   const verdict: HealthVerdict =
     score >= 80
-      ? { label: 'Calm', tone: 'success', sentence: 'Failures are rare and mostly one-off. Nothing is asking for attention.' }
+      ? { label: 'Healthy', tone: 'success', sentence: 'Failures are rare and mostly one-off. Nothing is asking for attention.' }
       : score >= 55
-        ? { label: 'Watch', tone: 'warning', sentence: 'Some failures are clustering. Worth a look before they harden into habits.' }
+        ? { label: 'Degraded', tone: 'warning', sentence: 'Some failures are clustering. Worth a look before they harden into habits.' }
         : {
-            label: 'Under pressure',
+            label: 'Critical',
             tone: 'danger',
             sentence: 'Failures are frequent or repeating. Start with the top recurring signature.',
           };

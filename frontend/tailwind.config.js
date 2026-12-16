@@ -55,6 +55,11 @@ export default {
           'on-lime': 'rgb(var(--lh-on-lime) / <alpha-value>)',
           alert: 'rgb(var(--lh-alert) / <alpha-value>)',
         },
+        action: {
+          DEFAULT: 'rgb(var(--action) / <alpha-value>)',
+          hover: 'rgb(var(--action-hover) / <alpha-value>)',
+          contrast: 'rgb(var(--action-contrast) / <alpha-value>)',
+        },
         signal: 'rgb(var(--accent-2) / <alpha-value>)',
         success: 'rgb(var(--success) / <alpha-value>)',
         warning: 'rgb(var(--warning) / <alpha-value>)',

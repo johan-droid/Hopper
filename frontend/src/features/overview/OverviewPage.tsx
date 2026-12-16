@@ -14,14 +14,14 @@ import {
   EmptyState,
   ErrorState,
   InlineNotice,
+  MetricCard,
   PageHeader,
   Skeleton,
-  StatusDot,
 } from '../../components/ui/primitives';
 import { AreaChart, StackedBand } from '../../components/ui/Chart';
 import { DataTable } from '../../components/ui/DataTable';
 import { bucketByDay } from '../../lib/filters';
-import { flakinessLabel, formatRelativeTime, shortSha } from '../../lib/format';
+import { flakinessLabel, formatNumber, formatRelativeTime, shortSha } from '../../lib/format';
 import { parseEnumParam, patchSearchParams } from '../../lib/url-state';
 import { ROUTES } from '../../lib/routes';
 import type { Tone } from '../../components/ui/primitives';
@@ -30,6 +30,15 @@ import type { WorkflowFailure } from '../../api/schema';
 import { GettingStartedChecklist } from '../onboarding/GettingStartedChecklist';
 import { ContextualHelp } from '../onboarding/ContextualHelp';
 import { CONTEXTUAL_HELP_COPY } from '../onboarding/tourDefinitions';
+import { HopperMark } from '../marketing/brand';
+
+/** Grasshopper signature used in selected empty states, themed for the active surface. */
+const HopperEmptyMark: React.FC = () => (
+  <span className="inline-flex items-center justify-center " aria-hidden>
+    <HopperMark variant="light" className="h-8 w-11 dark:hidden" />
+    <HopperMark variant="dark" className="hidden h-8 w-11 dark:block" />
+  </span>
+);
 
 const MAX_REPOS_FOR_AGGREGATE = 8;
 
@@ -227,13 +236,15 @@ const OverviewPage: React.FC = () => {
       ? `Sampled from ${sampledRepos.length} of ${repositories.length} repositories.`
       : `All ${repositories.length} ${repositories.length === 1 ? 'repository' : 'repositories'} included.`;
 
+  const activeRepositories = repositories.filter((repository) => repository.is_active).length;
+
   if (repositoriesQuery.isError) {
     const error = repositoriesQuery.error;
     const unauthorized = error instanceof ApiError && error.isUnauthorized;
     return (
       <>
         <PageHeader
-          eyebrow="Workspace intelligence"
+          eyebrow="Field notes / Overview"
           title="Overview"
           description="Your workspace at a glance."
         />
@@ -249,7 +260,7 @@ const OverviewPage: React.FC = () => {
   return (
     <>
       <PageHeader
-        eyebrow="Workspace intelligence"
+        eyebrow="Field notes / Overview"
         title="Overview"
         description={
           workspace
@@ -318,197 +329,211 @@ const OverviewPage: React.FC = () => {
         </div>
       ) : null}
 
-      {/* Layer 3: the verdict surface the whole page hangs from. */}
-      <div className="grid gap-4 lg:grid-cols-12" data-tour="overview-health">
-        <Card variant="focus" className="flex flex-col overflow-hidden lg:col-span-7">
-          {/* The verdict centres in whatever height the row takes. */}
-          <div className="flex flex-1 items-center px-5 pb-5 pt-5">
-            {loadingFeed ? (
-              <div className="flex items-center gap-5">
-                <Skeleton className="h-14 w-20 shrink-0 rounded-md" />
-                <div className="flex-1 space-y-2">
-                  <Skeleton className="h-5 w-44" />
-                  <Skeleton className="h-3.5 w-full max-w-md" />
-                </div>
+      {/* Primary anchor: the workspace verdict, printed as a forest specimen card. */}
+      <Card variant="focus" className="hop-verdict overflow-hidden" data-tour="overview-health">
+        <div className="grid gap-5 px-5 py-6 sm:grid-cols-[auto_1fr] sm:items-center md:px-7 md:py-7">
+          {loadingFeed ? (
+            <div className="flex items-center gap-5 sm:col-span-2">
+              <Skeleton className="h-20 w-28 shrink-0 rounded-md" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-5 w-44" />
+                <Skeleton className="h-3.5 w-full max-w-md" />
               </div>
-            ) : summary.score === null ? (
-              <div className="flex items-center gap-5">
-                <span className="flex h-14 min-w-[4.5rem] shrink-0 items-center justify-center rounded-md border border-hairline bg-inset px-3 font-mono text-2xl text-ink-muted tabular-nums">
-                  --
+            </div>
+          ) : (
+            <>
+              <div className="flex shrink-0 flex-col justify-center rounded-[4px] border border-hairline bg-inset px-4 py-3.5 sm:min-w-[9.5rem]">
+                <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-ink-muted">
+                  Health score
                 </span>
-                <div className="min-w-0">
-                  <h2 className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink">
-                    Workspace health
-                    <ContextualHelp
-                      title={CONTEXTUAL_HELP_COPY.workspaceHealth.title}
-                      body={CONTEXTUAL_HELP_COPY.workspaceHealth.body}
-                    />
-                  </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                    No signal yet. Connect a repository and record a workflow run to compute health.
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-                <div className="flex shrink-0 flex-col rounded-md border border-hairline bg-inset px-4 py-3">
-                  <span className="text-[11px] font-medium text-ink-muted">Health score</span>
-                  <div className="mt-1 flex items-baseline gap-1">
-                    <span
-                      className={
-                        'font-mono text-[40px] font-semibold leading-none tracking-display tabular-nums ' +
-                        (summary.verdict.tone === 'danger'
-                          ? 'text-danger'
-                          : summary.verdict.tone === 'warning'
-                            ? 'text-warning'
-                            : 'text-ink')
-                      }
-                    >
+                {summary.score === null ? (
+                  <span className="mt-1.5 font-mono text-[44px] font-semibold leading-none tracking-display text-ink-muted tabular-nums">
+                    --
+                  </span>
+                ) : (
+                  <div className="mt-1.5 flex items-baseline gap-1">
+                    <span className="font-mono text-[46px] font-semibold leading-none tracking-display text-ink tabular-nums">
                       {Math.round(summary.score)}
                     </span>
                     <span className="font-mono text-xs text-ink-muted tabular-nums">/ 100</span>
                   </div>
-                </div>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="inline-flex items-center gap-1.5 text-base font-semibold tracking-[-0.01em] text-ink">
-                      {summary.verdict.label}
-                      <TrendIcon
-                        className={
-                          'h-4 w-4 ' +
-                          (summary.trend === 'worsening'
-                            ? 'text-danger'
-                            : summary.trend === 'improving'
-                              ? 'text-success'
-                              : 'text-ink-muted')
-                        }
-                        aria-hidden
-                      />
-                    </h2>
-                    <ContextualHelp
-                      title={CONTEXTUAL_HELP_COPY.workspaceHealth.title}
-                      body={CONTEXTUAL_HELP_COPY.workspaceHealth.body}
+                )}
+              </div>
+
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-ink-muted">
+                    <span
+                      aria-hidden
+                      className={
+                        'inline-block h-2 w-2 ' +
+                        (summary.verdict.tone === 'success'
+                          ? 'bg-success'
+                          : summary.verdict.tone === 'warning'
+                            ? 'bg-warning'
+                            : summary.verdict.tone === 'danger'
+                              ? 'bg-danger'
+                              : 'bg-ink-muted')
+                      }
                     />
-                    {summary.repeatShare !== null && summary.repeatShare > 0 ? (
-                      <Badge tone="warning">
-                        {Math.round(summary.repeatShare * 100)}% repeat signatures
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
-                    {summary.verdict.sentence}{' '}
-                    <span className="text-ink-muted">{summary.trendSentence}</span>
-                  </p>
+                    Workspace verdict
+                  </span>
+                  <ContextualHelp
+                    title={CONTEXTUAL_HELP_COPY.workspaceHealth.title}
+                    body={CONTEXTUAL_HELP_COPY.workspaceHealth.body}
+                  />
                 </div>
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline px-5 py-3">
-            <dl className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
-              <div className="flex items-center gap-2">
-                <dt className="text-ink-muted">Failures in window</dt>
-                <dd className="font-mono tabular-nums text-ink">
-                  {loadingFeed ? '--' : failures.length}
-                </dd>
-              </div>
-              <div className="flex items-center gap-2">
-                <dt className="text-ink-muted">Stored diagnoses</dt>
-                <dd className="font-mono tabular-nums text-ink">
-                  {diagnosesQuery.isLoading ? '--' : diagnoses.length}
-                </dd>
-              </div>
-              <div className="flex items-center gap-2">
-                <dt className="text-ink-muted">Repeat share</dt>
-                <dd className="font-mono tabular-nums text-ink">
-                  {summary.repeatShare === null ? '--' : `${Math.round(summary.repeatShare * 100)}%`}
-                </dd>
-              </div>
-            </dl>
-
-            <div className="flex shrink-0 items-center gap-3">
-              {refreshedLabel ? (
-                <span className="hidden text-[11px] text-ink-faint sm:inline">
-                  Updated {refreshedLabel}
-                </span>
-              ) : null}
-              <div
-                role="group"
-                aria-label="Time window"
-                className="flex overflow-hidden rounded-md border border-hairline bg-inset/60"
-              >
-                {WINDOWS.map((option) => (
-                  <button
-                    key={option.days}
-                    type="button"
-                    aria-pressed={windowDays === option.days}
-                    onClick={() =>
-                      setSearchParams(
-                        patchSearchParams(searchParams, { window: String(option.days) }, OVERVIEW_URL_DEFAULTS)
-                      )
-                    }
-                    className={
-                      'px-2.5 py-1 text-xs font-medium transition-[color,background-color] duration-fast ease-standard ' +
-                      (windowDays === option.days
-                        ? 'bg-overlay text-ink'
-                        : 'text-ink-muted hover:bg-overlay/50 hover:text-ink-secondary')
-                    }
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        </Card>
-
-        {/* Why it is happening: derived concerns, each with a way in. */}
-        <Card className="lg:col-span-5">
-          <CardHeader
-            title="What needs attention"
-            description="Derived from the loaded failures and stored diagnoses."
-          />
-          {loadingFeed || diagnosesQuery.isLoading ? (
-            <div className="space-y-2 px-5 pb-5">
-              {Array.from({ length: 2 }).map((_, index) => (
-                <Skeleton key={index} className="h-11 w-full" />
-              ))}
-            </div>
-          ) : attention.length === 0 ? (
-            <EmptyState
-              title="Nothing needs attention"
-              description="No repeating signature, recent failure or dominant category is recorded for this workspace yet."
-            />
-          ) : (
-            <ul className="divide-y divide-hairline/70">
-              {attention.map((item) => (
-                <li key={item.id}>
-                  <Link
-                    to={item.to}
-                    className="group flex items-start gap-3 px-5 py-3 transition-colors duration-fast ease-standard hover:bg-accent/[0.045]"
-                  >
-                    <span className="mt-1.5">
-                      <StatusDot tone={item.tone} />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-medium text-ink">{item.title}</span>
-                      <span className="mt-0.5 block truncate text-xs text-ink-muted">
-                        {item.detail}
-                      </span>
-                    </span>
-                    <ArrowUpRight
-                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-faint transition-transform duration-fast ease-standard motion-safe:group-hover:-translate-y-0.5"
+                <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
+                  <h2 className="text-[26px] font-semibold leading-tight tracking-display text-ink">
+                    {summary.verdict.label}
+                  </h2>
+                  {summary.trend !== 'unknown' ? (
+                    <TrendIcon
+                      className={
+                        'h-4 w-4 ' +
+                        (summary.trend === 'worsening'
+                          ? 'text-danger'
+                          : summary.trend === 'improving'
+                            ? 'text-success'
+                            : 'text-ink-muted')
+                      }
                       aria-hidden
                     />
-                  </Link>
-                </li>
-              ))}
-            </ul>
+                  ) : null}
+                  {summary.repeatShare !== null && summary.repeatShare > 0 ? (
+                    <Badge tone="warning">
+                      {Math.round(summary.repeatShare * 100)}% repeat signatures
+                    </Badge>
+                  ) : null}
+                </div>
+                <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-secondary">
+                  {summary.score === null
+                    ? 'No workflow signal yet. Connect a repository and record a workflow run to compute health. Hopper will not infer a healthy verdict from missing data.'
+                    : summary.verdict.sentence}{' '}
+                  {summary.score === null ? null : (
+                    <span className="text-ink-muted">{summary.trendSentence}</span>
+                  )}
+                </p>
+              </div>
+            </>
           )}
-        </Card>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline px-5 py-3 md:px-7">
+          <dl className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
+            <div className="flex items-center gap-2">
+              <dt className="text-ink-muted">Failures in window</dt>
+              <dd className="font-mono tabular-nums text-ink">
+                {loadingFeed ? '--' : formatNumber(failures.length)}
+              </dd>
+            </div>
+            <div className="flex items-center gap-2">
+              <dt className="text-ink-muted">Stored diagnoses</dt>
+              <dd className="font-mono tabular-nums text-ink">
+                {diagnosesQuery.isLoading ? '--' : formatNumber(diagnoses.length)}
+              </dd>
+            </div>
+            <div className="flex items-center gap-2">
+              <dt className="text-ink-muted">Repeat share</dt>
+              <dd className="font-mono tabular-nums text-ink">
+                {summary.repeatShare === null ? '--' : `${Math.round(summary.repeatShare * 100)}%`}
+              </dd>
+            </div>
+          </dl>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-3">
+            {refreshedLabel ? (
+              <span className="hidden text-[11px] text-ink-muted sm:inline">
+                Updated {refreshedLabel}
+              </span>
+            ) : null}
+            <div
+              role="group"
+              aria-label="Time window"
+              className="flex overflow-hidden rounded-md border border-hairline bg-inset/70 p-0.5"
+            >
+              {WINDOWS.map((option) => (
+                <button
+                  key={option.days}
+                  type="button"
+                  aria-pressed={windowDays === option.days}
+                  onClick={() =>
+                    setSearchParams(
+                      patchSearchParams(searchParams, { window: String(option.days) }, OVERVIEW_URL_DEFAULTS)
+                    )
+                  }
+                  className={
+                    'min-h-7 rounded-[3px] px-3 text-xs font-medium transition-[color,background-color] duration-fast ease-standard ' +
+                    (windowDays === option.days
+                      ? 'bg-action text-action-contrast'
+                      : 'text-ink-secondary hover:bg-overlay hover:text-ink')
+                  }
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      {/* Key operational metrics — every value is read from the loaded API data. */}
+      <div
+        className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+        aria-label="Workspace metrics"
+      >
+        <MetricCard
+          label="Repositories"
+          value={repositoriesQuery.isLoading ? '…' : formatNumber(repositories.length)}
+          hint={
+            repositoriesQuery.isLoading
+              ? 'Loading workspace inventory'
+              : `${formatNumber(activeRepositories)} active in this workspace`
+          }
+          tone="accent"
+        />
+        <MetricCard
+          label={`Failures (${windowDays}d)`}
+          value={loadingFeed ? '…' : formatNumber(failures.length)}
+          hint={loadingFeed ? 'Loading failure feed' : samplingNote}
+          tone={failures.length > 0 ? 'warning' : 'neutral'}
+        />
+        <MetricCard
+          label="Stored diagnoses"
+          value={diagnosesQuery.isLoading ? '…' : formatNumber(diagnoses.length)}
+          hint={
+            diagnosesQuery.isLoading
+              ? 'Loading diagnosis history'
+              : `${signatures.length} repeat ${signatures.length === 1 ? 'signature' : 'signatures'} in the top list`
+          }
+          tone="neutral"
+        />
+        <MetricCard
+          label="Repeat share"
+          value={
+            diagnosesQuery.isLoading
+              ? '…'
+              : summary.repeatShare === null
+                ? undefined
+                : `${Math.round(summary.repeatShare * 100)}%`
+          }
+          unavailableReason={
+            !diagnosesQuery.isLoading && summary.repeatShare === null
+              ? 'No stored diagnoses yet.'
+              : undefined
+          }
+          hint={
+            diagnosesQuery.isLoading
+              ? 'Loading diagnosis history'
+              : summary.repeatShare === null
+                ? undefined
+                : 'Share of diagnoses matching a repeated signature'
+          }
+          tone={summary.repeatShare && summary.repeatShare > 0 ? 'warning' : 'neutral'}
+        />
       </div>
 
-      {/* What changed over time. */}
+      {/* What changed over time and what kind of failure dominates. */}
       <div className="mt-4 grid gap-4 lg:grid-cols-12" data-tour="overview-trends">
         <Card variant="elevated" className="lg:col-span-7">
           <CardHeader
@@ -544,8 +569,144 @@ const OverviewPage: React.FC = () => {
         </Card>
       </div>
 
+      {/* Repeating signatures first, then the operational attention list. */}
       <div className="mt-4 grid gap-4 xl:grid-cols-12">
-        <Card className="xl:col-span-8">
+        <Card className="xl:col-span-7">
+          <CardHeader
+            title={
+              <span className="inline-flex items-center gap-1.5">
+                Repeat signatures
+                <ContextualHelp
+                  title={CONTEXTUAL_HELP_COPY.failureSignature.title}
+                  body={CONTEXTUAL_HELP_COPY.failureSignature.body}
+                />
+              </span>
+            }
+            description="Signatures seen more than once deserve the attention first."
+            actions={
+              <Link
+                to={ROUTES.trends}
+                className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+              >
+                View reliability
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+              </Link>
+            }
+          />
+          {diagnosesQuery.isLoading ? (
+            <div className="space-y-2 px-5 pb-5">
+              {Array.from({ length: 3 }).map((_, index) => (
+                <Skeleton key={index} className="h-9 w-full" />
+              ))}
+            </div>
+          ) : signatures.length === 0 ? (
+            <EmptyState
+              icon={<HopperEmptyMark />}
+              title="No signatures yet"
+              description="Signatures are created when a failure is fingerprinted. Run an ad-hoc diagnosis to see one."
+            />
+          ) : (
+            <ul className="divide-y divide-hairline/70">
+              {signatures.map((signature) => {
+                const tone = flakinessLabel(signature.score);
+                return (
+                  <li key={signature.hash}>
+                    <Link
+                      to={ROUTES.investigation(signature.hash)}
+                      className="block px-5 py-3 transition-colors duration-fast ease-standard hover:bg-accent/[0.045]"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="min-w-0 truncate font-mono text-xs text-ink-secondary">
+                          {signature.hash}
+                        </p>
+                        <Badge tone={tone.tone}>{tone.label}</Badge>
+                      </div>
+                      <div className="mt-2 flex items-center gap-3">
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-overlay" aria-hidden>
+                          <div
+                            className={
+                              'h-full rounded-full ' +
+                              (tone.tone === 'danger'
+                                ? 'bg-danger/70'
+                                : tone.tone === 'warning'
+                                  ? 'bg-warning/70'
+                                  : 'bg-ink-muted/50')
+                            }
+                            style={{ width: `${Math.min(100, Math.max(3, signature.score))}%` }}
+                          />
+                        </div>
+                        <span className="shrink-0 text-[11px] tabular-nums text-ink-muted">
+                          {signature.category}, seen {signature.count}×
+                        </span>
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
+
+        <Card className="xl:col-span-5">
+          <CardHeader
+            title="What needs attention"
+            description="Derived from the loaded failures and stored diagnoses."
+          />
+          {loadingFeed || diagnosesQuery.isLoading ? (
+            <div className="space-y-2 px-5 pb-5">
+              {Array.from({ length: 2 }).map((_, index) => (
+                <Skeleton key={index} className="h-11 w-full" />
+              ))}
+            </div>
+          ) : attention.length === 0 ? (
+            <EmptyState
+              title="Nothing needs attention"
+              description="No repeating signature, recent failure or dominant category is recorded for this workspace yet."
+            />
+          ) : (
+            <ul className="divide-y divide-hairline/70">
+              {attention.map((item) => (
+                <li key={item.id}>
+                  <Link
+                    to={item.to}
+                    className="group flex items-start gap-3 px-5 py-3 transition-colors duration-fast ease-standard hover:bg-accent/[0.045]"
+                  >
+                    <span
+                      aria-hidden
+                      className={
+                        'mt-1.5 inline-block h-1.5 w-1.5 shrink-0 ' +
+                        (item.tone === 'danger'
+                          ? 'bg-danger'
+                          : item.tone === 'warning'
+                            ? 'bg-warning'
+                            : item.tone === 'info'
+                              ? 'bg-info'
+                              : item.tone === 'success'
+                                ? 'bg-success'
+                                : 'bg-ink-muted')
+                      }
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-medium text-ink">{item.title}</span>
+                      <span className="mt-0.5 block truncate text-xs text-ink-muted">
+                        {item.detail}
+                      </span>
+                    </span>
+                    <ArrowUpRight
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-faint transition-transform duration-fast ease-standard motion-safe:group-hover:-translate-y-0.5"
+                      aria-hidden
+                    />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+
+      {/* Recent activity last: the raw feed behind the verdict. */}
+      <div className="mt-4">
+        <Card>
           <CardHeader
             title="Recent failures"
             description="Newest first, from the repositories in this workspace."
@@ -610,86 +771,12 @@ const OverviewPage: React.FC = () => {
             loading={loadingFeed}
             empty={
               <EmptyState
+                icon={<HopperEmptyMark />}
                 title="No failures recorded yet"
                 description="Hopper has not stored a workflow failure for these repositories. Failures appear here once the GitHub App delivers a completed failing run."
               />
             }
           />
-        </Card>
-
-        <Card className="xl:col-span-4">
-          <CardHeader
-            title={
-              <span className="inline-flex items-center gap-1.5">
-                Repeat offenders
-                <ContextualHelp
-                  title={CONTEXTUAL_HELP_COPY.failureSignature.title}
-                  body={CONTEXTUAL_HELP_COPY.failureSignature.body}
-                />
-              </span>
-            }
-            description="Signatures seen more than once deserve the attention first."
-            actions={
-              <Link
-                to={ROUTES.trends}
-                className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
-              >
-                View reliability
-                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
-              </Link>
-            }
-          />
-          {diagnosesQuery.isLoading ? (
-            <div className="space-y-2 px-5 pb-5">
-              {Array.from({ length: 3 }).map((_, index) => (
-                <Skeleton key={index} className="h-9 w-full" />
-              ))}
-            </div>
-          ) : signatures.length === 0 ? (
-            <EmptyState
-              title="No signatures yet"
-              description="Signatures are created when a failure is fingerprinted. Run an ad-hoc diagnosis to see one."
-            />
-          ) : (
-            <ul className="divide-y divide-hairline/70">
-              {signatures.map((signature) => {
-                const tone = flakinessLabel(signature.score);
-                return (
-                  <li key={signature.hash}>
-                    <Link
-                      to={ROUTES.investigation(signature.hash)}
-                      className="block px-5 py-3 transition-colors duration-fast ease-standard hover:bg-accent/[0.045]"
-                    >
-                      <div className="flex items-center justify-between gap-3">
-                        <p className="min-w-0 truncate font-mono text-xs text-ink-secondary">
-                          {signature.hash}
-                        </p>
-                        <Badge tone={tone.tone}>{tone.label}</Badge>
-                      </div>
-                      <div className="mt-2 flex items-center gap-3">
-                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-overlay" aria-hidden>
-                          <div
-                            className={
-                              'h-full rounded-full ' +
-                              (tone.tone === 'danger'
-                                ? 'bg-danger/70'
-                                : tone.tone === 'warning'
-                                  ? 'bg-warning/70'
-                                  : 'bg-ink-muted/50')
-                            }
-                            style={{ width: `${Math.min(100, Math.max(3, signature.score))}%` }}
-                          />
-                        </div>
-                        <span className="shrink-0 text-[11px] tabular-nums text-ink-muted">
-                          {signature.category}, seen {signature.count}×
-                        </span>
-                      </div>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
         </Card>
       </div>
 

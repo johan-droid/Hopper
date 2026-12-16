@@ -16,9 +16,9 @@ type ButtonSize = 'sm' | 'md';
  */
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    'border border-accent/70 bg-accent text-accent-contrast hover:bg-accent-bright disabled:border-accent/30 disabled:bg-accent/40',
+    'hop-hard-shadow border border-action bg-action text-action-contrast hover:border-action-hover hover:bg-action-hover disabled:border-action/40 disabled:bg-action/50 disabled:shadow-none',
   secondary:
-    'border border-hairline bg-raised/80 text-ink hover:border-ink-muted/50 hover:bg-overlay disabled:text-ink-muted',
+    'border border-hairline bg-raised text-ink hover:border-ink-muted/50 hover:bg-overlay disabled:text-ink-muted',
   ghost: 'text-ink-secondary hover:bg-overlay/70 hover:text-ink disabled:text-ink-muted',
   danger:
     'border border-danger/70 bg-danger text-canvas hover:bg-danger/90 disabled:border-danger/30 disabled:bg-danger/50',
@@ -196,22 +196,29 @@ export const CardHeader: React.FC<{
 
 export const PageHeader: React.FC<{
   title: string;
-  /** Retained for prop compatibility; suppressed visually per Hallmark Gate 54. */
+  /** Small editorial kicker, e.g. "Field notes / Overview". */
   eyebrow?: string;
   description?: string;
   breadcrumbs?: React.ReactNode;
   actions?: React.ReactNode;
-}> = ({ title, description, breadcrumbs, actions }) => (
-  <header className="mb-6 border-b border-hairline pb-5">
-    {breadcrumbs ? <div className="mb-2 text-xs text-ink-muted">{breadcrumbs}</div> : null}
+}> = ({ title, eyebrow, description, breadcrumbs, actions }) => (
+  <header className="mb-7 border-b border-hairline pb-5">
+    {breadcrumbs ? <div className="mb-3 text-xs text-ink-muted">{breadcrumbs}</div> : null}
+    {eyebrow ? (
+      <p className="mb-2.5 flex items-center gap-2 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-ink-muted">
+        <span aria-hidden className="inline-block h-1.5 w-1.5 bg-action" />
+        {eyebrow}
+      </p>
+    ) : (
+      <span aria-hidden className="mb-2.5 block h-1.5 w-6 bg-action" />
+    )}
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">
-        <span aria-hidden className="mb-2.5 block h-1 w-8 rounded-sm bg-accent" />
-        <h1 className="text-[27px] font-semibold leading-tight tracking-display text-ink sm:text-[32px]">
+        <h1 className="text-[30px] font-semibold leading-[1.08] tracking-display text-ink sm:text-[38px]">
           {title}
         </h1>
         {description ? (
-          <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-ink-secondary">
+          <p className="mt-2.5 max-w-2xl text-sm leading-relaxed text-ink-secondary">
             {description}
           </p>
         ) : null}
@@ -236,7 +243,7 @@ export const Kbd: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 /* -------------------------------------------------------------------------- */
 
 const CONTROL_CLASSES =
-  'w-full rounded-md border border-hairline bg-inset px-3 text-sm text-ink placeholder:text-ink-muted ' +
+  'w-full rounded-md border border-hairline bg-raised px-3 text-sm text-ink placeholder:text-ink-muted ' +
   'transition-[border-color,box-shadow] focus:border-accent focus:outline-none focus-visible:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60';
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(

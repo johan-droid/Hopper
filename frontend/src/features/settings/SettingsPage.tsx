@@ -367,11 +367,11 @@ const SettingsPage: React.FC = () => {
                   className={
                     'flex items-start gap-2.5 rounded-md border px-3 py-2.5 text-left transition-colors duration-fast ease-standard ' +
                     (active
-                      ? 'border-accent bg-accent/10 text-ink'
-                      : 'border-hairline bg-inset/50 text-ink-secondary hover:border-ink-muted/50 hover:bg-overlay/50')
+                      ? 'border-action bg-action/15 text-ink'
+                      : 'border-hairline bg-raised/60 text-ink-secondary hover:border-ink-muted/50 hover:bg-overlay/50')
                   }
                 >
-                  <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${active ? 'text-accent' : 'text-ink-muted'}`} aria-hidden />
+                  <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${active ? 'text-ink' : 'text-ink-muted'}`} aria-hidden />
                   <div>
                     <p className="text-xs font-medium text-ink">{option.label}</p>
                     <p className="text-[11px] text-ink-muted">{option.description}</p>

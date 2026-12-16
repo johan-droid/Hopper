@@ -41,14 +41,14 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
           <Topbar onOpenMobileNav={() => setMobileNavOpen(true)} />
           <main
             id="main-content"
-            className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 md:px-6 lg:px-8 lg:py-8"
+            className="mx-auto w-full max-w-[1560px] flex-1 px-4 py-7 md:px-7 lg:px-9 lg:py-9"
           >
             <MotionPage routeKey={location.pathname}>
               {children ?? <Outlet />}
             </MotionPage>
           </main>
-          <footer className="mt-auto border-t border-hairline px-4 py-3.5 md:px-6">
-            <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
+          <footer className="mt-auto border-t border-hairline px-4 py-3.5 md:px-7 lg:px-9">
+            <div className="mx-auto flex w-full max-w-[1560px] flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
               <span className="inline-flex items-center gap-2">
                 <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />
                 Hopper field guide: CI failure diagnosis

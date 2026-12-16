@@ -96,7 +96,7 @@ test.describe('Authenticated route behaviour', () => {
 
     await page.goto('/app/trends');
     await expect(page.getByRole('heading', { level: 1, name: 'Reliability' })).toBeVisible();
-    await expect(page.getByText('Sampled events')).toBeVisible();
+    await expect(page.getByText('Sampled events', { exact: true })).toBeVisible();
     await expect(page.getByText('acme-eng/core-api')).toBeVisible();
     await expect(page.getByText('Pass rate (sampled)')).toBeVisible();
     await expect(page.getByText('Distinct categories')).toBeVisible();

@@ -382,7 +382,7 @@ const RepositoriesPage: React.FC = () => {
               sortDirection: sortDirection('state'),
               cell: (repository) => (
                 <span className="inline-flex items-center gap-1.5 text-xs text-ink-secondary">
-                  <StatusDot tone={repository.is_active ? 'success' : 'neutral'} />
+                  <StatusDot tone="neutral" className={repository.is_active ? 'bg-lh-moss' : undefined} />
                   {repository.is_active ? 'Active' : 'Inactive'}
                 </span>
               ),

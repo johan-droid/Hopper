@@ -159,8 +159,9 @@ const InvestigationPage: React.FC = () => {
           />
         ) : (
           <div className="space-y-4">
-            <Card className="p-5">
-              <div className="flex flex-wrap items-start justify-between gap-4">
+            {/* 1. Failure identity */}
+            <Card className="overflow-hidden">
+              <div className="flex flex-wrap items-start justify-between gap-4 p-5">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge tone={flakinessLabel(signature.flakinessScore).tone === 'danger' ? 'danger' : flakinessLabel(signature.flakinessScore).tone === 'warning' ? 'warning' : 'neutral'}>
@@ -169,96 +170,136 @@ const InvestigationPage: React.FC = () => {
                     <Badge tone="neutral" mono>
                       {signature.errorCategory}
                     </Badge>
-                    <Badge tone="accent">{signature.sameShaRetryPasses} same-SHA passes</Badge>
+                    <Badge tone="neutral">{signature.sameShaRetryPasses} same-SHA passes</Badge>
                   </div>
-                  <h2 className="mt-2 break-words text-base font-semibold text-ink">
+                  <h2 className="mt-2.5 break-words text-lg font-semibold tracking-display text-ink">
                     {signature.testIdentifier || signature.normalizedTemplate}
                   </h2>
-                  <div className="mt-1.5 flex items-center gap-1.5 text-xs text-ink-muted">
-                    <span className="font-mono">{signature.signatureHash.slice(0, 40)}…</span>
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">
+                    <span className="break-all font-mono">{signature.signatureHash.slice(0, 40)}…</span>
                     <CopyButton value={signature.signatureHash} label="Copy hash" />
                   </div>
                 </div>
-                <dl className="grid grid-cols-3 gap-3 text-center">
+                <dl className="grid grid-cols-3 gap-2.5 text-center">
                   {[
                     ['Seen', signature.totalOccurrences],
                     ['On default branch', signature.mainBranchOccurrences],
                     ['PRs affected', signature.uniquePrsAffected],
                   ].map(([label, value]) => (
                     <div key={String(label)} className="surface-inset rounded-md px-3 py-2">
-                      <dt className="text-[11px] font-medium text-ink-muted">{label}</dt>
-                      <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-ink">{value}</dd>
+                      <dt className="text-[10px] font-medium leading-tight text-ink-muted">{label}</dt>
+                      <dd className="mt-1 font-mono text-base font-semibold tabular-nums text-ink">{value}</dd>
                     </div>
                   ))}
                 </dl>
               </div>
             </Card>
 
-            <div className="grid gap-4 lg:grid-cols-2">
-              <Card>
-                <CardHeader title="Diagnosis" description="Stored root cause and next check." />
-                <div className="space-y-4 px-5 pb-5">
-                  <div>
-                    <p className="text-xs font-medium text-ink-secondary">Root cause clues</p>
-                    <p className="mt-1 text-sm leading-relaxed text-ink">
-                      {signature.cachedRootCause ?? 'No diagnosis has been stored for this signature yet.'}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium text-ink-secondary">Suggested next check</p>
-                    <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
-                      {signature.cachedNextCheck ?? 'Run the failing job locally and compare the log excerpt below.'}
-                    </p>
-                  </div>
+            {/* 2–3. Root-cause verdict, provenance and confidence. Kept separate from observed evidence. */}
+            <Card variant="elevated" className="overflow-hidden border-l-4 border-l-action">
+              <CardHeader
+                title="Root-cause verdict"
+                description="An inference from the stored diagnosis, not an observed fact. Verified run evidence follows below."
+                actions={
+                  signature.cachedRootCause ? (
+                    <Badge tone="accent">AI hypothesis</Badge>
+                  ) : (
+                    <Badge tone="neutral">No diagnosis yet</Badge>
+                  )
+                }
+              />
+              <div className="grid gap-5 px-5 pb-5 pt-4 lg:grid-cols-[1.6fr_1fr]">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-ink-secondary">Root cause clues</p>
+                  <p className="mt-1.5 text-base leading-relaxed text-ink">
+                    {signature.cachedRootCause ?? 'No diagnosis has been stored for this signature yet.'}
+                  </p>
                   {!signature.cachedRootCause ? (
-                    <InlineNotice tone="neutral">
-                      A diagnosis is generated the next time this signature is processed.
-                    </InlineNotice>
+                    <div className="mt-3">
+                      <InlineNotice tone="neutral">
+                        A diagnosis is generated the next time this signature is processed.
+                      </InlineNotice>
+                    </div>
                   ) : null}
                 </div>
-              </Card>
+                <dl className="grid content-start gap-2 rounded-md border border-hairline bg-inset/40 px-3.5 py-3 text-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-ink-muted">Provenance</dt>
+                    <dd className="text-ink-secondary">Stored signature diagnosis</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-ink-muted">Flakiness score</dt>
+                    <dd className="font-mono tabular-nums text-ink">{signature.flakinessScore}%</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-ink-muted">Occurrences</dt>
+                    <dd className="font-mono tabular-nums text-ink">{signature.totalOccurrences}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-ink-muted">Same-SHA retry passes</dt>
+                    <dd className="font-mono tabular-nums text-ink">{signature.sameShaRetryPasses}</dd>
+                  </div>
+                  <p className="border-t border-hairline pt-2 text-[11px] leading-relaxed text-ink-muted">
+                    AI output is treated as a hypothesis. Log excerpts below are the verified record.
+                  </p>
+                </dl>
+              </div>
+            </Card>
 
-              <Card>
-                <CardHeader
-                  title="Cross-run evidence"
-                  description={`First seen ${formatDate(signature.firstSeenAt)}, last seen ${formatRelativeTime(signature.lastSeenAt)}`}
-                />
-                <ul className="divide-y divide-hairline">
-                  {signature.crossRunTimeline.length === 0 ? (
-                    <li>
-                      <EmptyState title="No occurrences stored" description="This signature has no run history." />
+            {/* 4. Observed facts: cross-run occurrences with their log excerpts. */}
+            <Card>
+              <CardHeader
+                title="Cross-run evidence"
+                description={`Observed run occurrences. First seen ${formatDate(signature.firstSeenAt)}, last seen ${formatRelativeTime(signature.lastSeenAt)}`}
+              />
+              <ul className="divide-y divide-hairline">
+                {signature.crossRunTimeline.length === 0 ? (
+                  <li>
+                    <EmptyState title="No occurrences stored" description="This signature has no run history." />
+                  </li>
+                ) : (
+                  signature.crossRunTimeline.slice(0, 6).map((item, index) => (
+                    <li key={`${item.githubRunId}-${index}`} className="px-5 py-3">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <GitCommit className="h-3 w-3 text-ink-muted" aria-hidden />
+                        <span className="font-mono text-ink">{item.commitSha.slice(0, 8)}</span>
+                        <span className="text-ink-muted">{item.branch}</span>
+                        {item.prNumber ? (
+                          <span className="flex items-center gap-0.5 text-ink-muted">
+                            <GitPullRequest className="h-3 w-3" aria-hidden />#{item.prNumber}
+                          </span>
+                        ) : null}
+                        {item.id ? (
+                          <Link
+                            to={ROUTES.failure(item.id)}
+                            className="text-accent hover:underline"
+                          >
+                            Inspect failure
+                          </Link>
+                        ) : null}
+                        <span className="ml-auto text-ink-muted">{formatRelativeTime(item.failedAt)}</span>
+                      </div>
+                      <pre className="surface-inset mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-words rounded p-2.5 font-mono text-[11px] leading-relaxed text-ink-secondary">
+                        {item.sanitizedLogSnippet}
+                      </pre>
                     </li>
-                  ) : (
-                    signature.crossRunTimeline.slice(0, 6).map((item, index) => (
-                      <li key={`${item.githubRunId}-${index}`} className="px-5 py-3">
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <GitCommit className="h-3 w-3 text-ink-muted" aria-hidden />
-                          <span className="font-mono text-ink">{item.commitSha.slice(0, 8)}</span>
-                          <span className="text-ink-muted">{item.branch}</span>
-                          {item.prNumber ? (
-                            <span className="flex items-center gap-0.5 text-ink-muted">
-                              <GitPullRequest className="h-3 w-3" aria-hidden />#{item.prNumber}
-                            </span>
-                          ) : null}
-                          {item.id ? (
-                            <Link
-                              to={ROUTES.failure(item.id)}
-                              className="text-accent hover:underline"
-                            >
-                              Inspect failure
-                            </Link>
-                          ) : null}
-                          <span className="ml-auto text-ink-muted">{formatRelativeTime(item.failedAt)}</span>
-                        </div>
-                        <pre className="surface-inset mt-1.5 max-h-24 overflow-auto whitespace-pre-wrap break-words rounded p-2 font-mono text-[11px] leading-relaxed text-ink-secondary">
-                          {item.sanitizedLogSnippet}
-                        </pre>
-                      </li>
-                    ))
-                  )}
-                </ul>
-              </Card>
-            </div>
+                  ))
+                )}
+              </ul>
+            </Card>
+
+            {/* 5. Recommended next check, after evidence. */}
+            <Card>
+              <CardHeader
+                title="Recommended next check"
+                description="Suggested by the stored diagnosis. Confirm against the log evidence before acting."
+              />
+              <div className="px-5 pb-5">
+                <p className="text-sm leading-relaxed text-ink-secondary">
+                  {signature.cachedNextCheck ?? 'Run the failing job locally and compare the log excerpt above.'}
+                </p>
+              </div>
+            </Card>
           </div>
         )
       ) : null}
@@ -376,7 +417,7 @@ const InvestigationPage: React.FC = () => {
       ) : null}
 
       {activeResult ? (
-        <Card variant="focus" className="mt-4 overflow-hidden" data-tour="diagnose-result">
+        <Card variant="focus" className="mt-4 overflow-hidden border-l-4 border-l-action" data-tour="diagnose-result">
           <CardHeader
             title="Diagnosis result"
             description={`Fingerprint ${activeResult.signatureHash.slice(0, 32)}…`}

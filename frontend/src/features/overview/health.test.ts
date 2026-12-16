@@ -54,7 +54,7 @@ describe('computeHealthSummary', () => {
     expect(summary.topCategories).toEqual([]);
   });
 
-  it('scores a quiet, improving workspace as calm', () => {
+  it('scores a quiet, improving workspace as healthy', () => {
     const summary = computeHealthSummary({
       failures: [
         failure({ id: 'old1', failedAt: new Date(NOW.getTime() - 20 * DAY).toISOString() }),
@@ -70,11 +70,11 @@ describe('computeHealthSummary', () => {
     expect(summary.trend).toBe('improving');
     expect(summary.recentCount).toBe(1);
     expect(summary.previousCount).toBe(3);
-    expect(summary.verdict.label).toBe('Calm');
+    expect(summary.verdict.label).toBe('Healthy');
     expect(summary.score).toBeGreaterThanOrEqual(80);
   });
 
-  it('scores a worsening, repeating workspace as under pressure', () => {
+  it('scores a worsening, repeating workspace as critical', () => {
     const summary = computeHealthSummary({
       failures: [
         failure({ id: 'new1', failedAt: new Date(NOW.getTime() - 1 * DAY).toISOString() }),
@@ -94,7 +94,7 @@ describe('computeHealthSummary', () => {
 
     expect(summary.trend).toBe('worsening');
     expect(summary.repeatShare).toBeCloseTo(2 / 3);
-    expect(summary.verdict.label).toBe('Under pressure');
+    expect(summary.verdict.label).toBe('Critical');
     expect(summary.score).toBeLessThan(55);
     expect(summary.topCategories[0]).toEqual({ category: 'timeout', count: 2 });
   });
@@ -108,6 +108,6 @@ describe('computeHealthSummary', () => {
     });
 
     expect(summary.trend).toBe('unknown');
-    expect(summary.verdict.label).toBe('Calm');
+    expect(summary.verdict.label).toBe('Healthy');
   });
 });

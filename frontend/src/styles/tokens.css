@@ -24,6 +24,12 @@
   --lh-focus: 47 107 67;
 
   --lh-dur: 200ms;
+
+  /* Action layer: lime is Hopper's primary action fill, always carrying dark
+     forest ink so contrast stays high on both paper and forest surfaces. */
+  --action: 198 222 92;
+  --action-hover: 221 236 166;
+  --action-contrast: 16 32 24;
   /* Chart area wash: quieter on paper so the inset reads as a recessed well. */
   --chart-fill-opacity: 0.28;
   --lh-shadow: 4px 4px 0 rgb(var(--lh-ink) / 0.14);
@@ -100,7 +106,7 @@
   --surface-base: 250 247 238;
   --surface-raised: 255 253 245;
   --surface-overlay: 237 231 213;
-  --surface-inset: 228 223 205;
+  --surface-inset: 241 236 222;
   --surface-glass: 255 253 245;
   --surface-glass-alpha: 0.88;
   --surface-sheen-alpha: 0;
@@ -150,10 +156,14 @@
 }
 
 /* Light console: keep Layer 0 quiet so paper surfaces carry the hierarchy. */
-.light .hop-app-glow,
-.light .hop-app-grid,
+.light .hop-app-glow {
+  opacity: 0.5;
+}
+.light .hop-app-grid {
+  opacity: 0.65;
+}
 .light .bg-radial-vignette {
-  opacity: 0.35;
+  opacity: 0.1;
 }
 
 /* Pixel brand marks swap with the active console theme. */
@@ -186,27 +196,152 @@
     radial-gradient(46% 38% at 92% 2%, rgb(var(--accent) / 0.09) 0%, transparent 62%);
 }
 
+/*
+ * The sidebar is the landing page's forest specimen panel, in both themes:
+ * deep botanical ground, warm paper text, lime as the active pixel marker.
+ * Overriding the semantic tokens on this scope lets every Tailwind utility
+ * already used inside the sidebar (text-ink, bg-overlay, border-hairline, …)
+ * stay readable without a second colour system.
+ */
 .hop-sidebar {
-  background-image: linear-gradient(
-    180deg,
-    rgb(var(--surface-raised) / 0.85) 0%,
-    rgb(var(--surface-base)) 42%
-  );
+  --surface-canvas: 8 18 12;
+  --surface-base: 16 32 24;
+  --surface-raised: 27 56 38;
+  --surface-overlay: 39 78 53;
+  --surface-inset: 10 21 15;
+  --surface-glass: 16 32 24;
+  --text-primary: 246 243 232;
+  --text-secondary: 206 216 200;
+  --text-muted: 166 184 164;
+  --text-faint: 144 164 146;
+  --border-subtle: 246 243 232;
+  --border-subtle-alpha: 0.14;
+  --border-strong-alpha: 0.28;
+  --accent: 198 222 92;
+  --accent-bright: 221 236 166;
+  --accent-deep: 170 194 72;
+  --accent-contrast: 16 32 24;
+  --shadow-ink: 0 0 0;
+  color: rgb(var(--text-primary));
+  background-color: rgb(var(--lh-fern));
+  background-image:
+    linear-gradient(to right, rgb(var(--lh-paper) / 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(var(--lh-paper) / 0.035) 1px, transparent 1px),
+    linear-gradient(180deg, rgb(var(--lh-fern-2)) 0%, rgb(var(--lh-fern)) 46%);
+  background-size: 32px 32px, 32px 32px, 100% 100%;
+  box-shadow: inset -1px 0 0 rgb(var(--lh-lime) / 0.16);
+}
+
+.hop-sidebar ::-webkit-scrollbar-track {
+  background: rgb(var(--lh-fern));
+}
+
+.hop-sidebar ::-webkit-scrollbar-thumb {
+  background: rgb(var(--lh-paper) / 0.24);
+  border-color: rgb(var(--lh-fern));
 }
 
 .hop-topbar {
-  background-color: rgb(var(--surface-base) / 0.9);
+  background-color: rgb(var(--surface-canvas) / 0.9);
 }
 
 .hop-brand-tile {
-  border: 1px solid rgb(var(--border-subtle) / var(--border-strong-alpha));
-  background-color: rgb(var(--surface-inset) / 0.85);
-  box-shadow: 2px 2px 0 rgb(var(--shadow-ink) / 0.28);
+  border: 1px solid rgb(var(--lh-lime) / 0.42);
+  background-color: rgb(var(--lh-fern-2));
+  box-shadow: 2px 2px 0 rgb(0 0 0 / 0.32);
 }
 
 .hop-nav-active {
-  background-color: rgb(var(--accent) / 0.13);
-  box-shadow: inset 2px 0 0 rgb(var(--accent-2));
+  background-color: rgb(var(--lh-fern-3) / 0.85);
+  box-shadow: inset 3px 0 0 rgb(var(--lh-lime));
+}
+
+/*
+ * Workspace health verdict: always a forest surface with paper text. The
+ * local semantic overrides make badges, dividers and interactive helpers
+ * inside the card resolve to the panel palette.
+ */
+.hop-verdict {
+  --surface-canvas: 8 18 12;
+  --surface-base: 16 32 24;
+  --surface-raised: 27 56 38;
+  --surface-overlay: 39 78 53;
+  --surface-inset: 10 21 15;
+  --text-primary: 246 243 232;
+  --text-secondary: 206 216 200;
+  --text-muted: 172 190 170;
+  --text-faint: 150 170 150;
+  --border-subtle: 246 243 232;
+  --border-subtle-alpha: 0.18;
+  --border-strong-alpha: 0.32;
+  --accent: 198 222 92;
+  --accent-bright: 221 236 166;
+  --accent-contrast: 16 32 24;
+  color: rgb(var(--text-primary));
+  background-color: rgb(var(--lh-fern));
+  background-image:
+    linear-gradient(to right, rgb(var(--lh-paper) / 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(var(--lh-paper) / 0.04) 1px, transparent 1px),
+    radial-gradient(60% 80% at 88% 0%, rgb(var(--lh-moss) / 0.38) 0%, transparent 66%),
+    linear-gradient(180deg, rgb(var(--lh-fern-2)) 0%, rgb(var(--lh-fern)) 78%);
+  background-size: 32px 32px, 32px 32px, 100% 100%, 100% 100%;
+  border-color: rgb(var(--lh-lime) / 0.28);
+  box-shadow: var(--lh-shadow-dark);
+}
+
+html[data-theme='dark'] .hop-verdict {
+  background-color: rgb(var(--lh-fern-2));
+  background-image:
+    linear-gradient(to right, rgb(var(--lh-paper) / 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(var(--lh-paper) / 0.035) 1px, transparent 1px),
+    radial-gradient(60% 80% at 88% 0%, rgb(var(--lh-moss) / 0.3) 0%, transparent 66%),
+    linear-gradient(180deg, rgb(var(--lh-fern-3) / 0.55) 0%, rgb(var(--lh-fern-2)) 82%);
+  background-size: 32px 32px, 32px 32px, 100% 100%, 100% 100%;
+  border-color: rgb(var(--lh-lime) / 0.22);
+  box-shadow: var(--shadow-e3);
+}
+
+/*
+ * Recessed log / evidence well: a forest surface with paper text in both
+ * themes, matching the log tail on the landing page.
+ */
+.surface-inset,
+.hop-log-surface {
+  --surface-canvas: 8 18 12;
+  --surface-base: 12 24 17;
+  --surface-raised: 27 56 38;
+  --surface-overlay: 39 78 53;
+  --surface-inset: 8 18 12;
+  --text-primary: 243 241 229;
+  --text-secondary: 206 216 200;
+  --text-muted: 160 176 160;
+  --text-faint: 140 158 144;
+  --border-subtle: 236 232 213;
+  --border-subtle-alpha: 0.16;
+  --accent: 198 222 92;
+  --accent-bright: 221 236 166;
+  --accent-contrast: 16 32 24;
+  color: rgb(var(--text-primary));
+  background-color: rgb(var(--surface-inset));
+  background-image:
+    linear-gradient(to right, rgb(var(--lh-paper) / 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(var(--lh-paper) / 0.025) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* Restrained hard-shadow used by printed controls (buttons, tiles). */
+.hop-hard-shadow {
+  box-shadow: 2px 2px 0 rgb(var(--shadow-ink) / 0.22);
+}
+
+html[data-theme='dark'] .hop-hard-shadow {
+  box-shadow: 2px 2px 0 rgb(0 0 0 / 0.4);
+}
+
+/* Branded focus ring on paper / forest, never lime on paper text. */
+.hop-focus-lime:focus-visible {
+  outline: 2px solid rgb(var(--lh-lime));
+  outline-offset: 2px;
 }
 
 .hop-field-rule {

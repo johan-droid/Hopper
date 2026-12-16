@@ -102,7 +102,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
   const detailLabel = resolveDetailLabel(location.pathname);
 
   return (
-    <header className="hop-topbar sticky top-0 z-layer-shell flex h-14 items-center gap-2 border-b border-hairline px-3 backdrop-blur-xl md:gap-3 md:px-5">
+    <header className="hop-topbar sticky top-0 z-layer-shell flex h-14 items-center gap-2 border-b border-hairline px-3 backdrop-blur-xl md:gap-2.5 md:px-5">
       <IconButton label="Open navigation" className="md:hidden" onClick={onOpenMobileNav}>
         <Menu className="h-4 w-4" aria-hidden />
       </IconButton>
@@ -144,7 +144,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
         type="button"
         data-tour="command-palette-button"
         onClick={() => setCommandPaletteOpen(true)}
-        className="flex h-8 items-center gap-2 rounded-md border border-hairline bg-inset px-2.5 text-xs text-ink-muted transition-[color,border-color,background-color] duration-fast ease-standard hover:border-ink-muted/50 hover:bg-overlay/60 hover:text-ink"
+        className="flex h-8 items-center gap-2 rounded-md border border-hairline bg-raised/70 px-2.5 text-xs text-ink-muted transition-[color,border-color,background-color] duration-fast ease-standard hover:border-ink-muted/50 hover:bg-overlay hover:text-ink"
       >
         <Search className="h-3.5 w-3.5" aria-hidden />
         <span className="sr-only">Open command palette</span>
@@ -156,7 +156,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
       </button>
 
       <Tooltip label={statusLabel}>
-        <div className="hidden items-center gap-1.5 rounded-md border border-hairline bg-raised/70 px-2.5 py-1 text-xs text-ink-secondary sm:flex">
+        <div className="hidden items-center gap-1.5 rounded-md border border-hairline bg-raised/70 px-2.5 py-1 text-[11px] font-medium text-ink-secondary sm:flex">
           <StatusDot tone={statusTone} pulse={healthLoading} />
           <span className="hidden lg:inline">{statusLabel}</span>
         </div>

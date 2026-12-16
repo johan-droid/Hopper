@@ -8,7 +8,7 @@ import { useCreateWorkspaceMutation, useFeedbackCapabilitiesQuery } from '../../
 import { Button, IconButton, Input, Spinner } from '../ui/primitives';
 import { NativeModal } from '../ui/NativeModal';
 import { MotionDropdown } from '../ui/motion';
-import { HopperMark } from '../../features/marketing/brand';
+import { HopperBadge } from '../../features/marketing/brand';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
 import { GUIDANCE_IDS } from '../../features/onboarding/tourDefinitions';
 import {
@@ -126,7 +126,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
       >
         <div
           className={cn(
-            'flex h-14 items-center justify-between gap-2 border-b border-hairline px-3',
+            'flex h-16 items-center justify-between gap-2 border-b border-hairline px-3',
             collapsed && 'md:justify-center md:gap-1 md:px-1.5'
           )}
         >
@@ -139,9 +139,8 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
             )}
             onClick={onCloseMobile}
           >
-            <span className="hop-brand-tile flex h-8 w-8 shrink-0 items-center justify-center rounded-md">
-              <HopperMark variant="dark" className="hop-mark-dark h-[18px] w-[18px]" />
-              <HopperMark variant="light" className="hop-mark-light h-[18px] w-[18px]" />
+            <span className="hop-brand-tile flex h-9 w-9 shrink-0 items-center justify-center rounded-[4px]">
+              <HopperBadge className="h-7 w-7 [image-rendering:pixelated]" />
             </span>
             <span
               className={cn(
@@ -149,11 +148,11 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                 collapsed && 'md:w-0 md:overflow-hidden md:opacity-0'
               )}
             >
-              <span className="block truncate text-sm font-semibold leading-tight tracking-display text-ink">
+              <span className="block truncate text-[15px] font-semibold leading-tight tracking-display text-ink">
                 Hopper
               </span>
-              <span className="block truncate text-[10px] font-medium leading-tight text-ink-muted">
-                Field console
+              <span className="block truncate font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-ink-muted">
+                Field guide
               </span>
             </span>
           </NavLink>
@@ -411,7 +410,10 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                   collapsed && 'md:h-0 md:mb-0 md:overflow-hidden md:opacity-0'
                 )}
               >
-                <span className="text-[11px] font-medium text-ink-muted">{group.label}</span>
+                <span aria-hidden className="inline-block h-1.5 w-1.5 shrink-0 bg-lh-lime" />
+                <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-ink-muted">
+                  {group.label}
+                </span>
                 <span aria-hidden className="hop-field-rule h-px flex-1 opacity-70" />
               </div>
               <ul className="space-y-0.5">
@@ -437,12 +439,18 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                       >
                         {({ isActive }) => (
                           <>
+                            {isActive ? (
+                              <span
+                                aria-hidden
+                                className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 bg-lh-lime"
+                              />
+                            ) : null}
                             <Icon
                               className={cn(
-                                'h-4 w-4 shrink-0 transition-[color,transform] duration-fast ease-standard',
+                                'h-4 w-4 shrink-0 transition-colors duration-fast ease-standard',
                                 isActive
-                                  ? 'text-accent'
-                                  : 'text-ink-muted group-hover:text-ink-secondary motion-safe:group-hover:translate-x-[1px]'
+                                  ? 'text-lh-lime'
+                                  : 'text-ink-muted group-hover:text-ink-secondary'
                               )}
                               aria-hidden
                             />
@@ -519,8 +527,8 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
           )}
         >
           <span className="flex items-center gap-1.5">
-            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent-2" />
-            Hopper Field Console
+            <span aria-hidden className="h-1.5 w-1.5 bg-lh-lime" />
+            Hopper Field Guide
           </span>
           <span className="rounded-sm border border-hairline bg-overlay/60 px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
             ⌘K
