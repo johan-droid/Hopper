@@ -15,8 +15,8 @@ describe('Database Migrations', () => {
     const result = await runMigrations(executor, process.cwd());
 
     expect(result.applied).toBe(true);
-    // 26 migration files + 1 post-pass runtime-role credential probe (M4-01).
-    expect(executed).toHaveLength(27);
+    // 27 migration files + 1 post-pass runtime-role credential probe (M4-01).
+    expect(executed).toHaveLength(28);
     expect(executed[9]).toContain('hopper_job_queue');
     expect(executed[9]).toContain('hopper_claim_jobs');
     expect(executed[10]).toContain('0011_denormalize_workspace_id_and_leaf_rls.sql');
@@ -57,6 +57,11 @@ describe('Database Migrations', () => {
     expect(executed[25]).toContain('0026_remove_payment_columns.sql');
     expect(executed[25]).toContain('DROP COLUMN IF EXISTS stripe_customer_id');
     expect(executed[25]).toContain('DROP COLUMN IF EXISTS stripe_subscription_id');
+    expect(executed[26]).toContain('0027_webhook_delivery_state_machine.sql');
+    expect(executed[26]).toContain('hopper_begin_webhook_delivery');
+    expect(executed[26]).toContain('hopper_fail_webhook_delivery');
+    expect(executed[26]).toContain('hopper_complete_webhook_delivery');
+    expect(executed[26]).toContain('dead_lettered');
     expect(executed[13]).toContain('ai_circuit_breakers');
     expect(executed[0]).toContain('CREATE TABLE IF NOT EXISTS organizations');
     expect(executed[1]).toContain('CREATE INDEX CONCURRENTLY IF NOT EXISTS');

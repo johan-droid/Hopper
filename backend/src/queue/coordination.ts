@@ -31,6 +31,36 @@ export interface CoordinationHealth {
   error?: string;
 }
 
+export type WebhookDeliveryState =
+  | 'received'
+  | 'processing'
+  | 'completed'
+  | 'retryable_failed'
+  | 'dead_lettered';
+
+export interface WebhookDeliveryClaim {
+  accepted: boolean;
+  state: WebhookDeliveryState;
+  leaseToken: string | null;
+  attempts: number;
+  reason: string;
+}
+
+export interface BeginWebhookDeliveryOptions {
+  source?: string;
+  leaseSeconds?: number;
+  maxAttempts?: number;
+}
+
+export interface FailWebhookDeliveryOptions {
+  maxAttempts?: number;
+  /** FALSE refunds the attempt (transient backpressure must not burn budget). */
+  consumeAttempt?: boolean;
+}
+
+export const WEBHOOK_DELIVERY_MAX_ATTEMPTS = 5;
+export const WEBHOOK_DELIVERY_LEASE_SECONDS = 60;
+
 export interface CoordinationBackend {
   readonly kind: 'postgres' | 'memory';
   checkTenantRateLimit(
@@ -39,6 +69,17 @@ export interface CoordinationBackend {
     windowSeconds?: number
   ): Promise<{ allowed: boolean; remaining: number }>;
   claimWebhookDelivery(deliveryId: string, ttlSeconds?: number): Promise<boolean>;
+  beginWebhookDelivery(
+    deliveryId: string,
+    options?: BeginWebhookDeliveryOptions
+  ): Promise<WebhookDeliveryClaim>;
+  completeWebhookDelivery(deliveryId: string, leaseToken: string): Promise<boolean>;
+  failWebhookDelivery(
+    deliveryId: string,
+    leaseToken: string,
+    error: string,
+    options?: FailWebhookDeliveryOptions
+  ): Promise<WebhookDeliveryState | 'lease_lost'>;
   acquireDiagnosisLock(
     repoId: string,
     fingerprintHash: string,
@@ -100,11 +141,84 @@ export class PostgresCoordination implements CoordinationBackend {
   async claimWebhookDelivery(deliveryId: string): Promise<boolean> {
     // Fail closed: if we cannot prove a delivery is new, the caller returns 5xx
     // so GitHub retries instead of us double-processing the event.
+    // Legacy single-shot claim; ingress uses the state machine below.
     const res = await this.db.query<{ claimed: boolean }>(
       `SELECT hopper_claim_webhook_delivery($1, 'github') AS claimed`,
       [deliveryId]
     );
     return Boolean(res.rows[0]?.claimed);
+  }
+
+  async beginWebhookDelivery(
+    deliveryId: string,
+    options: BeginWebhookDeliveryOptions = {}
+  ): Promise<WebhookDeliveryClaim> {
+    const leaseToken = `lease-${crypto.randomUUID()}`;
+    const res = await this.db.query<{
+      accepted: boolean;
+      state: WebhookDeliveryState;
+      lease_token: string | null;
+      attempts: number;
+      reason: string;
+    }>(
+      `SELECT out_accepted AS accepted,
+              out_state AS state,
+              out_lease_token AS lease_token,
+              out_attempts AS attempts,
+              out_reason AS reason
+         FROM hopper_begin_webhook_delivery($1, $2, $3, $4, $5)`,
+      [
+        deliveryId,
+        options.source || 'github',
+        leaseToken,
+        options.leaseSeconds ?? WEBHOOK_DELIVERY_LEASE_SECONDS,
+        options.maxAttempts ?? WEBHOOK_DELIVERY_MAX_ATTEMPTS,
+      ]
+    );
+    const row = res.rows[0];
+    if (!row) {
+      return {
+        accepted: false,
+        state: 'received',
+        leaseToken: null,
+        attempts: 0,
+        reason: 'no_result',
+      };
+    }
+    return {
+      accepted: Boolean(row.accepted),
+      state: row.state,
+      leaseToken: row.accepted ? row.lease_token || leaseToken : null,
+      attempts: Number(row.attempts ?? 0),
+      reason: row.reason,
+    };
+  }
+
+  async completeWebhookDelivery(deliveryId: string, leaseToken: string): Promise<boolean> {
+    const res = await this.db.query<{ completed: boolean }>(
+      `SELECT hopper_complete_webhook_delivery($1, $2) AS completed`,
+      [deliveryId, leaseToken]
+    );
+    return Boolean(res.rows[0]?.completed);
+  }
+
+  async failWebhookDelivery(
+    deliveryId: string,
+    leaseToken: string,
+    error: string,
+    options: FailWebhookDeliveryOptions = {}
+  ): Promise<WebhookDeliveryState | 'lease_lost'> {
+    const res = await this.db.query<{ state: WebhookDeliveryState | 'lease_lost' }>(
+      `SELECT hopper_fail_webhook_delivery($1, $2, $3, $4, $5) AS state`,
+      [
+        deliveryId,
+        leaseToken,
+        error,
+        options.maxAttempts ?? WEBHOOK_DELIVERY_MAX_ATTEMPTS,
+        options.consumeAttempt !== false,
+      ]
+    );
+    return res.rows[0]?.state || 'lease_lost';
   }
 
   async acquireDiagnosisLock(
@@ -207,7 +321,17 @@ export class PostgresCoordination implements CoordinationBackend {
 export class InMemoryCoordination implements CoordinationBackend {
   readonly kind = 'memory' as const;
 
-  private deliveries = new Map<string, number>();
+  private deliveries = new Map<
+    string,
+    {
+      state: WebhookDeliveryState;
+      attempts: number;
+      leaseToken: string | null;
+      leaseExpiresAt: number | null;
+      lastError?: string;
+      updatedAt: number;
+    }
+  >();
   private rateWindows = new Map<string, { windowStart: number; count: number }>();
   private locks = new Map<string, { token: string; expiresAt: number; reportId?: string }>();
   private processed = new Set<string>();
@@ -237,11 +361,138 @@ export class InMemoryCoordination implements CoordinationBackend {
   async claimWebhookDelivery(deliveryId: string, ttlSeconds = 86400): Promise<boolean> {
     const now = Date.now();
     const existing = this.deliveries.get(deliveryId);
-    if (existing && existing > now) {
+    if (existing) {
+      if (existing.state === 'completed' || existing.state === 'dead_lettered') {
+        return false;
+      }
+      if (existing.state === 'processing' && existing.leaseExpiresAt && existing.leaseExpiresAt > now) {
+        return false;
+      }
+    }
+    this.deliveries.set(deliveryId, {
+      state: 'processing',
+      attempts: 1,
+      leaseToken: buildToken(),
+      leaseExpiresAt: now + ttlSeconds * 1000,
+      updatedAt: now,
+    });
+    return true;
+  }
+
+  async beginWebhookDelivery(
+    deliveryId: string,
+    options: BeginWebhookDeliveryOptions = {}
+  ): Promise<WebhookDeliveryClaim> {
+    const now = Date.now();
+    const leaseMs = Math.max(1, options.leaseSeconds ?? WEBHOOK_DELIVERY_LEASE_SECONDS) * 1000;
+    const maxAttempts = Math.max(1, options.maxAttempts ?? WEBHOOK_DELIVERY_MAX_ATTEMPTS);
+    const existing = this.deliveries.get(deliveryId);
+
+    if (!existing) {
+      const leaseToken = buildToken();
+      this.deliveries.set(deliveryId, {
+        state: 'processing',
+        attempts: 1,
+        leaseToken,
+        leaseExpiresAt: now + leaseMs,
+        updatedAt: now,
+      });
+      return {
+        accepted: true,
+        state: 'processing',
+        leaseToken,
+        attempts: 1,
+        reason: 'claimed',
+      };
+    }
+
+    const leaseExpired =
+      existing.state === 'processing' &&
+      existing.leaseExpiresAt !== null &&
+      existing.leaseExpiresAt <= now;
+
+    if (existing.state === 'received' || existing.state === 'retryable_failed' || leaseExpired) {
+      if (existing.attempts >= maxAttempts) {
+        existing.state = 'dead_lettered';
+        existing.leaseToken = null;
+        existing.leaseExpiresAt = null;
+        existing.updatedAt = now;
+        return {
+          accepted: false,
+          state: 'dead_lettered',
+          leaseToken: null,
+          attempts: existing.attempts,
+          reason: 'dead_lettered',
+        };
+      }
+      const leaseToken = buildToken();
+      existing.state = 'processing';
+      existing.attempts += 1;
+      existing.leaseToken = leaseToken;
+      existing.leaseExpiresAt = now + leaseMs;
+      existing.lastError = undefined;
+      existing.updatedAt = now;
+      return {
+        accepted: true,
+        state: 'processing',
+        leaseToken,
+        attempts: existing.attempts,
+        reason: 'claimed',
+      };
+    }
+
+    if (existing.state === 'processing') {
+      return {
+        accepted: false,
+        state: 'processing',
+        leaseToken: null,
+        attempts: existing.attempts,
+        reason: 'in_flight',
+      };
+    }
+
+    return {
+      accepted: false,
+      state: existing.state,
+      leaseToken: null,
+      attempts: existing.attempts,
+      reason: existing.state,
+    };
+  }
+
+  async completeWebhookDelivery(deliveryId: string, leaseToken: string): Promise<boolean> {
+    const existing = this.deliveries.get(deliveryId);
+    if (!existing || existing.state !== 'processing' || existing.leaseToken !== leaseToken) {
       return false;
     }
-    this.deliveries.set(deliveryId, now + ttlSeconds * 1000);
+    existing.state = 'completed';
+    existing.leaseToken = null;
+    existing.leaseExpiresAt = null;
+    existing.lastError = undefined;
+    existing.updatedAt = Date.now();
     return true;
+  }
+
+  async failWebhookDelivery(
+    deliveryId: string,
+    leaseToken: string,
+    error: string,
+    options: FailWebhookDeliveryOptions = {}
+  ): Promise<WebhookDeliveryState | 'lease_lost'> {
+    const existing = this.deliveries.get(deliveryId);
+    if (!existing || existing.state !== 'processing' || existing.leaseToken !== leaseToken) {
+      return 'lease_lost';
+    }
+    const maxAttempts = Math.max(1, options.maxAttempts ?? WEBHOOK_DELIVERY_MAX_ATTEMPTS);
+    if (options.consumeAttempt === false) {
+      existing.attempts = Math.max(0, existing.attempts - 1);
+    }
+    existing.lastError = error;
+    existing.leaseToken = null;
+    existing.leaseExpiresAt = null;
+    existing.state = existing.attempts >= maxAttempts ? 'dead_lettered' : 'retryable_failed';
+    existing.updatedAt = Date.now();
+    return existing.state;
   }
 
   async acquireDiagnosisLock(
@@ -301,11 +552,20 @@ export class InMemoryCoordination implements CoordinationBackend {
     return { isHealthy: true, latencyMs: 0, backend: 'memory' };
   }
 
-  async prune(): Promise<number> {
+  async prune(retentionHours = 24): Promise<number> {
     const now = Date.now();
+    const retentionMs = Math.max(1, retentionHours) * 60 * 60 * 1000;
     let pruned = 0;
-    for (const [key, expiresAt] of this.deliveries) {
-      if (expiresAt <= now) {
+    for (const [key, delivery] of this.deliveries) {
+      const activeProcessing =
+        delivery.state === 'processing' &&
+        delivery.leaseExpiresAt !== null &&
+        delivery.leaseExpiresAt > now;
+      if (activeProcessing) continue;
+      const stale =
+        delivery.state === 'processing' ||
+        now - delivery.updatedAt >= retentionMs;
+      if (stale) {
         this.deliveries.delete(key);
         pruned++;
       }
@@ -367,6 +627,26 @@ export function checkTenantRateLimit(
 
 export function claimWebhookDelivery(deliveryId: string, ttlSeconds?: number): Promise<boolean> {
   return getCoordination().claimWebhookDelivery(deliveryId, ttlSeconds);
+}
+
+export function beginWebhookDelivery(
+  deliveryId: string,
+  options?: BeginWebhookDeliveryOptions
+): Promise<WebhookDeliveryClaim> {
+  return getCoordination().beginWebhookDelivery(deliveryId, options);
+}
+
+export function completeWebhookDelivery(deliveryId: string, leaseToken: string): Promise<boolean> {
+  return getCoordination().completeWebhookDelivery(deliveryId, leaseToken);
+}
+
+export function failWebhookDelivery(
+  deliveryId: string,
+  leaseToken: string,
+  error: string,
+  options?: FailWebhookDeliveryOptions
+): Promise<WebhookDeliveryState | 'lease_lost'> {
+  return getCoordination().failWebhookDelivery(deliveryId, leaseToken, error, options);
 }
 
 export function acquireDiagnosisLock(

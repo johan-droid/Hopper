@@ -70,7 +70,7 @@ describe('GitHub Webhook Gateway & Auth', () => {
 
       const second = await send();
       expect(second.status).toBe(200);
-      expect(await second.json()).toEqual({ status: 'duplicate_ignored' });
+      expect(await second.json()).toMatchObject({ status: 'duplicate_ignored', state: 'completed' });
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

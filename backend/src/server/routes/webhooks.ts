@@ -6,17 +6,27 @@
  *   - The route does not accept a user JWT.
  *
  * Delivery model (GitHub):
- *   1. Validate signature and deduplicate the delivery.
+ *   1. Validate signature, then claim the delivery through the state machine
+ *      (`hopper_webhook_deliveries`): received -> processing with a lease.
+ *      Completed or dead-lettered deliveries reject replays; an in-flight
+ *      duplicate is acknowledged without doing the work twice.
  *   2. Process installation and repository lifecycle events.
  *   3. Validate complete identity chain without fabricated identifiers in production.
  *   4. Durably enqueue the job in PostgreSQL (idempotent on job + attempt).
- *   5. Publish to Vercel Queues for immediate push delivery.
- *   6. Only acknowledge once durably persisted.
+ *   5. On success mark the delivery `completed`; on transient failure (rate
+ *      limit, enqueue failure, handler error) release the lease as
+ *      `retryable_failed` so GitHub's retry with the same delivery id is
+ *      processed instead of being swallowed as a duplicate.
  */
 
 import { Router, Request, Response } from 'express';
 import { verifyGitHubWebhookSignature } from '../../lib/github/app-auth.js';
-import { checkTenantRateLimit, claimWebhookDelivery } from '../../queue/coordination.js';
+import {
+  checkTenantRateLimit,
+  beginWebhookDelivery,
+  completeWebhookDelivery,
+  failWebhookDelivery,
+} from '../../queue/coordination.js';
 import { enqueueWorkflowJob } from '../../queue/ci-queue.js';
 import { WorkflowJobEventData } from '../../queue/types.js';
 import { processWorkflowJob } from '../../workers/processors/workflow-job.processor.js';
@@ -57,20 +67,56 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
       return res.status(401).json({ error: 'Invalid HMAC-SHA256 signature' });
     }
 
-    // Replay deduplication on the GitHub delivery id.
+    // Delivery state machine: claim with a processing lease before any work.
     const deliveryId = req.headers['x-github-delivery'] as string | undefined;
+    let leaseToken: string | null = null;
+
     if (deliveryId) {
       try {
-        const isNewDelivery = await claimWebhookDelivery(deliveryId);
-        if (!isNewDelivery) {
-          return res.status(200).json({ status: 'duplicate_ignored' });
+        const claim = await beginWebhookDelivery(deliveryId, { source: 'github' });
+        if (!claim.accepted) {
+          if (claim.reason === 'in_flight') {
+            return res.status(202).json({
+              status: 'duplicate_in_progress',
+              state: claim.state,
+            });
+          }
+          return res.status(200).json({
+            status: 'duplicate_ignored',
+            state: claim.state,
+          });
         }
+        leaseToken = claim.leaseToken;
       } catch (err: any) {
         // Fail closed: without a dedup guarantee we ask GitHub to retry.
         console.error(`[GitHub] Delivery dedup unavailable: ${err.message}`);
-        return res.status(503).json({ error: 'Delivery deduplication unavailable' });
+        return res.status(503).json({
+          error: 'Delivery deduplication unavailable',
+          retryable: true,
+        });
       }
     }
+
+    const completeDelivery = async () => {
+      if (!deliveryId || !leaseToken) return;
+      try {
+        const completed = await completeWebhookDelivery(deliveryId, leaseToken);
+        if (!completed) {
+          console.warn(`[GitHub] Delivery ${deliveryId} lease lost before completion`);
+        }
+      } catch (err: any) {
+        console.error(`[GitHub] Failed to mark delivery ${deliveryId} completed: ${err.message}`);
+      }
+    };
+
+    const failDelivery = async (reason: string, consumeAttempt = true) => {
+      if (!deliveryId || !leaseToken) return;
+      try {
+        await failWebhookDelivery(deliveryId, leaseToken, reason, { consumeAttempt });
+      } catch (err: any) {
+        console.error(`[GitHub] Failed to release delivery ${deliveryId}: ${err.message}`);
+      }
+    };
 
     const payload = req.body;
 
@@ -82,20 +128,26 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
       try {
         if (action === 'created') {
           await syncService.handleInstallationCreated(payload, req.ip);
+          await completeDelivery();
           return res.status(200).json({ status: 'processed', event: 'installation', action });
         } else if (action === 'deleted') {
           await syncService.handleInstallationDeleted(payload, req.ip);
+          await completeDelivery();
           return res.status(200).json({ status: 'processed', event: 'installation', action });
         } else if (action === 'suspend') {
           await syncService.handleInstallationSuspended(payload, req.ip);
+          await completeDelivery();
           return res.status(200).json({ status: 'processed', event: 'installation', action });
         } else if (action === 'unsuspend') {
           await syncService.handleInstallationUnsuspended(payload, req.ip);
+          await completeDelivery();
           return res.status(200).json({ status: 'processed', event: 'installation', action });
         }
+        await completeDelivery();
         return res.status(200).json({ status: 'ignored', reason: `Unhandled installation action: ${action}` });
       } catch (err: any) {
         console.error(`[GitHub] Error processing installation.${action}: ${err.message}`);
+        await failDelivery(err.message);
         return res.status(500).json({ error: 'Failed to process installation lifecycle event' });
       }
     }
@@ -105,14 +157,18 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
       try {
         if (action === 'added') {
           await syncService.handleRepositoriesAdded(payload, req.ip);
+          await completeDelivery();
           return res.status(200).json({ status: 'processed', event: 'installation_repositories', action });
         } else if (action === 'removed') {
           await syncService.handleRepositoriesRemoved(payload, req.ip);
+          await completeDelivery();
           return res.status(200).json({ status: 'processed', event: 'installation_repositories', action });
         }
+        await completeDelivery();
         return res.status(200).json({ status: 'ignored', reason: `Unhandled installation_repositories action: ${action}` });
       } catch (err: any) {
         console.error(`[GitHub] Error processing installation_repositories.${action}: ${err.message}`);
+        await failDelivery(err.message);
         return res.status(500).json({ error: 'Failed to process installation_repositories event' });
       }
     }
@@ -124,6 +180,7 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
     const isRunCompleted = eventName === 'workflow_run' && payload?.action === 'completed';
 
     if (!isJobCompleted && !isRunCompleted) {
+      await completeDelivery();
       return res.status(200).json({
         status: 'ignored',
         reason: 'Not a completed CI workflow_job or workflow_run event',
@@ -134,6 +191,7 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
       (payload.workflow_job?.conclusion || payload.workflow_run?.conclusion) as 'failure' | 'success';
 
     if (conclusion !== 'failure' && conclusion !== 'success') {
+      await completeDelivery();
       return res.status(200).json({ status: 'ignored', reason: `Ignored conclusion: ${conclusion}` });
     }
 
@@ -149,6 +207,7 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
 
     // In strict/production mode, strictly require authentic identity parameters without fallback fabrication
     if (isProduction && (!installationId || !orgLogin || !repoFullName || !commitSha)) {
+      await completeDelivery();
       return res.status(422).json({
         error: 'Unprocessable Entity',
         message: 'Missing required GitHub identity fields (installation.id, organization.login, repository.full_name, commit_sha)',
@@ -160,12 +219,14 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
       try {
         const org = await orgRepo.findByGithubInstallationId(installationId);
         if (org && org.installation_status === 'suspended') {
+          await completeDelivery();
           return res.status(200).json({
             status: 'ignored',
             reason: 'Organization installation is suspended',
           });
         }
         if (org && org.installation_status === 'deleted') {
+          await completeDelivery();
           return res.status(200).json({
             status: 'ignored',
             reason: 'Organization installation has been uninstalled/deleted',
@@ -178,6 +239,9 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
 
     const rateCheck = await checkTenantRateLimit(orgLogin, 120, 60);
     if (!rateCheck.allowed) {
+      // Transient backpressure: release the lease without consuming an attempt
+      // so GitHub's retry of this same delivery id is accepted again.
+      await failDelivery('rate_limited', false);
       return res.status(429).json({
         error: 'Too Many Requests',
         message: 'Tenant webhook rate limit exceeded (120 req/min). Please try again shortly.',
@@ -210,8 +274,18 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
 
     // Explicit synchronous mode is a local debugging affordance only.
     if (req.query.sync === 'true' && process.env.NODE_ENV !== 'production') {
-      const syncResult = await processWorkflowJob(eventData);
-      return res.status(200).json(syncResult);
+      try {
+        const syncResult = await processWorkflowJob(eventData);
+        await completeDelivery();
+        return res.status(200).json(syncResult);
+      } catch (err: any) {
+        console.error(`[GitHub] Synchronous processing failed: ${err.message}`);
+        await failDelivery(err.message);
+        return res.status(500).json({
+          error: 'Synchronous processing failed',
+          retryable: true,
+        });
+      }
     }
 
     // 2. Durable enqueue. A throw here means the event is not safely persisted.
@@ -220,6 +294,7 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
       enqueued = await enqueueWorkflowJob(eventData);
     } catch (err: any) {
       console.error(`[GitHub] Durable enqueue failed: ${err.message}`);
+      await failDelivery(err.message);
       return res.status(503).json({
         error: 'Event could not be durably queued',
         retryable: true,
@@ -227,6 +302,8 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
     }
 
     const published = enqueued.transport.published;
+
+    await completeDelivery();
 
     return res.status(202).json({
       status: enqueued.duplicate ? 'already_queued' : 'queued',
