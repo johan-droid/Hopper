@@ -59,6 +59,16 @@ describe('Production queue consumer wiring', () => {
     expect(drainSchedules).toHaveLength(1);
     const [, schedule] = drainSchedules[0];
     expect(schedule.schedule).toMatch(CRON_EXPRESSION);
+    // Vercel Hobby schedules apply a fixed 15-minute jitter window and reject
+    // cadences shorter than 15 minutes (`schedules_jitter_exceeds_cadence`).
+    const expr = String(schedule.schedule).trim();
+    const minuteField = expr.split(/\s+/)[0];
+    const stepMatch = minuteField.match(/^\*\/(\d+)$/);
+    if (stepMatch) {
+      expect(Number(stepMatch[1])).toBeGreaterThanOrEqual(15);
+    } else {
+      expect(minuteField).not.toBe('*');
+    }
     // The route accepts any method, but a POST matches the documented default
     // and never depends on Vercel's GET fallback.
     expect(schedule.requestMethod).toBe('POST');

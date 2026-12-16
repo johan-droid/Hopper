@@ -12,7 +12,7 @@
   },
   "schedules": {
     "queue-drain": {
-      "schedule": "*/5 * * * *",
+      "schedule": "*/15 * * * *",
       "path": "/api/cron/queue-drain",
       "requestMethod": "POST"
     }
