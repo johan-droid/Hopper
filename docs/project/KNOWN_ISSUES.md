@@ -38,6 +38,7 @@
 | **ISSUE-034** | HIGH | Database / Seed | `seed.sql` still inserted dropped commercial quota columns after `0028` | **RESOLVED** | Removed `monthly_run_limit` / `runs_used_this_period` from seed; `free-product.test.ts` now scans `seed.sql`; verified against live PostgreSQL |
 | **ISSUE-035** | HIGH | Security / Database | Production remote PostgreSQL could connect without TLS when `sslmode` was omitted | **RESOLVED** | `resolveDatabaseSslConfig` now requires TLS for all non-loopback hosts in production; loopback only for local production-parity runs; `db-tls.test.ts` cases 9/11 |
 | **ISSUE-036** | LOW | Dependencies | Unused packages (`chalk`, `@vercel/node`, `@supabase/ssr`, `dompurify`, `@types/dompurify`) | **RESOLVED** | Removed after import/build usage audit; lockfile updated; lint/tests/build pass |
+| **ISSUE-037** | HIGH | Frontend / Product Model | Public landing page still advertised paid tiers (Pro $9, Team $29, Compare plans) after billing removal | **RESOLVED** | Replaced tier grid with a single free-product panel, updated nav/footer/FAQ copy, extended `free-product.test.ts` copy guard, and refreshed landing visual snapshots |
 | **LIMIT-001** | LOW | Deployment | Vercel Hobby cron jitter and 15-minute minimum cadence | **ACTIVE** | `schedules.queue-drain` runs `POST /api/cron/queue-drain` every 15 minutes (`*/15 * * * *`); no live production invocation is verified without credentials |
 | **LIMIT-002** | LOW | Queue | PostgreSQL Outbox Dead-Letter Inspection | **RESOLVED** | Dead-letter table `hopper_job_dead_letters` + retry/dead-letter transitions verified in `queue-lifecycle.test.ts` |
 | **LIMIT-003** | LOW | Dev / CI | Local Offline Runs Rely on Mock AI by Default | **ACTIVE** | By design; live keys optional |
@@ -157,6 +158,11 @@
 ### ISSUE-032: Orchestrator Test Suite Dead Since Redis Removal & Stale Lock Leak
 - **Symptom:** `scripts/local/tests/test-orchestrator.mjs` imported the removed `checkRedisHealth` export, so the ESM module failed at load and no orchestrator regression tests could run. `stop.mjs` also left `orchestrator.lock` behind when the lock owner had been SIGKILLed (`releaseLock()` only removes its own lock).
 - **Verification:** Suite rebuilt without Redis references and extended with bounded-execution, cancellation, and readiness regressions (`npm run test:local`, wired into CI `quality-gate`); `stop.mjs` now removes stale locks whose owner PID is dead. `npm run test:local` 43/43; stale lock cleanup covered by Test 17, `AbortSignal` cancellation by Test 18, `waitForCondition` timeout by Test 19, and `validate.mjs` `SIGINT` shutdown by Test 20.
+
+### ISSUE-037: Landing Page Still Advertised Paid Tiers
+- **Symptom:** After backend billing removal the public landing page still rendered Hobby/Pro/Team pricing (`$9`/`$29` per user/month), a "Compare plans" CTA, and FAQ copy about Team/Enterprise plans. Visual snapshot review caught it.
+- **Resolution:** `pricing.tsx` now renders one free-product panel (`$0`, no checkout/payment), nav/footer links say "Free" instead of "Pricing", the secondary CTA is "Read the FAQ", FAQ copy no longer references Team/Enterprise plans, and `free-product.test.ts` rejects the removed pricing phrases.
+- **Verification:** `marketing.spec.ts`, `visual.spec.ts` (landing snapshot updated intentionally), full Playwright suite 146 passed / 4 skipped.
 
 ### ISSUE-034: Seed Broke After Commercial Quota Column Removal
 - **Symptom:** `backend/supabase/seed.sql` inserted `monthly_run_limit` and `runs_used_this_period`, which migration `0028` dropped. `migrate --seed` failed on PostgreSQL 16 with `column "monthly_run_limit" of relation "organizations" does not exist`.

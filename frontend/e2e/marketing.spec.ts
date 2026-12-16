@@ -56,7 +56,7 @@ test.describe('marketing motion & interactions', () => {
     // Wait for hydration to settle, then scroll like a visitor would.
     const pricingHeading = page.locator('#pricing h2').first();
     await pricingHeading.scrollIntoViewIfNeeded();
-    await expect(page.locator('#pricing').getByText('Pays for itself the first week.')).toBeVisible();
+    await expect(page.locator('#pricing').getByText('Free for every developer.')).toBeVisible();
     // The reveal completed: the heading is fully opaque (it starts at 0).
     await expect
       .poll(() => pricingHeading.evaluate((el) => getComputedStyle(el).opacity))

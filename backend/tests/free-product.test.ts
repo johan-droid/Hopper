@@ -8,7 +8,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // CI action, and the diagnosis benchmark intentionally contains sample logs
 // from arbitrary user code.
 const FORBIDDEN =
-  /\bstripe\b|\bbilling\b|\bsubscription\b|checkout\.stripe\.com|price_id|customer_id|paid_plan|pro_dev|Upgrade to Pro|monthly_run_limit|runs_used_this_period|billing_period_reset_at/i;
+  /\bstripe\b|\bbilling\b|\bsubscription\b|checkout\.stripe\.com|price_id|customer_id|paid_plan|pro_dev|Upgrade to Pro|monthly_run_limit|runs_used_this_period|billing_period_reset_at|compare plans|per user\s*\/\s*month|pays for itself the first week/i;
 // Diagnosis fixtures may quote arbitrary user code; Supabase auth uses the
 // generic word "subscription" for its auth-state listener.
 const FIXTURES = /github\/log-fetcher\.ts|auth\/useSession\.ts/i;

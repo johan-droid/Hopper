@@ -16,7 +16,7 @@ const FAQS = [
   },
   {
     q: 'Which AI models?',
-    a: 'A multi-provider gateway routes diagnoses across Groq (primary), NVIDIA NIM (secondary), Anthropic Claude and OpenAI, with circuit breakers and a deterministic local fallback. Team plans add priority failover and atomic budget quotas.',
+    a: 'A multi-provider gateway routes diagnoses across Groq (primary), NVIDIA NIM (secondary), Anthropic Claude and OpenAI, with circuit breakers, bounded retries, an internal AI spend budget, and a deterministic local fallback.',
   },
   {
     q: 'Will it spam our pull requests?',
@@ -24,7 +24,7 @@ const FAQS = [
   },
   {
     q: 'Can I self-host?',
-    a: 'The pipeline runs on Postgres 16 with pgvector and a Node.js worker, with no Redis and no external broker. Enterprise and Team deployments can run the full stack in your own infrastructure.',
+    a: 'The pipeline runs on Postgres 16 with pgvector and a Node.js worker, with no Redis and no external broker. You can run the full stack in your own infrastructure.',
   },
 ];
 

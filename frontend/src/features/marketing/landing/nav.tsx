@@ -10,7 +10,7 @@ const NAV_LINKS = [
   { label: 'How it works', href: '#how-it-works' },
   { label: 'Capabilities', href: '#capabilities' },
   { label: 'Security', href: '#security' },
-  { label: 'Pricing', href: '#pricing' },
+  { label: 'Free', href: '#pricing' },
   { label: 'FAQ', href: '#faq' },
 ];
 

@@ -12,7 +12,7 @@ const FOOTER_LINKS = [
       { label: 'How it works', href: '#how-it-works' },
       { label: 'Capabilities', href: '#capabilities' },
       { label: 'Security', href: '#security' },
-      { label: 'Pricing', href: '#pricing' },
+      { label: 'Free', href: '#pricing' },
       { label: 'FAQ', href: '#faq' },
     ],
   },
@@ -56,8 +56,8 @@ export function CtaFooter() {
                 <a href="/signup" className="lh-btn lh-btn-dark w-full sm:w-auto">
                   Start free with GitHub
                 </a>
-                <a href="#pricing" className="lh-btn lh-btn-outline-dark w-full sm:w-auto">
-                  Compare plans
+                <a href="#faq" className="lh-btn lh-btn-outline-dark w-full sm:w-auto">
+                  Read the FAQ
                 </a>
               </div>
             </Reveal>
