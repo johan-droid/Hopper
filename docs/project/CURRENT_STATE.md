@@ -52,6 +52,18 @@ The local development environment is 100% self-contained (requiring only Postgre
 > `localStorage` (`hopper_auth_theme`) and, where the View Transitions API is
 > available and motion is allowed, reveals the new theme as a circle growing from
 > the button; reduced motion switches instantly. `:root --accent` is untouched.
+>
+> **Theme & visual remediation (December 16, 2026):** `useResolvedTheme()` now
+> returns the SSR-stable value until mount, removing the React #418 hydration
+> mismatch that fired on `/login` and `/signup` under a light OS appearance.
+> The theme control was extracted to `marketing/ThemeToggle.tsx` and is shared
+> by the auth gateway and the landing navigation; `.hop-landing` now carries
+> `data-theme`, so its dark-band/native-UI tokens and `color-scheme` follow the
+> stored preference. The landing keeps its paper field-guide identity in both
+> themes. Light console ambient layers are dimmed and the chart fill is softer
+> (`--chart-fill-opacity`). The single theme store remains `hopper.ui` — the
+> earlier `hopper_auth_theme` key is retired and never reintroduced. See
+> `docs/design/HOPPER_DESIGN_SYSTEM.md` §11.
 
 > **Layered UI transformation (December 5, 2026):** the frontend was rebuilt on
 > an explicit depth ladder (ambient → structure → surfaces → focus → floating →
@@ -129,16 +141,16 @@ The local development environment is 100% self-contained (requiring only Postgre
 - **Backend Test Suite (`npm test`):**
   - Test runner: Vitest v5.1.2
   - Result: **56 passed (56 test files)**
-  - Test count: **403 passed (403 tests)**
-  - Duration: ~41.1s
+  - Test count: **404 passed (404 tests)**
+  - Duration: ~34.5s
 - **Frontend Test Suite (`npm run test:frontend`):**
   - Test runner: Vitest v5.1.2
-  - Result: **8 passed (8 test files)**
-  - Test count: **65 passed (65 tests)**
-  - Duration: ~0.7s
+  - Result: **9 passed (9 test files)**
+  - Test count: **76 passed (76 tests)**
+  - Duration: ~1.3s
 - **End-to-End Suite (`npm --prefix frontend run test:e2e`):**
   - Runner: Playwright (desktop 1440×900 + mobile 390×844 projects, production build via `next start`)
-  - Result: **119 passed, 1 skipped** (desktop-only skip) — public routes, auth (including legacy-token purge), marketing motion, app shell, 13-stage onboarding tours, multi-viewport dashboard sweep, feedback/admin/notifications, full-stack settings/billing/members/failure/telemetry, route-level populated/empty/error/sign-out coverage (`route-coverage.spec.ts`), URL-backed state & motion (`url-state-and-motion.spec.ts`), Light/Dark/System theme & async sync (`experience-acceptance.spec.ts`), axe WCAG A/AA scans (`a11y.spec.ts`), motion suite, visual baselines
+  - Result: **140 passed, 4 skipped** (skips are documented bounds) — public routes, auth (including legacy-token purge), marketing motion, app shell, 13-stage onboarding tours, multi-viewport dashboard sweep, feedback/admin/notifications, full-stack settings/billing/members/failure/telemetry, route-level populated/empty/error/sign-out coverage (`route-coverage.spec.ts`), URL-backed state & motion (`url-state-and-motion.spec.ts`), Light/Dark/System theme & async sync (`experience-acceptance.spec.ts`), axe WCAG A/AA scans (`a11y.spec.ts`), motion suite, visual baselines
   - Baseline stability: Inter and JetBrains Mono are self-hosted through `next/font/local`, so screenshot metrics no longer depend on host fontconfig. Earlier CI runs failed only because the uninstalled `Inter` fell back to a wider host font.
 
 ### 3.3 Environment Preflight (`npm run doctor`)

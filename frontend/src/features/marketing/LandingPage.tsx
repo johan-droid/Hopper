@@ -1,3 +1,6 @@
+'use client';
+
+import { useResolvedTheme } from '../../lib/theme';
 import { LandingNav } from './landing/nav';
 import { LandingHero } from './landing/hero';
 import { ProblemSection } from './landing/problem';
@@ -14,8 +17,12 @@ import { CtaFooter } from './landing/cta-footer';
  * its tokens to this route; the authenticated app keeps the shared system.
  */
 export default function LandingPage() {
+  const resolvedTheme = useResolvedTheme();
   return (
-    <div className="hop-landing min-h-screen bg-lh-paper text-lh-ink antialiased">
+    <div
+      className="hop-landing min-h-screen bg-lh-paper text-lh-ink antialiased"
+      data-theme={resolvedTheme}
+    >
       <LandingNav />
       <main>
         <LandingHero />

@@ -31,6 +31,12 @@ export function getSystemPrefersDark(): boolean {
 export function useResolvedTheme(): ResolvedTheme {
   const theme = useUiStore((state) => state.theme);
   const [prefersDark, setPrefersDark] = useState<boolean>(getSystemPrefersDark);
+  // SSR has no OS preference and resolves to dark. Hold that same value for the
+  // first client render so theme-dependent attributes and labels hydrate
+  // identically; resolve the real preference once mounted.
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => setMounted(true), []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -43,5 +49,5 @@ export function useResolvedTheme(): ResolvedTheme {
     return () => media.removeEventListener('change', onChange);
   }, []);
 
-  return resolveTheme(theme, prefersDark);
+  return mounted ? resolveTheme(theme, prefersDark) : 'dark';
 }

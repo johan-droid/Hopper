@@ -77,6 +77,55 @@ test.describe('public routes', () => {
     await expect(root).toHaveAttribute('data-theme', 'dark');
   });
 
+  test('landing page follows the stored theme and exposes a theme toggle', async ({ page }) => {
+    await page.addInitScript(() => {
+      if (!localStorage.getItem('hopper.ui')) {
+        localStorage.setItem('hopper.ui', JSON.stringify({ state: { theme: 'light' }, version: 0 }));
+      }
+    });
+    await page.goto('/');
+
+    const surface = page.locator('.hop-landing').first();
+    const scheme = () => surface.evaluate((el) => getComputedStyle(el).colorScheme);
+    await expect(surface).toHaveAttribute('data-theme', 'light');
+    await expect.poll(scheme).toBe('light');
+
+    const openMenu = page.getByRole('button', { name: /open menu/i });
+    if (await openMenu.isVisible()) await openMenu.click();
+    await page.getByRole('button', { name: /switch to black theme/i }).click();
+    await expect(surface).toHaveAttribute('data-theme', 'dark');
+    await expect.poll(scheme).toBe('dark');
+    // The paper field-guide toggle must keep dark ink on the paper surface.
+    await expect
+      .poll(() =>
+        page
+          .getByRole('button', { name: /switch to white theme/i })
+          .evaluate((el) => getComputedStyle(el).color)
+      )
+      .toBe('rgb(61, 78, 66)');
+
+    await page.reload();
+    await expect(surface).toHaveAttribute('data-theme', 'dark');
+  });
+
+  test('auth pages hydrate cleanly under a light OS appearance', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() !== 'error') return;
+      // /api/* stubs are environmental, not client crashes.
+      if (/\/api\//.test(message.location()?.url ?? '')) return;
+      errors.push(message.text());
+    });
+
+    await page.goto('/login');
+    await expect(page.locator('[data-auth-state]')).toHaveAttribute('data-theme', 'light');
+    await expect(page.getByRole('button', { name: /switch to black theme/i })).toBeVisible();
+
+    expect(errors.filter((text) => /#418|hydrat|did not match/i.test(text))).toEqual([]);
+  });
+
   test('theme toggle switches instantly under reduced motion', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/login');

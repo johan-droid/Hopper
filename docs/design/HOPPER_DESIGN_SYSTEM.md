@@ -305,3 +305,84 @@ activity endpoint (Activity is per repository), no repository health/last-sync
 field, billing usage not exposed, profile editing not wired to a validated
 form.
 
+## 11. Theme & visual remediation design (2026-12-16)
+
+### Intent and why
+
+Two verified defects and one unfinished surface prevent the product from
+meeting its own theme contract. Production build and 48 screenshots were clean
+on layout (zero horizontal overflow at 1440/768/390), but browser console after
+a light-theme load of `/login` and `/signup` shows React #418 hydration
+mismatch, and the landing page never responds to the selected theme because its
+`.hop-landing` wrapper has no `data-theme`. The light console ambient/chart
+wash is a lower-severity polish gap. Fix these at their source rather than
+rewriting a mature, token-driven system.
+
+### Goals
+
+- No hydration mismatch in any light/dark/system combination on any route.
+- Landing honors the stored Light/Dark/System preference and exposes the same
+  toggle language as the auth gateway.
+- Light console surfaces form a deliberate canvas → base → raised → overlay
+  ladder with readable contrast; chart wells read as recessed panels, not a
+  muddy wash.
+- No new theme store, no competing token system, no new packages, no change to
+  backend or component public APIs.
+
+### Non-goals / anti-goals
+
+- No deletion of the field-guide landing identity or the forest console.
+- No merge of `tokens.css` into `globals.css`; the cascade is intentional and
+  documented, and merging it is a separate decision with a large blast radius.
+- No weakening of visual/E2E assertions to obtain a green result.
+
+### Constraints
+
+- Single theme source of truth: `useUiStore` (`hopper.ui`), `useResolvedTheme`,
+  and the pre-paint bootstrap script in `app/layout.tsx`.
+- Token cascade: `globals.css` → `tokens.css` → `marketing/tokens.css`.
+- Verification ladder in root `AGENTS.md` §5.2; delivery to `origin/main`.
+
+### Approaches considered
+
+| Approach | Trade-off | Decision |
+| --- | --- | --- |
+| A — consolidate every token layer into one visual language | Removes the documented dual identity; large regression risk | Rejected |
+| B — evidence-driven remediation at the verified root causes | Minimal diff, preserves identity and 105 passing E2E tests | **Selected** |
+| C — redesign/rebuild the system and dashboard | Highest risk, no evidence of need | Rejected |
+
+### The decided how (builder's calls)
+
+1. **Hydration (root cause, one edit).** `useResolvedTheme()` currently seeds
+   `prefersDark` from `getSystemPrefersDark()`, which is `true` on the server
+   and `false` for a light-OS client. Gate the return value on a mounted flag so
+   the server render and the first client render are both the stable SSR value;
+   resolve the real preference after mount. Fixing this in the shared hook
+   corrects every consumer at once (`data-theme`, icons and labels in
+   `AuthScreen`, `Topbar`, `SettingsPage`) instead of patching individual sites.
+2. **Landing theme.** Add `data-theme` to the `.hop-landing` wrapper in
+   `LandingPage` so the existing `.hop-landing[data-theme='dark']` tokens apply.
+   Extract the auth gateway's theme toggle into one shared primitive used by
+   both the landing nav and `AuthScreen`, so both surfaces switch the same way.
+3. **Light console polish.** Reduce the ambient glow/grid/vignette opacity in
+   `.light` and soften the chart inset fill so the light ladder reads as paper
+   surfaces with recessed wells rather than a grey-green wash. Keep the hard
+   print-shadow accent — it is the intended field-guide signature.
+4. **Regression coverage.** Add E2E assertions: landing follows stored theme
+   and has a working toggle; light-OS auth load emits no page/console error.
+   Re-run the full verification ladder and both-theme visual capture.
+5. **Documentation.** Record resolved/fixed issues in
+   `docs/project/CURRENT_STATE.md` and `docs/project/KNOWN_ISSUES.md`.
+
+### Left to the builder
+
+Exact files are to be confirmed by reading the code before editing; no change
+may proceed until this design is approved.
+
+**Status (2026-12-16): implemented.** `useResolvedTheme` is mount-gated; the
+shared `ThemeToggle` serves `/login`, `/signup` and the landing nav;
+`.hop-landing` carries `data-theme`; `.light` ambient layers and the chart fill
+are softened. Ruling: the landing retains its documented paper field-guide
+identity in both themes — `data-theme` flips native UI, dark bands and
+`color-scheme` rather than inverting the whole page.
+

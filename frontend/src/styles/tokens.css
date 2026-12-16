@@ -24,6 +24,8 @@
   --lh-focus: 47 107 67;
 
   --lh-dur: 200ms;
+  /* Chart area wash: quieter on paper so the inset reads as a recessed well. */
+  --chart-fill-opacity: 0.28;
   --lh-shadow: 4px 4px 0 rgb(var(--lh-ink) / 0.14);
   --lh-shadow-lift: 6px 6px 0 rgb(var(--lh-ink) / 0.18);
   --lh-shadow-dark: 4px 4px 0 rgb(0 0 0 / 0.38);
@@ -102,6 +104,7 @@
   --surface-glass: 255 253 245;
   --surface-glass-alpha: 0.88;
   --surface-sheen-alpha: 0;
+  --chart-fill-opacity: 0.16;
 
   --text-primary: 21 33 25;
   --text-secondary: 61 78 66;
@@ -144,6 +147,13 @@
     rgb(var(--shadow-ink) / 0.14) 50%,
     transparent 100%
   );
+}
+
+/* Light console: keep Layer 0 quiet so paper surfaces carry the hierarchy. */
+.light .hop-app-glow,
+.light .hop-app-grid,
+.light .bg-radial-vignette {
+  opacity: 0.35;
 }
 
 /* Pixel brand marks swap with the active console theme. */

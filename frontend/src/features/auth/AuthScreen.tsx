@@ -2,11 +2,10 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { flushSync } from 'react-dom';
-import { Github, Loader2, Moon, Sun } from 'lucide-react';
+import { Github, Loader2 } from 'lucide-react';
 import { HopperBadge, HopperMark } from '../marketing/brand';
+import { ThemeToggle } from '../marketing/ThemeToggle';
 import { initiateGitHubOAuth } from './useSession';
-import { useUiStore } from '../../store/useAppStore';
 import { useResolvedTheme } from '../../lib/theme';
 
 /** Only allow same-site relative redirect targets. */
@@ -55,10 +54,8 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
   const copy = COPY[mode];
   const [phase, setPhase] = useState<AuthPhase>('idle');
   const [error, setError] = useState<string | null>(null);
-  const setTheme = useUiStore((state) => state.setTheme);
   const resolvedTheme = useResolvedTheme();
   const redirectRef = useRef('/app');
-  const toggleRef = useRef<HTMLButtonElement>(null);
   const busy = phase === 'redirecting' || phase === 'exchanging' || phase === 'success';
   const label =
     phase === 'exchanging' ? copy.exchangingCta : phase === 'success' ? copy.successCta : busy ? copy.busyCta : copy.cta;
@@ -110,36 +107,6 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
       });
   }, []);
 
-  const toggleTheme = () => {
-    const next = resolvedTheme === 'light' ? 'dark' : 'light';
-    const apply = () => setTheme(next);
-
-    const doc = document as Document & {
-      startViewTransition?: (update: () => void) => unknown;
-    };
-    if (!doc.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      apply();
-      return;
-    }
-
-    const rect = toggleRef.current?.getBoundingClientRect();
-    if (rect) {
-      const x = rect.left + rect.width / 2;
-      const y = rect.top + rect.height / 2;
-      const radius = Math.hypot(
-        Math.max(x, window.innerWidth - x),
-        Math.max(y, window.innerHeight - y),
-      );
-      const rootStyle = document.documentElement.style;
-      rootStyle.setProperty('--lh-reveal-x', `${x}px`);
-      rootStyle.setProperty('--lh-reveal-y', `${y}px`);
-      rootStyle.setProperty('--lh-reveal-r', `${radius}px`);
-    }
-    doc.startViewTransition(() => {
-      flushSync(apply);
-    });
-  };
-
   const handleSignIn = async () => {
     if (busy) return;
     setError(null);
@@ -151,8 +118,6 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
       setError(err instanceof Error ? err.message : 'Unable to start GitHub OAuth.');
     }
   };
-
-  const isDark = resolvedTheme === 'dark';
 
   return (
     <div
@@ -171,20 +136,7 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
           Hopper
         </Link>
         <div className="flex items-center gap-2 sm:gap-4">
-          <button
-            ref={toggleRef}
-            type="button"
-            onClick={toggleTheme}
-            aria-label={isDark ? 'Switch to white theme' : 'Switch to black theme'}
-            className="inline-flex h-9 items-center justify-center gap-2 rounded-[3px] border border-lh-rule/20 px-2 text-xs font-medium text-lh-on-surface-2 transition-colors duration-fast ease-standard hover:border-lh-rule/45 hover:text-lh-on-surface sm:px-3"
-          >
-            {isDark ? (
-              <Sun className="h-4 w-4 shrink-0" aria-hidden="true" />
-            ) : (
-              <Moon className="h-4 w-4 shrink-0" aria-hidden="true" />
-            )}
-            <span className="hidden sm:inline">{isDark ? 'White theme' : 'Black theme'}</span>
-          </button>
+          <ThemeToggle className="border-lh-rule/20 text-lh-on-surface-2 hover:border-lh-rule/45 hover:text-lh-on-surface" />
           <Link
             href={mode === 'signin' ? '/signup' : '/login'}
             className="text-sm whitespace-nowrap text-lh-on-surface-2 underline decoration-lh-rule/30 underline-offset-4 transition-colors duration-fast hover:text-lh-on-surface hover:decoration-lh-rule"
