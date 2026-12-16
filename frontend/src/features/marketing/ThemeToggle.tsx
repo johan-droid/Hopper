@@ -2,7 +2,7 @@
 
 import { useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { Moon, Sun } from 'lucide-react';
+import { Monitor, Moon, Sun } from 'lucide-react';
 import { useUiStore } from '../../store/useAppStore';
 import { useResolvedTheme } from '../../lib/theme';
 
@@ -13,6 +13,7 @@ import { useResolvedTheme } from '../../lib/theme';
  */
 export function ThemeToggle() {
   const setTheme = useUiStore((state) => state.setTheme);
+  const preference = useUiStore((state) => state.theme);
   const resolvedTheme = useResolvedTheme();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const isDark = resolvedTheme === 'dark';
@@ -44,19 +45,33 @@ export function ThemeToggle() {
   };
 
   return (
-    <button
-      ref={buttonRef}
-      type="button"
-      onClick={toggleTheme}
-      aria-label={isDark ? 'Switch to white theme' : 'Switch to black theme'}
-      className="inline-flex h-9 items-center justify-center gap-2 rounded-[3px] border border-hairline px-2 text-xs font-medium text-ink-secondary transition-colors duration-fast ease-standard hover:border-accent/50 hover:text-ink sm:px-3"
-    >
-      {isDark ? (
-        <Sun className="h-4 w-4 shrink-0" aria-hidden="true" />
-      ) : (
-        <Moon className="h-4 w-4 shrink-0" aria-hidden="true" />
-      )}
-      <span className="hidden sm:inline">{isDark ? 'White theme' : 'Black theme'}</span>
-    </button>
+    <div className="flex items-center gap-2">
+      <button
+        ref={buttonRef}
+        type="button"
+        onClick={toggleTheme}
+        aria-label={isDark ? 'Switch to white theme' : 'Switch to black theme'}
+        className="inline-flex h-9 items-center justify-center gap-2 rounded-[3px] border border-hairline px-2 text-xs font-medium text-ink-secondary transition-colors duration-fast ease-standard hover:border-accent/50 hover:text-ink sm:px-3"
+      >
+        {isDark ? (
+          <Sun className="h-4 w-4 shrink-0" aria-hidden="true" />
+        ) : (
+          <Moon className="h-4 w-4 shrink-0" aria-hidden="true" />
+        )}
+        <span className="hidden sm:inline">{isDark ? 'White theme' : 'Black theme'}</span>
+      </button>
+      <button
+        type="button"
+        aria-label="Use system theme"
+        aria-pressed={preference === 'system'}
+        onClick={() => setTheme('system')}
+        className={`inline-flex h-9 items-center justify-center gap-2 rounded-[3px] border border-hairline px-2 text-xs font-medium text-ink-secondary transition-colors duration-fast ease-standard hover:border-accent/50 hover:text-ink sm:px-3 ${
+          preference === 'system' ? 'bg-accent/10 text-ink' : ''
+        }`}
+      >
+        <Monitor className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className="hidden sm:inline">System</span>
+      </button>
+    </div>
   );
 }

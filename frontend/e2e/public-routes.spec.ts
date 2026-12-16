@@ -132,6 +132,28 @@ test.describe('public routes', () => {
     expect(errors.filter((text) => /#418|hydrat|did not match/i.test(text))).toEqual([]);
   });
 
+  test('public theme control exposes System and follows the OS', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.addInitScript(() => {
+      localStorage.setItem('hopper.ui', JSON.stringify({ state: { theme: 'dark' }, version: 0 }));
+    });
+    await page.goto('/login');
+
+    const systemButton = page.getByRole('button', { name: /use system theme/i });
+    await expect(systemButton).toBeVisible();
+    await systemButton.click();
+    await expect(systemButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+    const stored = await page.evaluate(
+      () => JSON.parse(localStorage.getItem('hopper.ui') || '{}').state?.theme
+    );
+    expect(stored).toBe('system');
+
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  });
+
   test('theme toggle switches instantly under reduced motion', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/login');

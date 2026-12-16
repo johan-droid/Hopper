@@ -386,3 +386,89 @@ are softened. Ruling: the landing retains its documented paper field-guide
 identity in both themes — `data-theme` flips native UI, dark bands and
 `color-scheme` rather than inverting the whole page.
 
+## 12. Final code-review remediation design (2026-12-16)
+
+### Intent and why
+
+The prior remediation fixed hydration and `data-theme` wiring but deliberately
+left the landing paper in dark mode. The final review requires complete
+light/dark coverage on every public and authenticated surface and one genuine
+visual contract between the public pages and the console, while preserving the
+landing's editorial identity. It also requires the production-parity startup/
+shutdown path to be verified by real execution and a leaked test timer to be
+fixed. Audit evidence: dark landing measured identical to light
+(`bg rgb(246,243,232)`, `h1 rgb(21,33,25)`); `test-orchestrator.mjs` child exits
+in 292 ms while its 10 s timeout keeps the suite alive (wall 18.78 s).
+
+### Goals
+
+- Landing/login/signup render a real dark theme: dark forest ground, paper ink,
+  readable borders/focus, brand marks and specimen panels intact.
+- Public and authenticated surfaces resolve the **same semantic token names**
+  (`--surface-*`, `--text-*`, `--border-*`, `--accent`, radii, elevation);
+  the landing keeps its own print-shadow expression of those tokens.
+- Public theme control exposes Light / Dark / System, matching Topbar/Settings,
+  all backed by the single `hopper.ui` store.
+- No improper hardcoded colors; systematic spacing and shared primitives only.
+- Production-parity stack verified by real SIGINT and SIGTERM runs with worker
+  drain, DB-pool close, and zero orphan processes on isolated ports.
+- Leaked timers in process-supervision tests removed with cleanup in `finally`.
+
+### Non-goals / anti-goals
+
+- No wholesale migration of landing to dashboard primitives, no CSS filter
+  inversion, no new dependencies, no second theme store.
+- No weakening of existing E2E/visual assertions to obtain green CI.
+- No deployment, production infra, environment or DB mutation.
+
+### Constraints
+
+- Single theme state: `useUiStore` + `useResolvedTheme` + pre-paint bootstrap.
+- Token cascade: `globals.css` → `tokens.css` → `marketing/tokens.css`.
+- Repo `AGENTS.md` verification ladder and `origin/main` delivery policy.
+- Latest explicit brief authorizes a **read-only** reviewer subagent for
+  independent review; implementation stays single-agent.
+
+### Approaches considered
+
+| Approach | Trade-off | Decision |
+| --- | --- | --- |
+| A — one semantic contract, two expressions | Real dark landing + shared tokens/primitives, preserves identity | **Selected** |
+| B — migrate landing to dashboard primitives | Uniform but destroys editorial identity, high regression risk | Rejected |
+| C — raw ladder flip only | Small diff but leaves two visual contracts and System gap | Rejected |
+
+### The decided how (builder's calls)
+
+1. **Dark landing.** In `.hop-landing[data-theme='dark']` override the raw
+   `--lh-paper*` and `--lh-ink*` ladders to forest/paper values. Remap the
+   intentional paper-on-forest text and borders (`hero.tsx:60`,
+   `diagnosis-demo.tsx:79`, `capabilities.tsx:51,58,63,100`,
+   `cta-footer.tsx:49,52`, `landing.css:31,33,145,160,232-238`) to the stable
+   `--lh-on-panel*` / `--lh-paper-dim` tokens so they stay readable in both
+   themes. Pick the grasshopper mark variant from the resolved theme where the
+   mark sits on a paper surface.
+2. **Semantic contract.** Define common semantic aliases scoped to
+   `.hop-landing` so shared UI primitives and the console consume the same
+   names, with landing-specific values (print hard-shadow, 3px radius) kept as
+   an expression layer. Prefer shared primitives over duplicate styling.
+3. **Theme control.** Extend the shared `ThemeToggle` to expose System in
+   addition to Light/Dark with accessible labels and tests, reusing
+   `THEME_OPTIONS` and the existing store.
+4. **Timer cleanup.** Store timeout handles in `Promise.race` blocks
+   (`test-orchestrator.mjs:442-445`, `live-session-test.mjs:65-68,107`), clear
+   them when the child settles, keep failure semantics, and add a regression
+   assertion on process exit latency.
+5. **Production lifecycle.** Build both targets, verify `.next/BUILD_ID`, run
+   `start-prod.mjs` on isolated ports with a dummy webhook secret, verify
+   frontend/backend/worker/PostgreSQL and a health request, send SIGINT then
+   SIGTERM, verify worker drain, pool close, and zero orphans with `stop.mjs`.
+6. **Verification.** Full `AGENTS.md` §5.2 ladder, both-theme visual captures
+   on desktop/mobile for all scoped routes, independent read-only reviewer
+   pass, then commit and push to `origin/main` and verify CI for that SHA.
+
+### Left to the builder
+
+Exact token names and component call sites are to be confirmed by reading the
+code before each edit; every change follows a failing test where behavior
+changes.
+
