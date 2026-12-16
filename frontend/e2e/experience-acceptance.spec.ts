@@ -81,6 +81,10 @@ test.describe('Outstanding product experience acceptance', () => {
     await page.getByPlaceholder(/search/i).fill('guided tour');
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('tour-spotlight')).toBeVisible();
+    // The palette plays an exit animation; while it is still mounted its own
+    // Escape handler owns the key, so wait for it to close before testing the
+    // tour's Escape handler.
+    await expect(page.getByPlaceholder(/search/i)).toBeHidden();
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('tour-spotlight')).toBeHidden();
 
