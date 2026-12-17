@@ -77,7 +77,11 @@ export async function generateEmbedding(
 ): Promise<number[]> {
   // 2. OpenAI Embeddings
   const apiKey = options.apiKey || process.env.OPENAI_API_KEY;
-  const isMock = !apiKey || apiKey.startsWith('sk-proj-mock') || process.env.AI_PROVIDER === 'mock';
+  const isMock =
+    !apiKey ||
+    apiKey.includes('mock') ||
+    apiKey.includes('placeholder') ||
+    process.env.AI_PROVIDER === 'mock';
 
   if (isMock) {
     return generateDeterministicEmbedding(text);

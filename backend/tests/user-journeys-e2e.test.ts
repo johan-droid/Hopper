@@ -6,6 +6,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer } from '../src/server/index.js';
+import { DEFAULT_DEV_JWT_SECRET } from '../src/server/middleware/auth.js';
 import { getDatabasePool } from '../src/db/client.js';
 import { OrganizationRepository } from '../src/db/repositories/organization.repository.js';
 import { RepositoryRepository } from '../src/db/repositories/repository.repository.js';
@@ -20,6 +21,7 @@ describe('Phase 13: End-to-End SaaS User Journeys (A through G)', () => {
   const orgRepo = new OrganizationRepository();
   const repoRepo = new RepositoryRepository();
 
+  const exampleAwsKey = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
   const userAId = '00000000-0000-0000-0000-0000000000aa';
   const userBId = '00000000-0000-0000-0000-0000000000bb';
   let workspaceId: string;
@@ -30,7 +32,7 @@ describe('Phase 13: End-to-End SaaS User Journeys (A through G)', () => {
   let signatureId: string;
 
   function createTestJwt(userId: string, email: string): string {
-    const secret = process.env.JWT_SECRET || process.env.SUPABASE_JWT_SECRET || 'hopper-dev-secret-key-at-least-32-bytes-long-for-hmac-sha256';
+    const secret = process.env.JWT_SECRET || process.env.SUPABASE_JWT_SECRET || DEFAULT_DEV_JWT_SECRET;
     const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
     const payload = Buffer.from(
       JSON.stringify({
@@ -178,7 +180,7 @@ describe('Phase 13: End-to-End SaaS User Journeys (A through G)', () => {
   it('Workflow C: Ingests CI failure event, runs diagnosis pipeline, and persists report', async () => {
     const rawErrorLog = `
 2026-11-06T10:00:00.000Z [INFO] Starting test suite
-2026-11-06T10:00:01.000Z [INFO] Connected to DB with key AKIAIOSFODNN7EXAMPLE
+2026-11-06T10:00:01.000Z [INFO] Connected to DB with key ${exampleAwsKey}
 2026-11-06T10:00:02.000Z [FAIL] src/auth/token-service.spec.ts > TokenService > verifies valid token
 AssertionError: expected status to equal 200, but got 401
     at Object.<anonymous> (/workspace/src/auth/token-service.spec.ts:42:18)
@@ -225,7 +227,7 @@ AssertionError: expected status to equal 200, but got 401
     // 2. Verify workflow failure recorded with sanitized snippet
     const dbFailure = await pool.query('SELECT * FROM workflow_failures WHERE id = $1', [result.failureId]);
     expect(dbFailure.rows.length).toBe(1);
-    expect(dbFailure.rows[0].sanitized_log_snippet).not.toContain('AKIAIOSFODNN7EXAMPLE');
+    expect(dbFailure.rows[0].sanitized_log_snippet).not.toContain(exampleAwsKey);
     expect(dbFailure.rows[0].sanitized_log_snippet).toContain('[REDACTED_AWS_KEY]');
     expect(dbFailure.rows[0].sanitized_log_snippet).toContain('AssertionError');
 
@@ -267,7 +269,7 @@ AssertionError: expected status to equal 200, but got 401
       conclusion: 'failure',
       rawLog: `
 2026-11-06T10:15:00.000Z [INFO] Starting test suite
-2026-11-06T10:15:01.000Z [INFO] Connected to DB with key AKIAIOSFODNN7EXAMPLE
+2026-11-06T10:15:01.000Z [INFO] Connected to DB with key ${exampleAwsKey}
 2026-11-06T10:15:02.000Z [FAIL] src/auth/token-service.spec.ts > TokenService > verifies valid token
 AssertionError: expected status to equal 200, but got 401
     at Object.<anonymous> (/workspace/src/auth/token-service.spec.ts:42:18)

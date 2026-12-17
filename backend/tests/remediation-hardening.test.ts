@@ -204,7 +204,7 @@ describe('Production Remediation & Architecture Hardening', () => {
       try {
         await expect(
           fetchJobLogStream({
-            installationToken: 'ghs_live_token_simulated_failure',
+            installationToken: 'fixture-github-installation-token-failure',
             repoFullName: 'test-org/test-repo',
             jobId: 999999999,
           })

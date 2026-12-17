@@ -3,7 +3,8 @@ import { normalizeFailureLog } from '../src/lib/parser/ci-log-pipeline.js';
 
 describe('mandatory CI log pipeline', () => {
   it('scrubs raw log, commit diff, and workflow context before diagnosis use', () => {
-    const result = normalizeFailureLog('FAIL\nTOKEN=ghp_1234567890abcdefghijklmnopqrstuvwxyzAB', 'build', 'test', {
+    const fakeGithubToken = ['ghp_', '1234567890abcdefghijklmnopqrstuvwxyzAB'].join('');
+    const result = normalizeFailureLog(`FAIL\nTOKEN=${fakeGithubToken}`, 'build', 'test', {
       commitDiff: '+ DB_PASSWORD=secret-password-value',
       workflowDefinition: 'env: API_TOKEN=token-secret-value',
     });

@@ -9,7 +9,7 @@ import { OrganizationRepository } from '../../db/repositories/organization.repos
 import { RepositoryRepository } from '../../db/repositories/repository.repository.js';
 import { WorkspaceRepository } from '../../db/repositories/workspace.repository.js';
 import { UserProfileRepository } from '../../db/repositories/user-profile.repository.js';
-import { GitHubUserProfile } from './user-auth.js';
+import { GitHubUserProfile, isSyntheticGitHubToken } from './user-auth.js';
 import { GitHubApiClient, GitHubApiError, defaultGitHubApiClient } from './api-client.js';
 import { RequestPriority } from './rate-limiter.js';
 
@@ -119,6 +119,7 @@ export class GitHubSyncService {
       !hasInjectedClient &&
       process.env.NODE_ENV !== 'production' &&
       (!githubToken ||
+        isSyntheticGitHubToken(githubToken) ||
         githubToken.includes('mock') ||
         process.env.AI_PROVIDER === 'mock' ||
         process.env.NODE_ENV === 'test');

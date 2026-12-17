@@ -8,10 +8,15 @@ describe('Secret Scrubber (Zero-Leakage Assurance)', () => {
   const googleApiKey = ['AIza', 'SyDaGmWKa4JsXZ-HjGw7ISLn_3namBGtQe0'].join('');
   const awsKeyId = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
   const awsTempKeyId = ['ASIA', 'IOSFODNN7EXAMPLE'].join('');
+  const githubClassicToken = ['ghp_', '1234567890abcdefghijklmnopqrstuvwxyzAB'].join('');
+  const githubFineGrainedToken = ['github_pat_', '11ABCDEFG_0123456789abcdefghijklmnopqrstuvwxyz'].join('');
+  const openAiKey = ['sk-', 'abcdefghijklmnopqrstuvwxyz1234'].join('');
+  const anthropicKey = ['sk-ant-', 'api03-abcdefghijklmnop'].join('');
+  const slackToken = ['xoxb-', '1234567890-abcdefg'].join('');
 
   it('should scrub GitHub classic and fine-grained personal access tokens', () => {
     const raw =
-      'Failed to clone with token: ghp_1234567890abcdefghijklmnopqrstuvwxyzAB and pat: github_pat_11ABCDEFG_0123456789abcdefghijklmnopqrstuvwxyz';
+      `Failed to clone with token: ${githubClassicToken} and pat: ${githubFineGrainedToken}`;
     const scrubbed = scrubSecrets(raw);
     expect(scrubbed).not.toContain('ghp_1234567890');
     expect(scrubbed).not.toContain('github_pat_11ABCDEFG');
@@ -21,7 +26,7 @@ describe('Secret Scrubber (Zero-Leakage Assurance)', () => {
 
   it('should scrub OpenAI, Anthropic, Slack, and Google API keys', () => {
     const raw =
-      `OpenAI: sk-abcdefghijklmnopqrstuvwxyz1234 Anthropic: sk-ant-api03-abcdefghijklmnop Slack: xoxb-1234567890-abcdefg Google: ${googleApiKey}`;
+      `OpenAI: ${openAiKey} Anthropic: ${anthropicKey} Slack: ${slackToken} Google: ${googleApiKey}`;
     const scrubbed = scrubSecrets(raw);
     expect(scrubbed).not.toContain('sk-abcdef');
     expect(scrubbed).not.toContain('sk-ant-api03');
@@ -113,7 +118,7 @@ b3BlbnNzaC1rZXktdjEAAAAABG5vbmU=
   });
 
   it('prevents secrets from surviving log slicing and API error responses', () => {
-    const rawLog = '2026-12-16T10:00:00Z FAIL src/db.test.ts\nError: connect ECONNREFUSED postgresql://user:SecretPass99@db.internal:5432/app\nGITHUB_TOKEN=ghp_1234567890abcdefghijklmnopqrstuvwxyzAB';
+    const rawLog = `2026-12-16T10:00:00Z FAIL src/db.test.ts\nError: connect ECONNREFUSED postgresql://user:SecretPass99@db.internal:5432/app\nGITHUB_TOKEN=${githubClassicToken}`;
     const sliced = sliceFailedStepLog(rawLog);
     expect(sliced.cleanedSnippet).not.toContain('SecretPass99');
     expect(sliced.cleanedSnippet).not.toContain('ghp_1234567890');

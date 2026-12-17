@@ -117,7 +117,7 @@ describe('GitHub Sync Credential Lifecycle & Durable Async Retry', () => {
 
   it('retains encrypted token on transient 503/429 failure and clears it only after successful retry', async () => {
     const syncRequestId = crypto.randomUUID();
-    const rawToken = 'gho_real_format_transient_test_token';
+    const rawToken = 'fixture-github-oauth-token-transient';
     const encrypted = encryptSecret(rawToken);
 
     await syncRepo.enqueueSyncState({
@@ -183,7 +183,7 @@ describe('GitHub Sync Credential Lifecycle & Durable Async Retry', () => {
 
   it('transitions to reauth_required and clears encrypted token on 401 revoked credential', async () => {
     const syncRequestId = crypto.randomUUID();
-    const encrypted = encryptSecret('gho_revoked_token_123');
+    const encrypted = encryptSecret('fixture-github-oauth-token-revoked');
 
     await syncRepo.enqueueSyncState({
       workspaceId: ownerWorkspaceId,
@@ -217,7 +217,7 @@ describe('GitHub Sync Credential Lifecycle & Durable Async Retry', () => {
 
   it('recovers after simulated worker crash (stale syncing state) and completes on redelivery', async () => {
     const syncRequestId = crypto.randomUUID();
-    const rawToken = 'gho_crash_recovery_token_456';
+    const rawToken = 'fixture-github-oauth-token-recovery';
     await syncRepo.enqueueSyncState({
       workspaceId: ownerWorkspaceId,
       userProfileId: ownerProfileId,
@@ -258,7 +258,7 @@ describe('GitHub Sync Credential Lifecycle & Durable Async Retry', () => {
       workspaceId: ownerWorkspaceId,
       userProfileId: ownerProfileId,
       syncRequestId: req1,
-      encryptedToken: encryptSecret('gho_older_token'),
+      encryptedToken: encryptSecret('fixture-github-oauth-token-older'),
     });
 
     // Newer sync request supersedes req1
@@ -266,7 +266,7 @@ describe('GitHub Sync Credential Lifecycle & Durable Async Retry', () => {
       workspaceId: ownerWorkspaceId,
       userProfileId: ownerProfileId,
       syncRequestId: req2,
-      encryptedToken: encryptSecret('gho_newer_token'),
+      encryptedToken: encryptSecret('fixture-github-oauth-token-newer'),
     });
 
     // Older req1 finishes late — must NOT wipe req2's staged token
@@ -334,7 +334,7 @@ describe('GitHub Sync Credential Lifecycle & Durable Async Retry', () => {
       workspaceId: ownerWorkspaceId,
       userProfileId: ownerProfileId,
       syncRequestId,
-      encryptedToken: encryptSecret('gho_exhaust_retry_token'),
+      encryptedToken: encryptSecret('fixture-github-oauth-token-exhaust-retry'),
     });
 
     const { id } = await store.enqueue({

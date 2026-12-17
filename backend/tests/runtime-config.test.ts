@@ -54,12 +54,12 @@ afterEach(() => {
 
 describe('Production runtime configuration', () => {
   it('refuses mock AI provider in production even when live keys are configured', () => {
-    setProductionEnv({ AI_PROVIDER: 'mock', GROQ_API_KEY: 'gsk_live_provider_key' });
+    setProductionEnv({ AI_PROVIDER: 'mock', GROQ_API_KEY: 'fixture-groq-provider-key' });
     expect(() => validateRuntimeConfig()).toThrow(/AI_PROVIDER=mock is not permitted in production/i);
   });
 
   it('auto-selects configured live provider when AI_PROVIDER is unset in production', () => {
-    setProductionEnv({ GROQ_API_KEY: 'gsk_live_provider_key' });
+    setProductionEnv({ GROQ_API_KEY: 'fixture-groq-provider-key' });
     const config = validateRuntimeConfig();
     expect(config.isProduction).toBe(true);
     expect(config.aiProvider).toBe('groq');
@@ -72,7 +72,7 @@ describe('Production runtime configuration', () => {
   });
 
   it('accepts a live provider with a valid key in production', () => {
-    setProductionEnv({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'gsk_live_provider_key' });
+    setProductionEnv({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'fixture-groq-provider-key' });
     const config = validateRuntimeConfig();
     expect(config.isProduction).toBe(true);
     expect(config.aiProvider).toBe('groq');
@@ -87,7 +87,7 @@ describe('Production runtime configuration', () => {
     const retired = Buffer.from('aG9wcGVyX2FwcF9zZWN1cmVfcnVudGltZV9wYXNzd29yZA==', 'base64').toString('utf8');
     setProductionEnv({
       AI_PROVIDER: 'groq',
-      GROQ_API_KEY: 'gsk_live_provider_key',
+      GROQ_API_KEY: 'fixture-groq-provider-key',
       DATABASE_URL: `postgresql://hopper_app:${retired}@db.example.com:5432/hopper`,
     });
     expect(() => validateRuntimeConfig()).toThrow(/SEC-003/);

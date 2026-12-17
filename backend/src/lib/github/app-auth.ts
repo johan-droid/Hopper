@@ -12,6 +12,12 @@ const installationTokenCache = new Map<number, { token: string; expiresAt: numbe
 const inFlightTokenRequests = new Map<number, Promise<string>>();
 let mockInstallationToken: string | null = null;
 
+export const SYNTHETIC_INSTALLATION_TOKEN_PREFIX = 'placeholder-github-installation-token:';
+
+export function isSyntheticGitHubInstallationToken(token: string | null | undefined): boolean {
+  return Boolean(token && token.startsWith(SYNTHETIC_INSTALLATION_TOKEN_PREFIX));
+}
+
 export function setMockInstallationToken(token: string | null): void {
   mockInstallationToken = token;
 }
@@ -67,7 +73,7 @@ export function generateAppJwt(
   appId?: string,
   privateKeyPem?: string
 ): string {
-  const id = appId || process.env.GITHUB_APP_ID || '1029384';
+  const id = appId || process.env.GITHUB_APP_ID || 'CHANGE_ME_GITHUB_APP_ID';
   const privateKey = privateKeyPem || process.env.GITHUB_APP_PRIVATE_KEY;
 
   if (!privateKey) {
@@ -136,7 +142,7 @@ export async function getInstallationToken(
     if (isProduction) {
       throw new Error('FATAL: GITHUB_APP_PRIVATE_KEY is required in production to mint GitHub App installation tokens');
     }
-    const syntheticToken = `ghs_mock_installation_token_${installationId}_${now}`;
+    const syntheticToken = `${SYNTHETIC_INSTALLATION_TOKEN_PREFIX}${installationId}:${now}`;
     installationTokenCache.set(installationId, {
       token: syntheticToken,
       expiresAt: now + 50 * 60 * 1000,
@@ -172,7 +178,7 @@ export async function getInstallationToken(
         throw err;
       }
       // If request fails in development, fallback to synthetic token
-      const fallbackToken = `ghs_fallback_token_${installationId}`;
+      const fallbackToken = `${SYNTHETIC_INSTALLATION_TOKEN_PREFIX}${installationId}:fallback`;
       installationTokenCache.set(installationId, {
         token: fallbackToken,
         expiresAt: now + 15 * 60 * 1000,

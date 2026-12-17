@@ -34,7 +34,7 @@ export interface JwtVerificationOptions {
   clockToleranceSeconds?: number;
 }
 
-export const DEFAULT_DEV_JWT_SECRET = 'hopper-dev-secret-key-at-least-32-bytes-long-for-hmac-sha256';
+export const DEFAULT_DEV_JWT_SECRET = 'CHANGE_ME_LOCAL_DEV_JWT_SECRET_MIN_32_BYTES';
 
 /**
  * Validates and decodes a Supabase JWT token according to RFC 7519 / RFC 7515 standards.

@@ -100,7 +100,7 @@ describe('Sticky PR Comment Reporter', () => {
 
   it('should generate GitHub Check Run with inline annotations in mock mode', async () => {
     const res = await createGitHubCheckRun({
-      installationToken: 'ghs_mock_token',
+      installationToken: 'placeholder-github-installation-token:test',
       repoFullName: 'acme/repo',
       commitSha: 'a1b2c3d4e5f6',
       diagnosis: mockDiagnosis,
@@ -114,7 +114,7 @@ describe('Sticky PR Comment Reporter', () => {
   it('should trigger workflow rerun only when auto_retry_policy is active and flakiness >= 85%', async () => {
     // 1. Policy disabled
     const disabled = await triggerWorkflowRerun({
-      installationToken: 'ghs_mock_token',
+      installationToken: 'placeholder-github-installation-token:test',
       repoFullName: 'acme/repo',
       runId: 12345,
       flakinessScore: 90,
@@ -125,7 +125,7 @@ describe('Sticky PR Comment Reporter', () => {
 
     // 2. Score below threshold
     const lowScore = await triggerWorkflowRerun({
-      installationToken: 'ghs_mock_token',
+      installationToken: 'placeholder-github-installation-token:test',
       repoFullName: 'acme/repo',
       runId: 12345,
       flakinessScore: 70,
@@ -136,7 +136,7 @@ describe('Sticky PR Comment Reporter', () => {
 
     // 3. High flakiness with policy enabled
     const triggered = await triggerWorkflowRerun({
-      installationToken: 'ghs_mock_token',
+      installationToken: 'placeholder-github-installation-token:test',
       repoFullName: 'acme/repo',
       runId: 12345,
       flakinessScore: 88,

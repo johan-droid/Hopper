@@ -210,17 +210,17 @@ describe('GitHub Integration, Distributed Rate Limiting & Lifecycle Hardening', 
 
     it('returns cached token without refetching if still valid for >5 minutes', async () => {
       const instId = 882992;
-      setMockInstallationToken('ghs_custom_mock_token_cached');
+      setMockInstallationToken('placeholder-github-installation-token:cached');
 
       const token1 = await getInstallationToken(instId);
-      expect(token1).toBe('ghs_custom_mock_token_cached');
+      expect(token1).toBe('placeholder-github-installation-token:cached');
 
       // Clear the mock so if it refetches it would mint a new synthetic token
       setMockInstallationToken(null);
 
       // Should return cached token
       const token2 = await getInstallationToken(instId);
-      expect(token2).toBe('ghs_custom_mock_token_cached');
+      expect(token2).toBe('placeholder-github-installation-token:cached');
     });
   });
 
@@ -238,14 +238,14 @@ describe('GitHub Integration, Distributed Rate Limiting & Lifecycle Hardening', 
       const validateRedirect = vi.fn(async (url: string) => new URL(url));
       const client = new GitHubApiClient(new GitHubRateLimiter(), { fetchImpl, validateRedirect });
       const res = await client.request('https://api.github.com/repos/acme/service/actions/jobs/1/logs', {
-        headers: { Authorization: 'Bearer ghs_secret_github_token_must_not_leak' },
+        headers: { Authorization: 'Bearer fixture-github-token-must-not-leak' },
         skipRateLimit: true,
       });
 
       expect(res.status).toBe(200);
       expect(res.rawText).toBe('Log Content From External Storage');
       expect(validateRedirect).toHaveBeenCalledWith('https://signed-storage.example.test/logs', { allowHttp: false });
-      expect(fetchSpy.mock.calls[0][1]?.headers).toMatchObject({ Authorization: 'Bearer ghs_secret_github_token_must_not_leak' });
+      expect(fetchSpy.mock.calls[0][1]?.headers).toMatchObject({ Authorization: 'Bearer fixture-github-token-must-not-leak' });
       expect(fetchSpy.mock.calls[1][1]?.headers).not.toHaveProperty('Authorization');
     });
 
@@ -377,7 +377,7 @@ describe('GitHub Integration, Distributed Rate Limiting & Lifecycle Hardening', 
       // Direct call to upsertPrStickyComment with an invalid non-mock token
       const result = await upsertPrStickyComment({
         installationId: 999111,
-        installationToken: 'ghs_invalid_token_which_must_fail',
+        installationToken: 'fixture-invalid-github-installation-token',
         repoFullName: 'acme/service',
         prNumber: 42,
         markdownContent: 'Failure Report',
@@ -392,7 +392,7 @@ describe('GitHub Integration, Distributed Rate Limiting & Lifecycle Hardening', 
     it('returns explicit failure status instead of synthetic success when check run creation fails', async () => {
       const result = await createGitHubCheckRun({
         installationId: 999111,
-        installationToken: 'ghs_invalid_token_which_must_fail',
+        installationToken: 'fixture-invalid-github-installation-token',
         repoFullName: 'acme/service',
         commitSha: 'a1b2c3d4e5f6',
         diagnosis: DiagnosisOutputSchema.parse({
@@ -471,7 +471,7 @@ describe('GitHub Integration, Distributed Rate Limiting & Lifecycle Hardening', 
       try {
         await expect(
           syncService.syncUserGitHubResources({
-            githubToken: 'ghp_invalid_token_should_fail',
+            githubToken: 'fixture-invalid-github-pat',
             githubUser: {
               login: 'octocat',
               id: 583231,

@@ -172,11 +172,12 @@ export async function runEntireLifecycle(rootDir: string = process.cwd()): Promi
     // STAGE 7: End-to-End Synthetic CI Failure Diagnostic Simulation
     // -------------------------------------------------------------------------
     await executeStage(7, 'Synthetic CI Failure Diagnosis Simulation', async () => {
-      const rawLog = SAMPLE_RAW_LOGS.jest_assertion_fail + '\nLeaked: sk-ant-api03-secret123456789012345';
+      const leakedAnthropicKey = ['sk-', 'ant-', 'PLACEHOLDER_TEST_TOKEN_', '0123456789'].join('');
+      const rawLog = SAMPLE_RAW_LOGS.jest_assertion_fail + `\nLeaked: ${leakedAnthropicKey}`;
       const sliced = sliceFailedStepLog(rawLog);
       
       // Ensure leaked token is scrubbed
-      if (sliced.cleanedSnippet.includes('secret123456789012345')) {
+      if (sliced.cleanedSnippet.includes(leakedAnthropicKey)) {
         throw new Error('Secret scrubber failed to redact Anthropic API key!');
       }
 

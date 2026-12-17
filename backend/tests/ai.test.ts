@@ -109,7 +109,7 @@ describe('Structured AI Diagnosis Engine', () => {
 
     it('sends the log wrapped once to Anthropic', async () => {
       process.env.AI_PROVIDER = 'anthropic';
-      process.env.ANTHROPIC_API_KEY = 'sk-ant-test-key';
+      process.env.ANTHROPIC_API_KEY = 'fixture-anthropic-key';
 
       const fetchMock = vi.fn(async () =>
         new Response(JSON.stringify({ content: [{ text: JSON.stringify(VALID_DIAGNOSIS) }] }), {
@@ -191,7 +191,7 @@ describe('Structured AI Diagnosis Engine', () => {
 
   it('grounds hallucinated citations from the provider path and falls back on malformed JSON', async () => {
     process.env.AI_PROVIDER = 'anthropic';
-    process.env.ANTHROPIC_API_KEY = 'sk-ant-test-key';
+    process.env.ANTHROPIC_API_KEY = 'fixture-anthropic-key';
     const hallucinated = { ...VALID_DIAGNOSIS, relevant_log_lines: [
       { line_number: 1, content: 'model invented line one', explanation: 'Unmatched evidence' },
       { line_number: 2, content: 'model invented line two', explanation: 'Unmatched evidence' },

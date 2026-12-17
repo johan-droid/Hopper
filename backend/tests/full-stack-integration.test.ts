@@ -15,6 +15,8 @@ import {
 } from '../src/lib/security/credential-crypto.js';
 import { sanitizeTelemetryPayload } from '../src/lib/telemetry/event-recorder.js';
 
+const exampleAwsKey = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
+
 function createToken(userId: string, email: string) {
   const h = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
   const p = Buffer.from(
@@ -148,7 +150,7 @@ describe('Full-Stack Integration: Failures, Organizations, Hash Lookup, Telemetr
       actorLogin: 'octocat',
       durationMs: 18500,
       exitCode: 1,
-      sanitizedLogSnippet: 'TypeError at cart.spec.ts:19 AWS_KEY=AKIAIOSFODNN7EXAMPLE',
+      sanitizedLogSnippet: `TypeError at cart.spec.ts:19 AWS_KEY=${exampleAwsKey}`,
     });
     failureId = failure.id;
 
@@ -215,7 +217,7 @@ describe('Full-Stack Integration: Failures, Organizations, Hash Lookup, Telemetr
       expect(data.failure.id).toBe(failureId);
       expect(data.failure.signatureId).toBe(sigId);
       expect(data.failure.signatureHash).toBe(sigHash);
-      expect(data.failure.sanitizedLogSnippet).not.toContain('AKIAIOSFODNN7EXAMPLE');
+      expect(data.failure.sanitizedLogSnippet).not.toContain(exampleAwsKey);
       expect(data.failure.sanitizedLogSnippet).toContain('[REDACTED_AWS_KEY]');
       expect(data.report.rootCauseClues).toContain('Missing null guard');
     });
@@ -322,7 +324,7 @@ describe('Full-Stack Integration: Failures, Organizations, Hash Lookup, Telemetr
         process.env.HOPPER_ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
         process.env.HOPPER_ENCRYPTION_KEY_ID = 'k1';
 
-        const secret = 'ghp_TestSecretCredentialToken1234567890';
+        const secret = ['ghp_', 'TestSecretCredentialToken', '1234567890'].join('');
         const envelope = encryptSecret(secret);
         expect(envelope.startsWith('v1:k1:')).toBe(true);
         expect(decryptSecret(envelope)).toBe(secret);

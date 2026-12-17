@@ -500,7 +500,11 @@ export async function synthesizeDiagnosisInternal(
   // Single Provider: Anthropic
   if (configuredProvider === 'anthropic') {
     const anthropicKey = process.env.ANTHROPIC_API_KEY || process.env.AI_API_KEY;
-    if (anthropicKey && !anthropicKey.includes('mock')) {
+    if (
+      anthropicKey &&
+      !anthropicKey.includes('mock') &&
+      !anthropicKey.includes('placeholder')
+    ) {
       const model =
         process.env.AI_MODEL && process.env.AI_MODEL.startsWith('claude')
           ? process.env.AI_MODEL
@@ -518,7 +522,11 @@ export async function synthesizeDiagnosisInternal(
   // Single Provider: OpenAI
   if (configuredProvider === 'openai') {
     const openAiKey = process.env.OPENAI_API_KEY || process.env.AI_API_KEY;
-    if (openAiKey && !openAiKey.includes('mock')) {
+    if (
+      openAiKey &&
+      !openAiKey.includes('mock') &&
+      !openAiKey.includes('placeholder')
+    ) {
       const model =
         process.env.AI_MODEL &&
         (process.env.AI_MODEL.startsWith('gpt') ||

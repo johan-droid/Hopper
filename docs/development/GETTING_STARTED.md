@@ -44,7 +44,7 @@ cp frontend/.env.example frontend/.env
 For local offline development, the default values in `.env.example` work out of the box:
 - `AI_PROVIDER=mock`: Runs the deterministic AI diagnosis engine without requiring paid OpenAI or Anthropic API keys.
 - `DATABASE_URL`: Pre-configured to point to the local Docker PostgreSQL container (`postgresql://postgres:postgres@localhost:5432/hopper_db`).
-- `JWT_SECRET`: Pre-set with a local development testing secret.
+- `JWT_SECRET`: Pre-set with an explicit local development placeholder (`CHANGE_ME_LOCAL_DEV_JWT_SECRET_MIN_32_BYTES`); replace it before shared or production use.
 
 ### Step 4: Start Local Infrastructure
 Start the PostgreSQL 16 + pgvector container in the background:

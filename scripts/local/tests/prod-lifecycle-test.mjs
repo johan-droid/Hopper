@@ -175,14 +175,14 @@ async function main() {
 
   const prodEnv = {
     ...process.env,
-    GITHUB_APP_ID: process.env.GITHUB_APP_ID || '123456',
-    GITHUB_APP_WEBHOOK_SECRET: process.env.GITHUB_APP_WEBHOOK_SECRET || 'local-prod-lifecycle-test-webhook-secret',
+    GITHUB_APP_ID: process.env.GITHUB_APP_ID || 'CHANGE_ME_LOCAL_PROD_PARITY_APP_ID',
+    GITHUB_APP_WEBHOOK_SECRET: process.env.GITHUB_APP_WEBHOOK_SECRET || 'CHANGE_ME_LOCAL_PROD_PARITY_WEBHOOK_SECRET',
     GITHUB_APP_PRIVATE_KEY:
       process.env.GITHUB_APP_PRIVATE_KEY ||
       '-----BEGIN RSA PRIVATE KEY-----\nTEST_ONLY_PLACEHOLDER\n-----END RSA PRIVATE KEY-----',
-    JWT_SECRET: process.env.JWT_SECRET || 'hopper-local-prod-parity-jwt-secret-key-at-least-32-bytes',
+    JWT_SECRET: process.env.JWT_SECRET || 'CHANGE_ME_LOCAL_PROD_PARITY_JWT_SECRET_MIN_32_BYTES',
     SUPABASE_JWT_SECRET:
-      process.env.SUPABASE_JWT_SECRET || 'hopper-local-prod-parity-jwt-secret-key-at-least-32-bytes',
+      process.env.SUPABASE_JWT_SECRET || 'CHANGE_ME_LOCAL_PROD_PARITY_JWT_SECRET_MIN_32_BYTES',
     CORS_ALLOWED_ORIGINS: process.env.CORS_ALLOWED_ORIGINS || URLS.frontend,
   };
 

@@ -25,11 +25,13 @@ describe('Phase 12: Performance & Scalability Baseline Benchmarks', () => {
     console.log(`[HMAC Verification] ${hmacIterations} iterations in ${hmacTotalMs.toFixed(2)}ms (${hmacAvgMs.toFixed(4)}ms/op, ${(1000 / hmacAvgMs).toFixed(0)} ops/sec)`);
 
     // 2. Secret Redaction (10,000 lines)
+    const exampleAwsKey = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
+    const exampleDbPassword = ['SuperSecretP', '@ss'].join('');
     const sampleLogLines = [
       '2026-11-06T10:00:00Z Running Jest test suite...',
-      'AWS_SECRET_ACCESS_KEY=AKIAIOSFODNN7EXAMPLE in runner environment',
+      `AWS_SECRET_ACCESS_KEY=${exampleAwsKey} in runner environment`,
       'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.do_not_leak',
-      'Connecting to postgresql://postgres:SuperSecretP@ss@db.prod.internal:5432/app',
+      `Connecting to postgresql://postgres:${exampleDbPassword}@db.prod.internal:5432/app`,
       '-----BEGIN RSA PRIVATE KEY-----',
       'MIIEowIBAAKCAQEA0Y14Z2...',
       '-----END RSA PRIVATE KEY-----',

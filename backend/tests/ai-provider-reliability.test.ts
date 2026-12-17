@@ -88,8 +88,8 @@ describe('AI Provider Reliability & Single-Provider Resilience (Phase 16R.1)', (
   describe('Single-Provider Isolation Policy', () => {
     it('strictly avoids secondary-provider chaining when Anthropic fails', async () => {
       process.env.AI_PROVIDER = 'anthropic';
-      process.env.ANTHROPIC_API_KEY = 'sk-ant-test-key';
-      process.env.OPENAI_API_KEY = 'sk-proj-test-key-should-never-be-called';
+      process.env.ANTHROPIC_API_KEY = 'fixture-anthropic-key';
+      process.env.OPENAI_API_KEY = 'fixture-openai-key-never-called';
 
       let openAiCalled = false;
       const fetchMock = vi.fn().mockImplementation(async (url: string) => {
@@ -116,8 +116,8 @@ describe('AI Provider Reliability & Single-Provider Resilience (Phase 16R.1)', (
 
     it('strictly avoids cross-provider failover when OpenAI is configured and fails', async () => {
       process.env.AI_PROVIDER = 'openai';
-      process.env.OPENAI_API_KEY = 'sk-proj-test-key';
-      process.env.ANTHROPIC_API_KEY = 'sk-ant-test-key-should-never-be-called';
+      process.env.OPENAI_API_KEY = 'fixture-openai-key';
+      process.env.ANTHROPIC_API_KEY = 'fixture-anthropic-key-never-called';
 
       let anthropicCalled = false;
       const fetchMock = vi.fn().mockImplementation(async (url: string) => {
@@ -144,7 +144,7 @@ describe('AI Provider Reliability & Single-Provider Resilience (Phase 16R.1)', (
   describe('Bounded Retries, Deadlines & Permanent Error Handling', () => {
     it('immediately aborts and never retries permanent authentication failures (HTTP 401)', async () => {
       process.env.AI_PROVIDER = 'anthropic';
-      process.env.ANTHROPIC_API_KEY = 'sk-ant-invalid-revoked-key';
+      process.env.ANTHROPIC_API_KEY = 'fixture-anthropic-key-revoked';
 
       let callCount = 0;
       const fetchMock = vi.fn().mockImplementation(async () => {
@@ -166,7 +166,7 @@ describe('AI Provider Reliability & Single-Provider Resilience (Phase 16R.1)', (
 
     it('immediately aborts on HTTP 403 Forbidden without retrying', async () => {
       process.env.AI_PROVIDER = 'anthropic';
-      process.env.ANTHROPIC_API_KEY = 'sk-ant-forbidden-key';
+      process.env.ANTHROPIC_API_KEY = 'fixture-anthropic-key-forbidden';
 
       let callCount = 0;
       const fetchMock = vi.fn().mockImplementation(async () => {
@@ -188,7 +188,7 @@ describe('AI Provider Reliability & Single-Provider Resilience (Phase 16R.1)', (
 
     it('retries on HTTP 429 with backoff and honors Retry-After header', async () => {
       process.env.AI_PROVIDER = 'anthropic';
-      process.env.ANTHROPIC_API_KEY = 'sk-ant-valid-test-key';
+      process.env.ANTHROPIC_API_KEY = 'fixture-anthropic-key-valid';
 
       let callCount = 0;
       const fetchMock = vi.fn().mockImplementation(async () => {
@@ -240,7 +240,7 @@ describe('AI Provider Reliability & Single-Provider Resilience (Phase 16R.1)', (
 
     it('falls back cleanly when retry attempts are exhausted', async () => {
       process.env.AI_PROVIDER = 'anthropic';
-      process.env.ANTHROPIC_API_KEY = 'sk-ant-valid-test-key';
+      process.env.ANTHROPIC_API_KEY = 'fixture-anthropic-key-valid';
 
       let callCount = 0;
       const fetchMock = vi.fn().mockImplementation(async () => {
@@ -265,7 +265,7 @@ describe('AI Provider Reliability & Single-Provider Resilience (Phase 16R.1)', (
 
     it('enforces overall deadline and aborts without unbounded delays', async () => {
       process.env.AI_PROVIDER = 'anthropic';
-      process.env.ANTHROPIC_API_KEY = 'sk-ant-valid-test-key';
+      process.env.ANTHROPIC_API_KEY = 'fixture-anthropic-key-valid';
 
       const fetchMock = vi.fn().mockImplementation(async () => {
         // Return 429 asking to wait 30 seconds

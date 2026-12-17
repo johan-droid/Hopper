@@ -76,7 +76,7 @@ describe('Hopper AI Gateway & Orchestration Architecture', () => {
       );
       vi.stubGlobal('fetch', fetchMock);
 
-      const adapter = createGroqAdapter({ apiKey: 'gsk_test_groq_key' });
+      const adapter = createGroqAdapter({ apiKey: 'fixture-groq-key' });
       const result = await adapter.execute({
         model: 'openai/gpt-oss-120b',
         messages: [{ role: 'user', content: 'Diagnose this failure' }],
@@ -89,7 +89,7 @@ describe('Hopper AI Gateway & Orchestration Architecture', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
       const call = fetchMock.mock.calls[0];
       expect(call[0]).toBe('https://api.groq.com/openai/v1/chat/completions');
-      expect(call[1].headers.authorization).toBe('Bearer gsk_test_groq_key');
+      expect(call[1].headers.authorization).toBe('Bearer fixture-groq-key');
       expect(result.model).toBe('openai/gpt-oss-120b');
       expect(result.usage.promptTokens).toBe(120);
       expect(result.usage.completionTokens).toBe(80);
@@ -105,7 +105,7 @@ describe('Hopper AI Gateway & Orchestration Architecture', () => {
       );
       vi.stubGlobal('fetch', fetchMock);
 
-      const adapter = createGroqAdapter({ apiKey: 'gsk_test_groq_key' });
+      const adapter = createGroqAdapter({ apiKey: 'fixture-groq-key' });
       await expect(
         adapter.execute({
           model: 'openai/gpt-oss-120b',
@@ -125,7 +125,7 @@ describe('Hopper AI Gateway & Orchestration Architecture', () => {
       );
       vi.stubGlobal('fetch', fetchMock);
 
-      const adapter = createGroqAdapter({ apiKey: 'gsk_test_groq_key' });
+      const adapter = createGroqAdapter({ apiKey: 'fixture-groq-key' });
       await expect(
         adapter.execute({
           model: 'openai/gpt-oss-120b',
@@ -176,7 +176,7 @@ describe('Hopper AI Gateway & Orchestration Architecture', () => {
       );
       vi.stubGlobal('fetch', fetchMock);
 
-      const adapter = createNvidiaNimAdapter({ apiKey: 'nvapi-test-key' });
+      const adapter = createNvidiaNimAdapter({ apiKey: 'fixture-nvidia-key' });
       const result = await adapter.execute({
         model: 'nvidia/nemotron-3-super-120b-a12b',
         messages: [{ role: 'user', content: 'Diagnose this failure' }],
@@ -188,7 +188,7 @@ describe('Hopper AI Gateway & Orchestration Architecture', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
       const call = fetchMock.mock.calls[0];
       expect(call[0]).toBe('https://integrate.api.nvidia.com/v1/chat/completions');
-      expect(call[1].headers.authorization).toBe('Bearer nvapi-test-key');
+      expect(call[1].headers.authorization).toBe('Bearer fixture-nvidia-key');
       expect(result.model).toBe('nvidia/nemotron-3-super-120b-a12b');
       expect(result.usage.promptTokens).toBe(200);
       expect(result.usage.completionTokens).toBe(150);
@@ -203,7 +203,7 @@ describe('Hopper AI Gateway & Orchestration Architecture', () => {
       );
       vi.stubGlobal('fetch', fetchMock);
 
-      const adapter = createNvidiaNimAdapter({ apiKey: 'nvapi-test-key' });
+      const adapter = createNvidiaNimAdapter({ apiKey: 'fixture-nvidia-key' });
       await expect(
         adapter.execute({
           model: 'non-existent-model',
@@ -224,8 +224,8 @@ describe('Hopper AI Gateway & Orchestration Architecture', () => {
         taskType: 'failure.diagnose',
         complexity: 'heavy',
         env: {
-          GROQ_API_KEY: 'gsk_test',
-          NVIDIA_NIM_API_KEY: 'nvapi_test',
+          GROQ_API_KEY: 'fixture-groq-key',
+          NVIDIA_NIM_API_KEY: 'fixture-nvidia-key',
         },
       });
 
@@ -239,8 +239,8 @@ describe('Hopper AI Gateway & Orchestration Architecture', () => {
         taskType: 'failure.classify',
         complexity: 'light',
         env: {
-          GROQ_API_KEY: 'gsk_test',
-          NVIDIA_NIM_API_KEY: 'nvapi_test',
+          GROQ_API_KEY: 'fixture-groq-key',
+          NVIDIA_NIM_API_KEY: 'fixture-nvidia-key',
           AI_ENABLE_GROQ: 'false',
           AI_ENABLE_NVIDIA_NIM: 'true',
         },
@@ -342,8 +342,8 @@ describe('Hopper AI Gateway & Orchestration Architecture', () => {
       const gateway = new AiGateway({
         env: {
           AI_ROUTING_MODE: 'failover',
-          GROQ_API_KEY: 'gsk_test',
-          NVIDIA_NIM_API_KEY: 'nvapi_test',
+          GROQ_API_KEY: 'fixture-groq-key',
+          NVIDIA_NIM_API_KEY: 'fixture-nvidia-key',
           AI_ENABLE_PAID_FALLBACK: 'false',
         },
         adapters: {
@@ -388,8 +388,8 @@ describe('Hopper AI Gateway & Orchestration Architecture', () => {
 
       const gateway = new AiGateway({
         env: {
-          GROQ_API_KEY: 'gsk_test',
-          NVIDIA_NIM_API_KEY: 'nvapi_test',
+          GROQ_API_KEY: 'fixture-groq-key',
+          NVIDIA_NIM_API_KEY: 'fixture-nvidia-key',
           AI_ENABLE_PAID_FALLBACK: 'false',
         },
         adapters: {
@@ -426,7 +426,7 @@ describe('Hopper AI Gateway & Orchestration Architecture', () => {
 
       const gateway = new AiGateway({
         env: {
-          GROQ_API_KEY: 'gsk_test',
+          GROQ_API_KEY: 'fixture-groq-key',
           AI_ENABLE_NVIDIA_NIM: 'false',
           AI_ENABLE_PAID_FALLBACK: 'false',
         },
@@ -455,7 +455,7 @@ describe('Hopper AI Gateway & Orchestration Architecture', () => {
 
       const gateway = new AiGateway({
         env: {
-          GROQ_API_KEY: 'gsk_test',
+          GROQ_API_KEY: 'fixture-groq-key',
           AI_ENABLE_PAID_FALLBACK: 'false',
         },
         adapters: {

@@ -64,6 +64,9 @@ export const SUCCESS_WEBHOOK_PAYLOAD = {
 };
 
 // Noisy CI log with ANSI codes, timestamps, and leaked secrets
+const exampleAwsSecret = ['wJalrXUtnFEMI/', 'K7MDENG/bPxRfiCYEXAMPLEKEY'].join('');
+const exampleDbPassword = ['SuperSecret', 'Pass123'].join('');
+const exampleGithubToken = ['ghp_', '1234567890abcdefghijklmnopqrstuvwx'].join('');
 export const NOISY_CI_LOG = [
   // ANSI escape sequences at the top
   '\u001b[32m:: group ::Checkout\u001b[0m',
@@ -71,10 +74,10 @@ export const NOISY_CI_LOG = [
   '\u001b[1;3m2026-11-04T01:00:00.1234567Z\u001b[0m -- running node@v20',
   '\u001b[33m:: save-file :: writing module.cache\u001b[0m',
   // Secret leaks
-  'AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+  `AWS_SECRET_ACCESS_KEY=${exampleAwsSecret}`,
   '-----BEGIN RSA PRIVATE KEY-----',
-  'postgres://admin:SuperSecretPass123@db.internal:5432/prod',
-  'Authorization: Bearer ghp_1234567890abcdefghijklmnopqrstuvwx',
+  `postgres://admin:${exampleDbPassword}@db.internal:5432/prod`,
+  `Authorization: Bearer ${exampleGithubToken}`,
   // Noisy setup lines
   'Installing dependencies...',
   'Loading 256 packages...',

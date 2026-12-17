@@ -5,6 +5,7 @@
 
 import { DiagnosisOutput } from '../ai/diagnose.js';
 import { defaultGitHubApiClient } from './api-client.js';
+import { isSyntheticGitHubInstallationToken } from './app-auth.js';
 import { RequestPriority } from './rate-limiter.js';
 import { getDatabaseExecutor, DatabaseExecutor } from '../../db/client.js';
 
@@ -199,7 +200,7 @@ export async function upsertPrStickyComment(
   const safeMarkdownContent = boundPrComment(markdownContent);
 
   // Mock / offline fallback in development or test
-  if (!installationToken || installationToken.startsWith('ghs_mock')) {
+  if (!installationToken || isSyntheticGitHubInstallationToken(installationToken)) {
     const mockId = 100000000 + prNumber;
     await recordPublicationAttempt({
       reportId,
@@ -353,7 +354,7 @@ export async function createGitHubCheckRun(
     flakinessScore,
   } = options;
 
-  if (!installationToken || installationToken.startsWith('ghs_mock')) {
+  if (!installationToken || isSyntheticGitHubInstallationToken(installationToken)) {
     const mockId = 999900001;
     await recordPublicationAttempt({
       reportId,
@@ -505,7 +506,7 @@ export async function triggerWorkflowRerun(
     };
   }
 
-  if (!installationToken || installationToken.startsWith('ghs_mock')) {
+  if (!installationToken || isSyntheticGitHubInstallationToken(installationToken)) {
     await recordPublicationAttempt({
       reportId,
       targetType: 'rerun',

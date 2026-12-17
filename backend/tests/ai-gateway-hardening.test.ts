@@ -169,7 +169,7 @@ describe('Batch 3 AI Gateway Hardening', () => {
         markUsageUnknown,
       } as unknown as AiBudgetController;
       const quota = new QuotaManager(fakeBudget);
-      const secret = 'gsk_gateway_reconcile_secret_123456';
+      const secret = 'fixture-groq-reconcile-key';
       const env = {
         AI_PROVIDER: 'groq',
         AI_ROUTING_MODE: 'single',
@@ -363,7 +363,7 @@ describe('Batch 3 AI Gateway Hardening', () => {
   });
 
   describe('Provider fail-fast, retries, failover, and secret safety', () => {
-    const secret = 'gsk_hardening_secret_key_1234567890';
+    const secret = 'fixture-groq-secret-key-value';
 
     it('fails fast on permanent 400/401/403 errors with zero retries and no key leakage', async () => {
       for (const status of [400, 401, 403]) {
@@ -450,8 +450,8 @@ describe('Batch 3 AI Gateway Hardening', () => {
           env: {
             AI_PROVIDER: 'groq',
             AI_ROUTING_MODE: 'failover',
-            GROQ_API_KEY: 'gsk_hardening_retry_key_123456',
-            NVIDIA_NIM_API_KEY: 'nvapi-hardening-retry-key-123456',
+            GROQ_API_KEY: 'fixture-groq-retry-key',
+            NVIDIA_NIM_API_KEY: 'fixture-nvidia-retry-key',
             AI_ENABLE_PAID_FALLBACK: 'false',
             AI_MAX_RETRIES: '1',
             AI_RETRY_INITIAL_DELAY_MS: '1',
@@ -497,7 +497,7 @@ describe('Batch 3 AI Gateway Hardening', () => {
           AI_ROUTING_MODE: 'single',
           AI_ENABLE_NVIDIA_NIM: 'false',
           AI_ENABLE_PAID_FALLBACK: 'false',
-          GROQ_API_KEY: 'gsk_hardening_hung_key_123456',
+          GROQ_API_KEY: 'fixture-groq-hung-key',
           AI_REQUEST_TIMEOUT_MS: '30',
           AI_MAX_RETRIES: '0',
         },
@@ -548,7 +548,7 @@ describe('Batch 3 AI Gateway Hardening', () => {
           AI_ROUTING_MODE: 'single',
           AI_ENABLE_NVIDIA_NIM: 'false',
           AI_ENABLE_PAID_FALLBACK: 'false',
-          GROQ_API_KEY: 'gsk_hardening_breaker_key_123456',
+          GROQ_API_KEY: 'fixture-groq-breaker-key',
           AI_MAX_RETRIES: '0',
           AI_RETRY_INITIAL_DELAY_MS: '1',
         },
@@ -620,7 +620,7 @@ describe('Batch 3 AI Gateway Hardening', () => {
 
   describe('Fallback telemetry & orchestration bounds', () => {
     it('orchestrator deterministic fallback records exact reason, providers, and failure codes', async () => {
-      const secret = 'gsk_orchestrator_fallback_secret_123456';
+      const secret = 'fixture-groq-fallback-key';
       const telemetry = createTelemetrySink();
       const failingAdapter = {
         execute: vi.fn().mockRejectedValue(
@@ -681,7 +681,7 @@ describe('Batch 3 AI Gateway Hardening', () => {
           AI_ROUTING_MODE: 'single',
           AI_ENABLE_NVIDIA_NIM: 'false',
           AI_ENABLE_PAID_FALLBACK: 'false',
-          GROQ_API_KEY: 'gsk_hardening_bounds_key_123456',
+          GROQ_API_KEY: 'fixture-groq-bounds-key',
         },
         adapters: { groq: adapter as any },
         telemetry: createTelemetrySink().sink,
@@ -712,14 +712,14 @@ describe('Batch 3 AI Gateway Hardening', () => {
         inputSchema: z.object({}),
         outputSchema: z.object({}),
         execute: async () => {
-          throw new Error('boom Bearer gsk_tool_secret_1234567890');
+          throw new Error('boom Bearer fixture-groq-tool-secret');
         },
       });
       const result = await registry.executeTool('exploding_tool', '{}');
       expect(result.success).toBe(false);
       expect(result.error).toContain('Tool execution failed');
-      expect(result.error).not.toContain('gsk_tool_secret_1234567890');
-      expect(result.error).not.toContain('Bearer gsk_');
+      expect(result.error).not.toContain('fixture-groq-tool-secret');
+      expect(result.error).not.toContain('Bearer fixture-groq');
     });
   });
 });

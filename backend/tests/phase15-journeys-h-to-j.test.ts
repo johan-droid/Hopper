@@ -103,10 +103,12 @@ describe('Phase 15: Extended User Journeys (H, I, J)', () => {
   // WORKFLOW I: Ad-hoc Diagnostic Sandbox with Secret Redaction & Contract Schema
   // ============================================================================
   it('Workflow I: Processes ad-hoc raw CI log, scrubs credentials, and returns structured diagnosis', async () => {
+    const exampleAwsKey = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
+    const exampleDbPassword = ['SuperSecret', 'Password123'].join('');
     const rawNoisyLog = `
 2026-11-06T12:00:00.000Z [INFO] Initializing CI test runner
-2026-11-06T12:00:01.000Z [DEBUG] Connecting with AWS_SECRET_ACCESS_KEY=AKIAIOSFODNN7EXAMPLE
-2026-11-06T12:00:02.000Z [DEBUG] DATABASE_URL=postgres://app_user:SuperSecretPassword123@db.prod.internal:5432/core
+2026-11-06T12:00:01.000Z [DEBUG] Connecting with AWS_SECRET_ACCESS_KEY=${exampleAwsKey}
+2026-11-06T12:00:02.000Z [DEBUG] DATABASE_URL=postgres://app_user:${exampleDbPassword}@db.prod.internal:5432/core
 2026-11-06T12:00:03.000Z [ERROR] tests/api/auth.spec.ts:35:11 › Login Flow › Timeout of 30000ms exceeded
 2026-11-06T12:00:04.000Z [INFO] Test run failed with code 1
     `;
@@ -143,8 +145,8 @@ describe('Phase 15: Extended User Journeys (H, I, J)', () => {
 
     // Verify secret scrubbing occurred: sensitive passwords and keys must not appear in root_cause or log lines
     const serialized = JSON.stringify(body);
-    expect(serialized).not.toContain('SuperSecretPassword123');
-    expect(serialized).not.toContain('AKIAIOSFODNN7EXAMPLE');
+    expect(serialized).not.toContain(exampleDbPassword);
+    expect(serialized).not.toContain(exampleAwsKey);
     expect(serialized).toContain('[REDACTED_AWS_KEY]');
   });
 

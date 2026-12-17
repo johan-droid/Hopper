@@ -32,13 +32,24 @@ export function githubIdToUuid(githubId: number | string): string {
   return `${p1}-${p2}-${p3}-${p4}-${p5}`;
 }
 
+export const SYNTHETIC_GITHUB_TOKEN_PREFIX = 'placeholder-github-token:';
+export const SYNTHETIC_GITHUB_USER_ID = 1029384;
+
+export function createSyntheticGitHubToken(label: string): string {
+  return `${SYNTHETIC_GITHUB_TOKEN_PREFIX}${label}`;
+}
+
+export function isSyntheticGitHubToken(token: string): boolean {
+  return token.startsWith(SYNTHETIC_GITHUB_TOKEN_PREFIX);
+}
+
 export function getGitHubClientId(): string {
   const configured =
     process.env.GITHUB_CLIENT_ID || process.env.GITHUB_APP_CLIENT_ID;
   if (!configured && process.env.NODE_ENV === 'production') {
     throw new Error('GITHUB_CLIENT_ID or GITHUB_APP_CLIENT_ID must be configured in production');
   }
-  return configured || 'Ov23li5VvuBPsGAbWwif';
+  return configured || 'CHANGE_ME_GITHUB_OAUTH_CLIENT_ID';
 }
 
 export function getGitHubClientSecret(): string {
@@ -84,7 +95,7 @@ export async function exchangeCodeForToken(
     process.env.NODE_ENV === 'test'
   ) {
     return {
-      accessToken: `gho_mock_${code}_token_${Date.now()}`,
+      accessToken: createSyntheticGitHubToken(`oauth-${code}-${Date.now()}`),
       scope: 'read:user,user:email',
     };
   }
@@ -137,20 +148,13 @@ export async function exchangeCodeForToken(
  */
 export async function fetchGitHubUser(accessToken: string): Promise<GitHubUserProfile> {
   // Deterministic mock / test profile
-  if (
-    accessToken.startsWith('gho_mock_') ||
-    accessToken.startsWith('ghp_mock_') ||
-    accessToken.startsWith('gho_dev_') ||
-    accessToken.startsWith('dev_') ||
-    accessToken.startsWith('test_') ||
-    process.env.AI_PROVIDER === 'mock'
-  ) {
+  if (isSyntheticGitHubToken(accessToken) || process.env.AI_PROVIDER === 'mock') {
     return {
-      id: 1029384,
+      id: SYNTHETIC_GITHUB_USER_ID,
       login: 'johan-droid',
       name: 'Ashutosh Sahoo',
       email: 'sahooashutosh2022@gmail.com',
-      avatarUrl: 'https://avatars.githubusercontent.com/u/1029384?v=4',
+      avatarUrl: `https://avatars.githubusercontent.com/u/${SYNTHETIC_GITHUB_USER_ID}?v=4`,
       htmlUrl: 'https://github.com/johan-droid',
       company: 'Hopper Engineering',
       location: 'India',

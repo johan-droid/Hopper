@@ -59,7 +59,7 @@ describe('log-fetcher', () => {
 
   describe('fetchJobLogStream error and size paths', () => {
     const options = {
-      installationToken: 'ghs_live_test_token',
+      installationToken: 'fixture-github-installation-token-live',
       repoFullName: 'acme/service',
       jobId: 424242,
     };
@@ -97,7 +97,7 @@ describe('log-fetcher', () => {
     it('returns the sample immediately for mock tokens without contacting GitHub', async () => {
       const requestSpy = vi.spyOn(defaultGitHubApiClient, 'request');
 
-      const log = await fetchJobLogStream({ ...options, installationToken: 'ghs_mock_token' });
+      const log = await fetchJobLogStream({ ...options, installationToken: 'placeholder-github-installation-token:test' });
       expect(log).toBe(SAMPLE_RAW_LOGS.jest_assertion_fail);
       expect(requestSpy).not.toHaveBeenCalled();
     });

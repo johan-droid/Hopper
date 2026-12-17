@@ -7,6 +7,7 @@
 import { defaultGitHubApiClient } from './api-client.js';
 import { RequestPriority } from './rate-limiter.js';
 import { GitHubApiError } from './api-client.js';
+import { isSyntheticGitHubInstallationToken } from './app-auth.js';
 import { PermanentJobError, TransientRetryableError } from '../../queue/types.js';
 
 export interface LogFetchResult {
@@ -160,7 +161,7 @@ export async function fetchJobLogStream(options: FetchJobLogOptions): Promise<st
   const maxBytes = options.maxBytes || 320_000;
 
   // If token is absent or in mock mode, return synthetic real-world log
-  if (!options.installationToken || options.installationToken.startsWith('ghs_mock')) {
+  if (!options.installationToken || isSyntheticGitHubInstallationToken(options.installationToken)) {
     return SAMPLE_RAW_LOGS.jest_assertion_fail;
   }
 
@@ -257,7 +258,7 @@ export interface FetchCommitDiffOptions {
 export async function fetchCommitDiff(options: FetchCommitDiffOptions): Promise<string> {
   const maxBytes = options.maxBytes || 50_000;
 
-  if (!options.installationToken || options.installationToken.startsWith('ghs_mock')) {
+  if (!options.installationToken || isSyntheticGitHubInstallationToken(options.installationToken)) {
     return `diff --git a/src/auth/jwt-verifier.ts b/src/auth/jwt-verifier.ts
 index 10a2b3c..45d6e7f 100644
 --- a/src/auth/jwt-verifier.ts
@@ -302,7 +303,7 @@ export interface FetchWorkflowOptions {
  * environment and build step diagnoses.
  */
 export async function fetchWorkflowDefinition(options: FetchWorkflowOptions): Promise<string | null> {
-  if (!options.installationToken || options.installationToken.startsWith('ghs_mock')) {
+  if (!options.installationToken || isSyntheticGitHubInstallationToken(options.installationToken)) {
     return `name: CI
 on: [push, pull_request]
 jobs:
@@ -357,7 +358,7 @@ export interface FetchCommitFilesOptions {
  * for stack trace correlation.
  */
 export async function fetchCommitModifiedFiles(options: FetchCommitFilesOptions): Promise<string[]> {
-  if (!options.installationToken || options.installationToken.startsWith('ghs_mock')) {
+  if (!options.installationToken || isSyntheticGitHubInstallationToken(options.installationToken)) {
     return ['src/auth/jwt-verifier.ts', 'src/auth/jwt-verifier.spec.ts', 'package.json'];
   }
 

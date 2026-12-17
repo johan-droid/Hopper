@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createApp } from '../src/server/app.js';
 import { RepositoryRepository } from '../src/db/repositories/repository.repository.js';
+import { SYNTHETIC_GITHUB_USER_ID } from '../src/lib/github/user-auth.js';
 
 describe('GitHub Authentication & Synchronization Engine', () => {
   let server: any;
@@ -41,7 +42,7 @@ describe('GitHub Authentication & Synchronization Engine', () => {
     const res = await fetch(`${baseUrl}/api/auth/github/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: 'ghp_mock_developer_access_token' }),
+      body: JSON.stringify({ token: 'placeholder-github-token:developer-access-token' }),
     });
 
     expect(res.status).toBe(200);
@@ -65,7 +66,7 @@ describe('GitHub Authentication & Synchronization Engine', () => {
     expect(meData.success).toBe(true);
     expect(meData.authenticated).toBe(true);
     expect(meData.user.login).toBe('johan-droid');
-    expect(meData.user.github_user_id).toBe(1029384);
+    expect(meData.user.github_user_id).toBe(SYNTHETIC_GITHUB_USER_ID);
     expect(meData.currentWorkspace).toBeDefined();
     expect(meData.currentWorkspace.id).toBe(data.workspaceId);
     expect(meData.currentWorkspaceId).toBe(data.workspaceId);
@@ -95,7 +96,7 @@ describe('GitHub Authentication & Synchronization Engine', () => {
     const authRes = await fetch(`${baseUrl}/api/auth/github/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: 'ghp_mock_sync_token' }),
+      body: JSON.stringify({ token: 'placeholder-github-token:sync-token' }),
     });
     const authData = (await authRes.json()) as any;
     const token = authData.token;

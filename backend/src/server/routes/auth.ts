@@ -12,9 +12,11 @@ import {
   fetchGitHubUser,
   verifyGitHubToken,
   createSessionToken,
+  createSyntheticGitHubToken,
   githubIdToUuid,
   generateSignedOAuthState,
   verifySignedOAuthState,
+  SYNTHETIC_GITHUB_USER_ID,
   GitHubUserProfile,
 } from '../../lib/github/user-auth.js';
 import { GitHubSyncService } from '../../lib/github/sync-service.js';
@@ -430,7 +432,8 @@ export function createAuthRouter(
       await enforceAuthRateLimit(req, 'dev_login', 20);
 
       const login = (req.body?.login as string) || 'johan-droid';
-      const ghUser = await fetchGitHubUser(`gho_dev_${login}`);
+      const devToken = createSyntheticGitHubToken(`dev-login-${login}`);
+      const ghUser = await fetchGitHubUser(devToken);
       const userUuid = githubIdToUuid(ghUser.id);
 
       const profile = await userProfileRepo.upsert({
@@ -467,7 +470,7 @@ export function createAuthRouter(
 
       // Initial sync using authoritative session
       const syncResult = await syncService.syncUserGitHubResources({
-        githubToken: `gho_dev_${login}`,
+        githubToken: devToken,
         githubUser: ghUser,
         userProfileId: profile.id,
         workspaceId: activeWorkspaceId,
@@ -795,7 +798,7 @@ export function createAuthRouter(
       }
 
       const ghUser: GitHubUserProfile = {
-        id: req.user?.github_user_id || 1029384,
+        id: req.user?.github_user_id || SYNTHETIC_GITHUB_USER_ID,
         login: req.user?.login || profile.username || 'developer',
         name: profile.full_name || profile.username || 'Developer',
         email: req.user?.email || null,

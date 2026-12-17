@@ -75,7 +75,7 @@ describe('Vector Embeddings & Semantic Search Engine', () => {
       process.env.AI_PROVIDER = 'live';
 
       const embedding = await generateEmbedding('TypeError in user.ts', {
-        apiKey: 'sk-proj-live-valid-key-for-test',
+        apiKey: 'fixture-openai-key-valid',
       });
 
       expect(embedding.length).toBe(1536);
@@ -103,7 +103,7 @@ describe('Vector Embeddings & Semantic Search Engine', () => {
       process.env.AI_PROVIDER = 'live';
 
       const embedding = await generateEmbedding('SyntaxError in app.ts', {
-        apiKey: 'sk-proj-live-key',
+        apiKey: 'fixture-openai-key',
       });
 
       expect(embedding.length).toBe(1536);

@@ -61,23 +61,23 @@ describe('GitHub App Authentication & RS256 JWT Engine', () => {
   });
 
   it('mints and caches installation access tokens with expiration window', async () => {
-    setMockInstallationToken('ghs_test_token_initial_123');
+    setMockInstallationToken('placeholder-github-installation-token:initial-123');
     const token1 = await getInstallationToken(12345);
-    expect(token1).toBe('ghs_test_token_initial_123');
+    expect(token1).toBe('placeholder-github-installation-token:initial-123');
 
     // Subsequent retrieval reuses cached token
     setMockInstallationToken(null);
     const token2 = await getInstallationToken(12345);
-    expect(token2).toBe('ghs_test_token_initial_123');
+    expect(token2).toBe('placeholder-github-installation-token:initial-123');
 
     // Force refresh produces a new token
     const token3 = await getInstallationToken(12345, { forceRefresh: true });
-    expect(token3).toContain('ghs_');
+    expect(token3).toContain('placeholder-github-installation-token:');
   });
 
   it('streams job log text and bounds memory to O(1) buffer size', async () => {
     const log = await fetchJobLogStream({
-      installationToken: 'ghs_mock_token',
+      installationToken: 'placeholder-github-installation-token:test',
       repoFullName: 'acme/service',
       jobId: 998877,
       maxBytes: 1000,
@@ -90,7 +90,7 @@ describe('GitHub App Authentication & RS256 JWT Engine', () => {
 
   it('fetches commit modified files for stack trace correlation', async () => {
     const files = await fetchCommitModifiedFiles({
-      installationToken: 'ghs_mock_token',
+      installationToken: 'placeholder-github-installation-token:test',
       repoFullName: 'acme/service',
       commitSha: 'abcdef1234567890abcdef1234567890abcdef12',
     });
@@ -125,7 +125,7 @@ describe('GitHub App Authentication & RS256 JWT Engine', () => {
 
     try {
       const res = await upsertPrStickyComment({
-        installationToken: 'ghs_live_token_abc',
+        installationToken: 'fixture-github-installation-token-live',
         repoFullName: 'acme/service',
         prNumber: 42,
         markdownContent: `${STICKY_COMMENT_MARKER}\n### CI Failure Report`,
@@ -169,7 +169,7 @@ describe('GitHub App Authentication & RS256 JWT Engine', () => {
 
     try {
       const res = await upsertPrStickyComment({
-        installationToken: 'ghs_live_token_abc',
+        installationToken: 'fixture-github-installation-token-live',
         repoFullName: 'acme/service',
         prNumber: 42,
         markdownContent: `${STICKY_COMMENT_MARKER}\nUpdated failure report`,

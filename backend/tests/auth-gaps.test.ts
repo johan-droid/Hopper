@@ -321,7 +321,7 @@ describe('Auth HTTP branches (/api/auth)', () => {
     const res = await fetch(api('/github/token'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: 'ghp_mock_retired_login' }),
+      body: JSON.stringify({ token: 'placeholder-github-token:retired-login' }),
     });
     expect(res.status).toBe(403);
     const data = (await res.json()) as { error: { message: string } };
@@ -334,7 +334,7 @@ describe('Auth HTTP branches (/api/auth)', () => {
     const res = await fetch(api('/github/token'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: 'ghp_mock_workspace_probe' }),
+      body: JSON.stringify({ token: 'placeholder-github-token:workspace-probe' }),
     });
     expect(res.status).toBe(200);
     const data = (await res.json()) as { workspaceId: string };
