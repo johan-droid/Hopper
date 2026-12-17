@@ -32,16 +32,19 @@ import { WorkflowJobEventData } from '../../queue/types.js';
 import { processWorkflowJob } from '../../workers/processors/workflow-job.processor.js';
 import { GitHubSyncService } from '../../lib/github/sync-service.js';
 import { OrganizationRepository } from '../../db/repositories/organization.repository.js';
+import { RepositoryRepository } from '../../db/repositories/repository.repository.js';
 
 export interface WebhookRouterDependencies {
   syncService?: GitHubSyncService;
   orgRepo?: OrganizationRepository;
+  repoRepo?: RepositoryRepository;
 }
 
 export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Router {
   const router = Router();
   const syncService = deps.syncService || new GitHubSyncService();
   const orgRepo = deps.orgRepo || new OrganizationRepository();
+  const repoRepo = deps.repoRepo || new RepositoryRepository();
 
   // ---------------------------------------------------------------------------
   // 1. GitHub Webhook Ingress
@@ -69,9 +72,12 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
 
     // Delivery state machine: claim with a processing lease before any work.
     const deliveryId = req.headers['x-github-delivery'] as string | undefined;
+    if (!deliveryId || deliveryId.length > 255 || deliveryId.trim() !== deliveryId) {
+      return res.status(400).json({ error: 'A valid X-GitHub-Delivery header is required' });
+    }
     let leaseToken: string | null = null;
 
-    if (deliveryId) {
+    {
       try {
         const claim = await beginWebhookDelivery(deliveryId, { source: 'github' });
         if (!claim.accepted) {
@@ -98,7 +104,7 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
     }
 
     const completeDelivery = async () => {
-      if (!deliveryId || !leaseToken) return;
+      if (!leaseToken) return;
       try {
         const completed = await completeWebhookDelivery(deliveryId, leaseToken);
         if (!completed) {
@@ -110,7 +116,7 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
     };
 
     const failDelivery = async (reason: string, consumeAttempt = true) => {
-      if (!deliveryId || !leaseToken) return;
+      if (!leaseToken) return;
       try {
         await failWebhookDelivery(deliveryId, leaseToken, reason, { consumeAttempt });
       } catch (err: any) {
@@ -197,7 +203,7 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
 
     // Strict Identity Extraction
     const isProduction = process.env.NODE_ENV === 'production' || req.headers['x-strict-identity'] === 'true';
-    const installationId = payload.installation?.id || payload.organization?.id;
+    const installationId = payload.installation?.id;
     const orgLogin = payload.organization?.login || payload.repository?.owner?.login || (isProduction ? '' : 'default-org');
     const repoFullName = payload.repository?.full_name;
     const githubRepoId = payload.repository?.id;
@@ -206,12 +212,41 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
     const githubJobId = payload.workflow_job?.id || payload.workflow_run?.id;
 
     // In strict/production mode, strictly require authentic identity parameters without fallback fabrication
-    if (isProduction && (!installationId || !orgLogin || !repoFullName || !commitSha)) {
+    if (
+      isProduction &&
+      (!installationId || !orgLogin || !repoFullName || !githubRepoId || !githubRunId || !commitSha)
+    ) {
       await completeDelivery();
       return res.status(422).json({
         error: 'Unprocessable Entity',
-        message: 'Missing required GitHub identity fields (installation.id, organization.login, repository.full_name, commit_sha)',
+        message: 'Missing required GitHub identity fields (installation.id, organization.login, repository.id, repository.full_name, workflow_run.id, commit_sha)',
       });
+    }
+
+    // In production the installation and repository must already be linked.
+    // An unknown installation or removed repository is acknowledged and
+    // ignored; database outages fail closed so GitHub can retry the delivery.
+    if (isProduction && installationId && githubRepoId && repoFullName) {
+      try {
+        const installedOrg = await orgRepo.findByGithubInstallationId(installationId);
+        if (!installedOrg || installedOrg.installation_status !== 'active') {
+          await completeDelivery();
+          return res.status(200).json({ status: 'ignored', reason: 'Unknown or inactive GitHub installation' });
+        }
+        const linkedRepo = await repoRepo.findByGithubRepoId(githubRepoId);
+        if (
+          !linkedRepo ||
+          linkedRepo.org_id !== installedOrg.id ||
+          linkedRepo.full_name.toLowerCase() !== String(repoFullName).toLowerCase() ||
+          !linkedRepo.is_active
+        ) {
+          await completeDelivery();
+          return res.status(200).json({ status: 'ignored', reason: 'Unknown or inactive repository installation' });
+        }
+      } catch (err: any) {
+        await failDelivery(err.message);
+        return res.status(503).json({ error: 'GitHub installation lookup unavailable', retryable: true });
+      }
     }
 
     // Check if installation is suspended or deleted
@@ -270,6 +305,12 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
       rawLog: payload.mock_log,
       modifiedFiles: payload.modified_files || [],
       runUrl: payload.workflow_run?.html_url || payload.workflow_job?.html_url,
+      sourceEvent: eventName as 'workflow_job' | 'workflow_run',
+      observedAt:
+        payload.workflow_job?.completed_at ||
+        payload.workflow_run?.updated_at ||
+        payload.workflow_run?.completed_at ||
+        new Date().toISOString(),
     };
 
     // Explicit synchronous mode is a local debugging affordance only.

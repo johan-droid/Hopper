@@ -24,6 +24,8 @@ import { processSlackAlert } from '../workers/processors/slack-alert.processor.j
 import { processGitHubSyncJob } from '../workers/processors/github-sync.processor.js';
 import { WorkspaceSyncRepository } from '../db/repositories/workspace-sync.repository.js';
 import { getDatabaseExecutor } from '../db/client.js';
+import { ZodError } from 'zod';
+import { PermanentJobError, TransientRetryableError } from './types.js';
 
 export interface ConsumeOptions {
   deps?: ProcessorDependencies;
@@ -77,9 +79,13 @@ export async function handleQueueMessage(
     // Slack alerts share the idempotency claim so a redelivered message can
     // never notify twice; they carry the same payload schema.
     if (message.jobType === 'process-slack-alert') {
-      await processSlackAlert(message.payload, options.deps);
+      const alertOutcome = await processSlackAlert(message.payload, options.deps);
       return {
-        result: { status: 'skipped', reason: 'Slack alert dispatched' },
+        result: {
+          status: 'skipped',
+          reason: alertOutcome.status === 'failed' ? 'Slack alert delivery failed' : 'Slack alert handled',
+          deliveryWarning: alertOutcome.warning,
+        },
         duplicate: false,
         deferred: false,
       };
@@ -145,7 +151,13 @@ export async function drainQueue(options: {
       await store.complete(job.id, outcome.result);
       completed++;
     } catch (err: any) {
-      const failOutcome = await store.fail(job.id, { error: err?.message || String(err) });
+      const permanent = isPermanentJobFailure(err);
+      const retryAfterSeconds = getRetryAfterSeconds(err);
+      const failOutcome = await store.fail(job.id, {
+        error: err?.message || String(err),
+        delaySeconds: permanent ? 0 : retryAfterSeconds,
+        maxAttempts: permanent ? job.attempts : undefined,
+      });
       if (failOutcome.dead && job.jobType === 'process-github-sync') {
         const p = job.payload as { workspaceId?: string; syncRequestId?: string };
         if (p?.workspaceId) {
@@ -164,6 +176,26 @@ export async function drainQueue(options: {
   }
 
   return { claimed: jobs.length, completed, failed, deferred };
+}
+
+function isPermanentJobFailure(error: unknown): boolean {
+  if (error instanceof PermanentJobError || error instanceof ZodError) return true;
+  if (!error || typeof error !== 'object') return false;
+  const record = error as { status?: unknown; isRetryable?: unknown };
+  return (
+    typeof record.status === 'number' &&
+    record.status >= 400 &&
+    record.status < 500 &&
+    record.status !== 429 &&
+    record.isRetryable !== true
+  );
+}
+
+function getRetryAfterSeconds(error: unknown): number | undefined {
+  if (error instanceof TransientRetryableError) return error.retryAfterSeconds;
+  if (!error || typeof error !== 'object') return undefined;
+  const delay = (error as { retryAfterSeconds?: unknown }).retryAfterSeconds;
+  return typeof delay === 'number' && Number.isFinite(delay) && delay >= 0 ? delay : undefined;
 }
 
 /**

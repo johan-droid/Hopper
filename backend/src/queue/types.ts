@@ -7,6 +7,30 @@
 
 import { z } from 'zod';
 
+/** Errors that should return to the durable queue with an optional delay. */
+export class TransientRetryableError extends Error {
+  readonly isRetryable = true;
+
+  constructor(
+    message: string,
+    public readonly retryAfterSeconds?: number,
+    options?: ErrorOptions
+  ) {
+    super(message, options);
+    this.name = 'TransientRetryableError';
+  }
+}
+
+/** Errors that cannot succeed on a redelivery and should be dead-lettered. */
+export class PermanentJobError extends Error {
+  readonly isRetryable = false;
+
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'PermanentJobError';
+  }
+}
+
 export const CI_EVENTS_TOPIC = 'hopper-ci-events';
 export const CI_EVENTS_QUEUE_NAME = 'ci-events';
 
@@ -27,6 +51,10 @@ export const WorkflowJobEventSchema = z.object({
   prNumber: z.number().int().nullable().optional(),
   actorLogin: z.string().max(255).nullable().optional(),
   conclusion: z.enum(['failure', 'success']),
+  /** Webhook event family lets the integration layer fetch run-level failures correctly. */
+  sourceEvent: z.enum(['workflow_job', 'workflow_run']).optional(),
+  /** GitHub's completion timestamp, preserved through delayed queue processing. */
+  observedAt: z.string().datetime().optional(),
   // Raw CI logs are untrusted input: bound them so a single message cannot
   // exceed queue payload limits or exhaust consumer memory.
   rawLog: z.string().max(1_000_000).optional(),
@@ -122,4 +150,6 @@ export interface JobDiagnosticResult {
   reportId?: string;
   prComment?: string;
   reason?: string;
+  flakinessClassification?: 'deterministic' | 'flaky' | 'infra_transient' | 'insufficient_data';
+  deliveryWarning?: string;
 }

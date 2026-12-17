@@ -46,7 +46,7 @@ describe('GitHub Webhook Gateway & Auth', () => {
     const payload = JSON.stringify({ zen: 'Design for failure.' });
     const signature = generateWebhookSignature(payload, secret);
 
-    const server = createApp().listen(0);
+    const server = createApp().listen(0, '127.0.0.1');
     await new Promise<void>((resolve) => server.once('listening', () => resolve()));
     const address = server.address();
     const port = typeof address === 'object' && address ? address.port : 0;
@@ -79,7 +79,7 @@ describe('GitHub Webhook Gateway & Auth', () => {
   it('rejects unsigned webhook traffic', async () => {
     process.env.GITHUB_APP_WEBHOOK_SECRET = 'test_webhook_secret_key_unsigned';
 
-    const server = createApp().listen(0);
+    const server = createApp().listen(0, '127.0.0.1');
     await new Promise<void>((resolve) => server.once('listening', () => resolve()));
     const address = server.address();
     const port = typeof address === 'object' && address ? address.port : 0;
@@ -97,7 +97,7 @@ describe('GitHub Webhook Gateway & Auth', () => {
   });
 
   it('handles CORS preflight for an allowed local origin', async () => {
-    const server = createApp().listen(0);
+    const server = createApp().listen(0, '127.0.0.1');
     await new Promise<void>((resolve) => server.once('listening', () => resolve()));
     const address = server.address();
     const port = typeof address === 'object' && address ? address.port : 0;

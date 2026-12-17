@@ -2,7 +2,7 @@
 
 > **Document Status:** Authoritative System Baseline  
 > **Repository Branch:** `main`  
-> **Last Verified:** December 16, 2026  
+> **Last Verified:** December 17, 2026  
 > **Auditor / Architect:** Principal Software Engineer & Repository Maintainer  
 
 ---
@@ -78,6 +78,10 @@ The local development environment is 100% self-contained (requiring only Postgre
 
 > **Batch 1 core diagnosis hardening (2026-12-17):** diagnosis is now split into a compatibility facade and prompt, grounding/JSON parsing, provider runner, deterministic fallback, and cache selection modules. Every `synthesizeDiagnosis` result is schema validated and grounded before returning; prompt inputs are bounded, delimiter-neutralized, and scrubbed. The parser/slicer/fingerprint pipeline is used by worker lock and ad-hoc routes. Flakiness classification accepts timestamped observations and deliberately returns insufficient data when only aggregated database counters are available. The database has `first_seen_at`/`last_seen_at` and aggregate counters, but no per-occurrence observation timestamps; therefore a true 30-day sample count cannot be reconstructed from persisted history.
 
+> **Batch 2 CI pipeline hardening (2026-12-17):** verified and landed across the queue, GitHub, log, PR-reporting, and alert paths. (1) Rate limiter admission and header reconciliation are atomic/monotonic (single conditional PostgreSQL upsert, real-response reset ownership, success clears the consecutive throttle streak). (2) Webhook ingress requires a valid non-empty `X-GitHub-Delivery` id; dead-letter/retry delivery states are explicit. (3) Outbound GitHub redirects are SSRF-validated at every hop under one shared attempt deadline, and cross-origin redirects strip `Authorization`, `Cookie`, and `Proxy-Authorization` (webhook fetchers use `redirect: 'error'`). (4) Log fetching uses a bounded head+tail stream buffer (never materializes unbounded responses) and classifies HTTP 410 as `PermanentJobError` and retryable/202 responses as `TransientRetryableError`. (5) PR comment rendering escapes untrusted markdown/HTML, validates run/dashboard URLs, bounds output to 60,000 chars, and displays grounding verification status. (6) Queue error classification dead-letters permanent errors (`PermanentJobError`, Zod poison payloads, non-retryable 4xx) on the first attempt and preserves transient retry-after delays; Slack alert failures return a non-throwing `{status:'failed', warning}` outcome surfaced as `deliveryWarning`.
+>
+> **Known schema limitation (timestamped pass observations):** `workflow_failures` persists `failed_at` for failure occurrences, while retry-pass success events are enqueued/processed without persisting a per-occurrence pass timestamp (no observation history table/column). Aggregate `failure_signatures` counters plus `first_seen_at`/`last_seen_at` therefore cannot reconstruct 30-day alternating pass/fail flakiness history; the engine returns `insufficient_history`/`insufficient_data` instead of inventing samples. Full 30-day alternating pass/fail classification requires a dedicated future migration (`0029_*`) recording timestamped pass and fail observations.
+
 | Subsystem / Capability | Status | Implementation Evidence | Verification Method |
 |---|:---:|---|---|
 | **GitHub Webhook Ingress** | **WORKING** | `backend/src/server/routes/webhooks.ts` | Constant-time HMAC-SHA256 test in `webhook.test.ts` |
@@ -140,8 +144,8 @@ The local development environment is 100% self-contained (requiring only Postgre
 ### 3.3 Automated Test Execution
 - **Backend Test Suite (`npm test`):**
   - Test runner: Vitest v5.1.2
-  - Result: **60 passed (60 test files)**
-  - Test count: **414 passed (414 tests)**
+  - Result: **62 passed (62 test files)**, 0 failed, 0 skipped, 0 unhandled errors (Batch 1 + Batch 2 hardening verified 2026-12-17)
+  - Test count: **432 passed (432 tests)**
 - **Frontend Test Suite (`npm run test:frontend`):**
   - Test runner: Vitest v5.1.2
   - Result: **9 passed (9 test files)**

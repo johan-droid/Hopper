@@ -9,6 +9,7 @@ import { RequestPriority } from './rate-limiter.js';
 import { getDatabaseExecutor, DatabaseExecutor } from '../../db/client.js';
 
 export const STICKY_COMMENT_MARKER = '<!-- ci-failure-diagnosis-sticky-marker -->';
+export const MAX_PR_COMMENT_CHARS = 60_000;
 
 export type PublicationStatus = 'pending' | 'succeeded' | 'retryable_failure' | 'permanent_failure';
 
@@ -55,6 +56,7 @@ export interface RenderReportParams {
   runUrl: string;
   dashboardReportUrl: string;
   flakinessScore: number;
+  flakinessClassification?: 'deterministic' | 'flaky' | 'infra_transient' | 'insufficient_data';
   historicalStats: {
     totalOccurrences: number;
     uniquePrsAffected: number;
@@ -65,45 +67,109 @@ export interface RenderReportParams {
 
 export function renderGitHubPrComment(p: RenderReportParams): string {
   const shortSha = p.commitSha.slice(0, 7);
-  const flakyBadge =
-    p.flakinessScore >= 65
+  const classification = p.flakinessClassification;
+  const flakyBadge = classification === 'infra_transient'
+    ? `🔵 **Transient Infrastructure Failure**`
+    : classification === 'insufficient_data'
+    ? `⚪ **Insufficient Flakiness History**`
+    : classification === 'flaky'
+    ? `🟡 **Flaky Pattern (${p.flakinessScore}% heuristic score)**`
+    : classification === 'deterministic'
+    ? `🔴 **Deterministic Failure**`
+    : p.flakinessScore >= 65
       ? `🟡 **Likely Flaky (${p.flakinessScore}% confidence)**`
       : p.flakinessScore >= 35
       ? `🟠 **Possible Intermittent (${p.flakinessScore}% confidence)**`
       : `🔴 **Deterministic Failure (${100 - p.flakinessScore}% confidence)**`;
 
   const logBlock = p.diagnosis.relevant_log_lines
-    .map((l) => `L${l.line_number}: ${l.content}  # <-- ${l.explanation}`)
+    .map((l) => `L${l.line_number}: ${escapeHtml(l.content)}  # <-- ${escapeHtml(l.explanation)}`)
     .join('\n');
+  const groundingNotice = p.diagnosis.grounding_verified === false
+    ? '> ⚠️ **Evidence grounding warning:** the diagnosis cited text that did not match the scrubbed CI log. Treat its root-cause explanation and remediation as unverified.'
+    : p.diagnosis.grounding_verified === true
+      ? '> ✅ **Evidence grounding verified** against the scrubbed CI log.'
+      : '';
 
   // All users see the full cross-run evidence; Hopper is free.
-  const crossRunSection = `> 📊 **Cross-Run History:** Seen **${p.historicalStats.totalOccurrences}x** across **${p.historicalStats.uniquePrsAffected} PRs** (${p.historicalStats.sameShaRetryPasses} same-SHA retry passes). [View full timeline & branch breakdown →](${p.dashboardReportUrl})`;
+  const crossRunSection = `> 📊 **Cross-Run History:** Seen **${p.historicalStats.totalOccurrences}x** across **${p.historicalStats.uniquePrsAffected} PRs** (${p.historicalStats.sameShaRetryPasses} same-SHA retry passes). [View full timeline & branch breakdown →](${safeDashboardUrl(p.dashboardReportUrl)})`;
 
-  return `${STICKY_COMMENT_MARKER}
-### ⚡ CI Failure Report — \`${p.jobName}\` (${p.stepName})
+  const markdown = `${STICKY_COMMENT_MARKER}
+### ⚡ CI Failure Report — \`${escapeInlineCode(p.jobName)}\` (${escapeInlineCode(p.stepName)})
 
 | Commit | Status / Flakiness | Failed Test / Target | CI Run |
 | :--- | :--- | :--- | :--- |
-| \`${shortSha}\` | ${flakyBadge} | \`${p.diagnosis.likely_flaky_test.test_name ?? p.stepName}\` | [View GitHub Log ↗](${p.runUrl}) |
+| \`${escapeInlineCode(shortSha)}\` | ${flakyBadge} | \`${escapeInlineCode(p.diagnosis.likely_flaky_test.test_name ?? p.stepName)}\` | [View GitHub Log ↗](${safeGitHubRunUrl(p.runUrl, p.repoFullName)}) |
 
 #### 1. Root-Cause Clues
-${p.diagnosis.root_cause_clues}
+${escapeMarkdown(p.diagnosis.root_cause_clues)}
 
 #### 2. Flaky Test Assessment
-${p.diagnosis.likely_flaky_test.reasoning}
+${escapeMarkdown(p.diagnosis.likely_flaky_test.reasoning)}
 
 #### 3. Relevant Log Lines
-\`\`\`text
+<pre>
 ${logBlock}
-\`\`\`
+</pre>
 
 #### 4. Suggested Next Check
-* **Action:** ${p.diagnosis.suggested_next_check}
-${p.diagnosis.local_repro_command ? `* **Run Locally:** \`${p.diagnosis.local_repro_command}\`` : ''}
+* **Action:** ${escapeMarkdown(p.diagnosis.suggested_next_check)}
+${p.diagnosis.local_repro_command ? `* **Run Locally:** \`${escapeInlineCode(p.diagnosis.local_repro_command)}\`` : ''}
+
+${groundingNotice}
 
 ---
 ${crossRunSection}
 `;
+  return boundPrComment(markdown);
+}
+
+function escapeMarkdown(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\\/g, '\\\\')
+    .replace(/([`*_{}\[\]()#+.!|>~-])/g, '\\$1');
+}
+
+function escapeInlineCode(value: string): string {
+  return escapeHtml(value.replace(/[\r\n|]/g, ' ')).replace(/`/g, '&#96;').slice(0, 1000);
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function safeGitHubRunUrl(rawUrl: string, repoFullName: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === 'https:' && parsed.hostname === 'github.com' && !parsed.username && !parsed.password) {
+      return parsed.toString();
+    }
+  } catch {
+    // Use the canonical repository URL below.
+  }
+  const safeRepo = repoFullName.split('/').map((part) => encodeURIComponent(part)).join('/');
+  return `https://github.com/${safeRepo}/actions`;
+}
+
+function safeDashboardUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === 'https:' && parsed.hostname === 'hopper.dev' && !parsed.username && !parsed.password) {
+      return parsed.toString();
+    }
+  } catch {
+    // Fall through to the canonical report page.
+  }
+  return 'https://hopper.dev/reports';
+}
+
+function boundPrComment(markdown: string): string {
+  if (markdown.length <= MAX_PR_COMMENT_CHARS) return markdown;
+  const suffix = '\n\n… Hopper truncated this report to fit GitHub comment limits.';
+  return `${markdown.slice(0, MAX_PR_COMMENT_CHARS - suffix.length)}${suffix}`;
 }
 
 export interface UpsertStickyCommentOptions {
@@ -130,6 +196,7 @@ export async function upsertPrStickyComment(
   options: UpsertStickyCommentOptions
 ): Promise<StickyCommentResult> {
   const { installationId, reportId, installationToken, repoFullName, prNumber, markdownContent } = options;
+  const safeMarkdownContent = boundPrComment(markdownContent);
 
   // Mock / offline fallback in development or test
   if (!installationToken || installationToken.startsWith('ghs_mock')) {
@@ -152,20 +219,21 @@ export async function upsertPrStickyComment(
 
   try {
     // 1. Fetch comments on PR (paginated up to first 100)
-    const listRes = await defaultGitHubApiClient.request<Array<{ id: number; body: string }>>(
-      `${baseUrl}/issues/${prNumber}/comments?per_page=100`,
-      {
-        headers: {
-          Authorization: `Bearer ${installationToken}`,
-        },
-        installationId,
-        resource: 'core',
-        priority: RequestPriority.TIER_2_HIGH,
-      }
-    );
-
-    const comments = listRes.data || [];
-    const existingSticky = comments.find((c) => c.body && c.body.includes(STICKY_COMMENT_MARKER));
+    let existingSticky: { id: number; body: string } | undefined;
+    for (let page = 1; page <= 10; page++) {
+      const listRes = await defaultGitHubApiClient.request<Array<{ id: number; body: string }>>(
+        `${baseUrl}/issues/${prNumber}/comments?per_page=100&page=${page}`,
+        {
+          headers: { Authorization: `Bearer ${installationToken}` },
+          installationId,
+          resource: 'core',
+          priority: RequestPriority.TIER_2_HIGH,
+        }
+      );
+      const comments = listRes.data || [];
+      existingSticky = comments.find((comment) => comment.body?.includes(STICKY_COMMENT_MARKER));
+      if (existingSticky || comments.length < 100 || !listRes.headers.get('link')?.includes('rel="next"')) break;
+    }
 
     // 2. If existing comment exists, update it in-place
     if (existingSticky) {
@@ -176,7 +244,7 @@ export async function upsertPrStickyComment(
           headers: {
             Authorization: `Bearer ${installationToken}`,
           },
-          body: { body: markdownContent },
+          body: { body: safeMarkdownContent },
           installationId,
           resource: 'core',
           priority: RequestPriority.TIER_2_HIGH,
@@ -206,7 +274,7 @@ export async function upsertPrStickyComment(
         headers: {
           Authorization: `Bearer ${installationToken}`,
         },
-        body: { body: markdownContent },
+        body: { body: safeMarkdownContent },
         installationId,
         resource: 'core',
         priority: RequestPriority.TIER_2_HIGH,

@@ -104,6 +104,22 @@ export class WorkflowFailureRepository {
     return res.rows;
   }
 
+  /** Returns per-run failure observations inside a real caller-supplied window. */
+  async findRecentFailuresBySignatureId(
+    repoId: string,
+    signatureId: string,
+    since: Date,
+    limit = 100
+  ): Promise<WorkflowFailure[]> {
+    const res = await this.db.query<WorkflowFailure>(
+      `SELECT * FROM workflow_failures
+       WHERE repo_id = $1 AND signature_id = $2 AND failed_at >= $3
+       ORDER BY failed_at DESC LIMIT $4`,
+      [repoId, signatureId, since.toISOString(), Math.max(1, Math.min(limit, 500))]
+    );
+    return res.rows;
+  }
+
   async listByRepoId(repoId: string, limit = 20): Promise<WorkflowFailure[]> {
     const res = await this.db.query<WorkflowFailure>(
       'SELECT * FROM workflow_failures WHERE repo_id = $1 ORDER BY failed_at DESC LIMIT $2',

@@ -98,6 +98,7 @@ export async function processWorkflowJob(
       githubRunId: jobData.githubRunId,
       githubJobId: jobData.githubJobId,
       githubRunAttempt: jobData.githubRunAttempt,
+      sourceEvent: jobData.sourceEvent,
       workflowName: jobData.workflowName,
       jobName: jobData.jobName,
       stepName: jobData.stepName,
@@ -109,7 +110,7 @@ export async function processWorkflowJob(
       rawLog: jobData.rawLog,
       modifiedFiles: jobData.modifiedFiles,
       runUrl: jobData.runUrl,
-      timestamp: new Date().toISOString(),
+      timestamp: jobData.observedAt || new Date().toISOString(),
     };
 
     const result = await engine.processEvent(canonicalEvent, {
@@ -149,6 +150,8 @@ export async function processWorkflowJob(
       reportId: result.reportId,
       prComment: result.prComment,
       reason: result.reason,
+      flakinessClassification: result.flakinessClassification,
+      deliveryWarning: result.deliveryWarnings?.join('; '),
     };
   } finally {
     if (diagnosisLock) {

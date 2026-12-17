@@ -27,6 +27,11 @@ export interface SlackAlertProcessorDependencies {
   fetcher?: typeof fetch;
 }
 
+export interface SlackAlertOutcome {
+  status: 'sent' | 'not_applicable' | 'failed';
+  warning?: string;
+}
+
 /**
  * Error signature type for failure pattern tracking.
  */
@@ -56,18 +61,19 @@ async function sendWebhookAlerts(
   signatureHash: string,
   organization: any,
   fetcher?: typeof fetch
-): Promise<void> {
+): Promise<'sent' | 'not_configured' | 'simulation'> {
   const slackWebhookUrl = organization.slack_webhook_url;
   const discordWebhookUrl = organization.discord_webhook_url;
 
   if (!slackWebhookUrl && !discordWebhookUrl) {
     console.log(`[Slack Alert] No Slack webhook configured for organization ${organization.github_account_login}`);
-    return;
+    return 'not_configured';
   }
 
   const severity = flakinessScore >= 90 ? 'critical' : 'warning';
   const activeFetcher = fetcher ?? (process.env.NODE_ENV !== 'test' ? globalThis.fetch : undefined);
 
+  let didSend = false;
   if (slackWebhookUrl) {
     const validatedUrl = await assertSafeOutboundUrl(slackWebhookUrl, {
       allowedHosts: ['hooks.slack.com'],
@@ -115,10 +121,12 @@ async function sendWebhookAlerts(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(message),
         signal: AbortSignal.timeout(5_000),
+        redirect: 'error',
       });
       if (!response.ok) {
         throw new Error(`Slack webhook delivery failed with status ${response.status}`);
       }
+      didSend = true;
       console.log(`[Slack Alert] Dispatched to webhook ${validatedUrl.origin}/[REDACTED]`);
     } else {
       console.log(`[Slack Alert] Would send to webhook ${validatedUrl.origin}/[REDACTED]`);
@@ -156,25 +164,28 @@ async function sendWebhookAlerts(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(discordPayload),
         signal: AbortSignal.timeout(5_000),
+        redirect: 'error',
       });
       if (!response.ok) {
         throw new Error(`Discord webhook delivery failed with status ${response.status}`);
       }
+      didSend = true;
       console.log(`[Discord Alert] Dispatched to webhook ${validatedDiscordUrl.origin}/[REDACTED]`);
     }
   }
+  return didSend ? 'sent' : 'simulation';
 }
 
 export async function processSlackAlert(
   jobData: WorkflowJobEventData,
   deps: SlackAlertProcessorDependencies = {}
-): Promise<void> {
+): Promise<SlackAlertOutcome> {
   const orgRepo: OrganizationRepository = deps.orgRepo || new OrganizationRepository();
   const failureSigRepo: FailureSignatureRepository = deps.failureSigRepo || new FailureSignatureRepository();
   const workflowFailureRepo: WorkflowFailureRepository = deps.workflowFailureRepo || new WorkflowFailureRepository();
 
   if (jobData.conclusion !== 'failure') {
-    return;
+    return { status: 'not_applicable' };
   }
 
   try {
@@ -230,7 +241,7 @@ export async function processSlackAlert(
             1
           );
 
-          await sendWebhookAlerts(
+          const delivery = await sendWebhookAlerts(
             flakinessScore,
             existingSignature.test_identifier || existingSignature.normalized_template,
             repo.full_name,
@@ -239,6 +250,7 @@ export async function processSlackAlert(
             org,
             deps.fetcher
           );
+          return { status: delivery === 'sent' ? 'sent' : 'not_applicable' };
         }
       } else {
         // ts-ignore: type compatibility issue with UpsertFailureSignatureInput
@@ -256,7 +268,7 @@ export async function processSlackAlert(
         } as any);
 
         if (flakinessScore >= getHighFlakinessThreshold()) {
-          await sendWebhookAlerts(
+          const delivery = await sendWebhookAlerts(
             flakinessScore,
             signature.testIdentifier || 'unknown test',
             repo.full_name,
@@ -265,11 +277,17 @@ export async function processSlackAlert(
             org,
             deps.fetcher
           );
+          return { status: delivery === 'sent' ? 'sent' : 'not_applicable' };
         }
       }
     }
-  } catch (err: any) {
-    console.error(`[Slack Alert Processor] Error processing job ${jobData.githubRunId}:`, err);
+    return { status: 'not_applicable' };
+  } catch {
+    console.warn(`[Slack Alert Processor] Alert delivery failed for run ${jobData.githubRunId}`);
+    return {
+      status: 'failed',
+      warning: 'Slack or Discord alert delivery failed; the CI diagnosis remains saved.',
+    };
   }
 }
 

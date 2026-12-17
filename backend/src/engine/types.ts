@@ -35,6 +35,7 @@ export interface CanonicalCIEvent {
   rawLog?: string;
   modifiedFiles?: string[];
   runUrl?: string;
+  sourceEvent?: 'workflow_job' | 'workflow_run';
   timestamp: string;
 }
 
@@ -101,4 +102,6 @@ export interface EngineDiagnosisResult {
   reportId?: string;
   prComment?: string;
   diagnosis?: DiagnosisOutput;
+  flakinessClassification?: 'deterministic' | 'flaky' | 'infra_transient' | 'insufficient_data';
+  deliveryWarnings?: string[];
 }

@@ -123,8 +123,12 @@ describe('consumer lifecycle (drainQueue / processQueuedJob / checkQueueHealth)'
     const result = await drainQueue({ workerId: 'poison-drain', limit: 5 });
     expect(result).toEqual({ claimed: 1, completed: 0, failed: 1, deferred: 0 });
 
+    // A malformed payload is a permanent failure: it is dead-lettered on the
+    // first attempt instead of burning the retry budget.
     const metrics = await store.metrics();
-    expect(metrics.failed).toBe(1);
+    expect(metrics.failed).toBe(0);
+    expect(metrics.dead).toBe(1);
+    expect(await store.deadLetterCount()).toBe(1);
   });
 
   it('processQueuedJob completes a claimed job with its diagnostic result', async () => {

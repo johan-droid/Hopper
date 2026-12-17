@@ -13,7 +13,7 @@
  *   9. Repository synchronization pagination beyond 100 repositories.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { GitHubRateLimiter, RequestPriority } from '../src/lib/github/rate-limiter.js';
 import { GitHubApiClient } from '../src/lib/github/api-client.js';
 import {
@@ -31,9 +31,10 @@ import { DiagnosisOutputSchema } from '../src/lib/ai/diagnose.js';
 import { OrganizationRepository } from '../src/db/repositories/organization.repository.js';
 import { RepositoryRepository } from '../src/db/repositories/repository.repository.js';
 import { DatabaseExecutor, QueryResultLike } from '../src/db/client.js';
-import { createApp } from '../src/server/app.js';
+import { createWebhooksRouter } from '../src/server/routes/webhooks.js';
+import { InMemoryCoordination, setCoordinationBackend } from '../src/queue/coordination.js';
 import crypto from 'node:crypto';
-import http from 'node:http';
+import { SsrfValidationError } from '../src/lib/security/ssrf-guard.js';
 
 describe('GitHub Integration, Distributed Rate Limiting & Lifecycle Hardening', () => {
   let rateLimiter: GitHubRateLimiter;
@@ -228,45 +229,37 @@ describe('GitHub Integration, Distributed Rate Limiting & Lifecycle Hardening', 
   // ===========================================================================
   describe('Redirect Security & Authorization Stripping', () => {
     it('strips Authorization header when redirected to external domain (e.g. S3)', async () => {
-      let redirectedAuthHeader: string | null = 'not_called';
-
-      // Setup a mock local server that redirects to another port
-      const targetServer = http.createServer((req, res) => {
-        redirectedAuthHeader = req.headers['authorization'] || null;
-        res.writeHead(200, { 'Content-Type': 'text/plain' });
-        res.end('Log Content From External Storage');
+      const responses = [
+        new Response(null, { status: 302, headers: { location: 'https://signed-storage.example.test/logs' } }),
+        new Response('Log Content From External Storage', { status: 200, headers: { 'content-type': 'text/plain' } }),
+      ];
+      const fetchSpy = vi.fn(async (_input: Parameters<typeof fetch>[0], _init?: RequestInit) => responses.shift()!);
+      const fetchImpl: typeof fetch = fetchSpy;
+      const validateRedirect = vi.fn(async (url: string) => new URL(url));
+      const client = new GitHubApiClient(new GitHubRateLimiter(), { fetchImpl, validateRedirect });
+      const res = await client.request('https://api.github.com/repos/acme/service/actions/jobs/1/logs', {
+        headers: { Authorization: 'Bearer ghs_secret_github_token_must_not_leak' },
+        skipRateLimit: true,
       });
 
-      await new Promise<void>((resolve) => targetServer.listen(0, resolve));
-      const targetPort = (targetServer.address() as any).port;
+      expect(res.status).toBe(200);
+      expect(res.rawText).toBe('Log Content From External Storage');
+      expect(validateRedirect).toHaveBeenCalledWith('https://signed-storage.example.test/logs', { allowHttp: false });
+      expect(fetchSpy.mock.calls[0][1]?.headers).toMatchObject({ Authorization: 'Bearer ghs_secret_github_token_must_not_leak' });
+      expect(fetchSpy.mock.calls[1][1]?.headers).not.toHaveProperty('Authorization');
+    });
 
-      const redirectServer = http.createServer((_req, res) => {
-        res.writeHead(302, {
-          Location: `http://127.0.0.1:${targetPort}/download`,
-        });
-        res.end();
-      });
+    it('blocks a redirect to cloud metadata before making the second request', async () => {
+      const fetchSpy = vi.fn(async () => new Response(null, {
+        status: 302,
+        headers: { location: 'https://169.254.169.254/latest/meta-data/' },
+      }));
+      const client = new GitHubApiClient(new GitHubRateLimiter(), { fetchImpl: fetchSpy });
 
-      await new Promise<void>((resolve) => redirectServer.listen(0, resolve));
-      const redirectPort = (redirectServer.address() as any).port;
-
-      try {
-        const client = new GitHubApiClient();
-        const res = await client.request(`http://localhost:${redirectPort}/logs`, {
-          headers: {
-            Authorization: 'Bearer ghs_secret_github_token_must_not_leak',
-          },
-          skipRateLimit: true,
-        });
-
-        expect(res.status).toBe(200);
-        expect(res.rawText).toBe('Log Content From External Storage');
-        // When redirected across origins/ports, Authorization header MUST be stripped
-        expect(redirectedAuthHeader).toBeNull();
-      } finally {
-        await new Promise<void>((resolve) => redirectServer.close(() => resolve()));
-        await new Promise<void>((resolve) => targetServer.close(() => resolve()));
-      }
+      await expect(client.request('https://api.github.com/repos/acme/service/actions/jobs/1/logs', {
+        skipRateLimit: true,
+      })).rejects.toBeInstanceOf(SsrfValidationError);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -275,26 +268,50 @@ describe('GitHub Integration, Distributed Rate Limiting & Lifecycle Hardening', 
   // ===========================================================================
   describe('Webhook Ingress & Lifecycle Handling', () => {
     const webhookSecret = 'test_webhook_ci_secret_12345';
-    let appServer: http.Server;
-    let appBaseUrl: string;
+    const dispatch = async (event: string, payload: Record<string, unknown>) => {
+      const raw = JSON.stringify(payload);
+      const signature = crypto.createHmac('sha256', webhookSecret).update(raw).digest('hex');
+      const syncService = {
+        handleInstallationCreated: vi.fn(async () => undefined),
+        handleInstallationDeleted: vi.fn(async () => undefined),
+        handleRepositoriesAdded: vi.fn(async () => undefined),
+        handleRepositoriesRemoved: vi.fn(async () => undefined),
+      };
+      const router = createWebhooksRouter({ syncService: syncService as never });
+      const route = (router as unknown as { stack: Array<{ route?: { path: string; stack: Array<{ handle: (req: unknown, res: unknown) => Promise<void> }> } }> }).stack
+        .find((layer) => layer.route?.path === '/github')?.route;
+      if (!route) throw new Error('GitHub webhook route missing');
+      let statusCode = 200;
+      let responseBody: unknown;
+      const response = {
+        status(code: number) { statusCode = code; return this; },
+        json(body: unknown) { responseBody = body; return this; },
+      };
+      await route.stack[0].handle({
+        headers: {
+          'x-hub-signature-256': `sha256=${signature}`,
+          'x-github-event': event,
+          'x-github-delivery': `rate-test-${crypto.randomUUID()}`,
+        },
+        body: payload,
+        rawBody: Buffer.from(raw),
+        ip: '127.0.0.1',
+        query: {},
+      }, response);
+      return { status: statusCode, json: async () => responseBody };
+    };
 
     beforeEach(async () => {
       process.env.GITHUB_APP_WEBHOOK_SECRET = webhookSecret;
-      const app = createApp();
-      appServer = app.listen(0);
-      await new Promise<void>((resolve) => appServer.once('listening', resolve));
-      const port = (appServer.address() as any).port;
-      appBaseUrl = `http://127.0.0.1:${port}`;
+      setCoordinationBackend(new InMemoryCoordination());
     });
 
     afterEach(async () => {
-      if (appServer) {
-        await new Promise<void>((resolve) => appServer.close(() => resolve()));
-      }
+      setCoordinationBackend(null);
     });
 
     it('processes installation.created and installation.deleted lifecycle events', async () => {
-      const payload = JSON.stringify({
+      const payload = {
         action: 'created',
         installation: {
           id: 991122,
@@ -304,20 +321,8 @@ describe('GitHub Integration, Distributed Rate Limiting & Lifecycle Hardening', 
         },
         repositories: [{ id: 123456, full_name: 'acme-enterprise/frontend', private: false }],
         sender: { login: 'octocat' },
-      });
-
-      const signature = `sha256=${crypto.createHmac('sha256', webhookSecret).update(payload).digest('hex')}`;
-
-      const res = await fetch(`${appBaseUrl}/api/webhooks/github`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-GitHub-Event': 'installation',
-          'X-Hub-Signature-256': signature,
-          'X-GitHub-Delivery': `deliv-${Date.now()}-1`,
-        },
-        body: payload,
-      });
+      };
+      const res = await dispatch('installation', payload);
 
       expect(res.status).toBe(200);
       const json = await res.json() as any;
@@ -327,25 +332,13 @@ describe('GitHub Integration, Distributed Rate Limiting & Lifecycle Hardening', 
     });
 
     it('processes installation_repositories.added and removed lifecycle events', async () => {
-      const payload = JSON.stringify({
+      const payload = {
         action: 'added',
         installation: { id: 991122 },
         repositories_added: [{ id: 789101, full_name: 'acme-enterprise/backend', private: true }],
         sender: { login: 'octocat' },
-      });
-
-      const signature = `sha256=${crypto.createHmac('sha256', webhookSecret).update(payload).digest('hex')}`;
-
-      const res = await fetch(`${appBaseUrl}/api/webhooks/github`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-GitHub-Event': 'installation_repositories',
-          'X-Hub-Signature-256': signature,
-          'X-GitHub-Delivery': `deliv-${Date.now()}-2`,
-        },
-        body: payload,
-      });
+      };
+      const res = await dispatch('installation_repositories', payload);
 
       expect(res.status).toBe(200);
       const json = await res.json() as any;
@@ -360,24 +353,12 @@ describe('GitHub Integration, Distributed Rate Limiting & Lifecycle Hardening', 
       process.env.NODE_ENV = 'production';
 
       try {
-        const payload = JSON.stringify({
+        const payload = {
           action: 'completed',
           workflow_job: { conclusion: 'failure' },
           // Missing installation.id, repository.full_name, commit_sha!
-        });
-
-        const signature = `sha256=${crypto.createHmac('sha256', webhookSecret).update(payload).digest('hex')}`;
-
-        const res = await fetch(`${appBaseUrl}/api/webhooks/github`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-GitHub-Event': 'workflow_job',
-            'X-Hub-Signature-256': signature,
-            'X-GitHub-Delivery': `deliv-${Date.now()}-3`,
-          },
-          body: payload,
-        });
+        };
+        const res = await dispatch('workflow_job', payload);
 
         expect(res.status).toBe(422);
         const json = await res.json() as any;

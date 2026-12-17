@@ -34,11 +34,11 @@ export function verifyGitHubWebhookSignature(
     return false;
   }
 
-  if (!signatureHeader.startsWith('sha256=')) {
+  if (!/^sha256=[a-f\d]{64}$/i.test(signatureHeader)) {
     return false;
   }
 
-  const expectedSignature = signatureHeader.slice(7);
+  const expectedSignature = signatureHeader.slice(7).toLowerCase();
   const hmac = crypto.createHmac('sha256', secret);
   hmac.update(payloadRaw);
   const computedSignature = hmac.digest('hex');

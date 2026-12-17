@@ -116,6 +116,7 @@ async function sendWithRetry(
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(10_000),
+        redirect: 'error',
       });
       if (res.ok) return;
       lastError = `webhook responded ${res.status}`;

@@ -78,7 +78,7 @@ export class HopperEngine {
     this.normalization = new NormalizationEngine();
     this.context = new ContextEngine(this.orgRepo, this.repoRepo, this.workflowFailureRepo);
     this.diagnosis = new DiagnosisEngine();
-    this.intelligence = new IntelligenceEngine(this.failureSigRepo);
+    this.intelligence = new IntelligenceEngine(this.failureSigRepo, this.workflowFailureRepo);
     this.workflow = new WorkflowEngine();
     this.integration = new IntegrationEngine();
     this.observability = new ObservabilityEngine();
@@ -142,6 +142,8 @@ export class HopperEngine {
       installationId: event.installationId,
       repoFullName: event.repoFullName,
       githubJobId: event.githubJobId,
+      githubRunId: event.githubRunId,
+      sourceEvent: event.sourceEvent,
       providedLog: options?.rawLog || event.rawLog,
     });
 
@@ -186,6 +188,7 @@ export class HopperEngine {
       evidence,
       isMainBranch: pipelineContext.repo.isMainBranch,
       modifiedFiles,
+      observedAt: new Date(event.timestamp),
     });
 
     // 7. Persist Workflow Failure Record
@@ -284,7 +287,7 @@ export class HopperEngine {
     });
 
     // 10. Integration: Render and Publish Sticky PR Comment
-    const { commentText, githubCommentId } = await this.integration.publishPullRequestComment({
+    const { commentText, githubCommentId, publicationWarning } = await this.integration.publishPullRequestComment({
       installationId: event.installationId,
       reportId: report.id,
       repoFullName: event.repoFullName,
@@ -301,15 +304,18 @@ export class HopperEngine {
         uniquePrsAffected: intelligence.uniquePrsAffected,
         sameShaRetryPasses: intelligence.sameShaRetryPasses,
       },
+      flakinessClassification: intelligence.flakinessClassification,
       diagnosis,
     });
+
+    const deliveryWarnings = publicationWarning ? [publicationWarning] : [];
 
     if (githubCommentId) {
       await this.diagnosticReportRepo.updateGithubCommentId(report.id, githubCommentId);
     }
 
     // 11. Create GitHub Check Run with inline line annotations
-    await this.integration.createCheckRun({
+    const checkRun = await this.integration.createCheckRun({
       installationId: event.installationId,
       reportId: report.id,
       repoFullName: event.repoFullName,
@@ -317,6 +323,9 @@ export class HopperEngine {
       diagnosis,
       flakinessScore: intelligence.flakinessScore,
     });
+    if (checkRun.status === 'permanent_failure' || checkRun.status === 'retryable_failure') {
+      deliveryWarnings.push(checkRun.error || `GitHub Check Run publication ${checkRun.status}`);
+    }
 
     // 12. Automated Rerun for high-confidence flaky tests (>85%)
     if (pipelineContext.org.autoRetryPolicy && intelligence.flakinessScore >= 85) {
@@ -338,6 +347,8 @@ export class HopperEngine {
       reportId: report.id,
       prComment: commentText,
       diagnosis,
+      flakinessClassification: intelligence.flakinessClassification,
+      deliveryWarnings,
     };
   }
 }

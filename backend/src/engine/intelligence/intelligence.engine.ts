@@ -13,10 +13,14 @@ import { assessFlakinessHeuristic, calculateFlakinessScore } from '../../lib/moa
 import { generateEmbedding } from '../../lib/ai/embeddings.js';
 import { resolveDiagnosisCache } from '../../lib/ai/diagnosis/diagnosis-cache.js';
 import { FailureSignatureRepository } from '../../db/repositories/failure-signature.repository.js';
+import { WorkflowFailureRepository } from '../../db/repositories/workflow-failure.repository.js';
 import { NormalizedEvidence, FailureIntelligence } from '../types.js';
 
 export class IntelligenceEngine {
-  constructor(private failureSigRepo: FailureSignatureRepository) {}
+  constructor(
+    private failureSigRepo: FailureSignatureRepository,
+    private workflowFailureRepo?: WorkflowFailureRepository
+  ) {}
 
   /**
    * Correlates evidence against existing failure signatures and computes flakiness score.
@@ -29,8 +33,10 @@ export class IntelligenceEngine {
     evidence: NormalizedEvidence;
     isMainBranch: boolean;
     modifiedFiles: string[];
+    observedAt?: Date;
   }): Promise<{ intelligence: FailureIntelligence; signatureRecord: any }> {
     const { repoId, workflowName = '', jobName, stepName, evidence, isMainBranch, modifiedFiles } = params;
+    const observationNow = params.observedAt || new Date();
 
     // 1. Compute Deterministic Two-Tier SHA-256 Fingerprint
     const signatureObj = computeFailureSignature(
@@ -57,6 +63,28 @@ export class IntelligenceEngine {
 
     // 2. Lookup existing signature in repository scope
     const existingSig = await this.failureSigRepo.findByHash(repoId, signatureObj.signatureHash);
+
+    // Failure rows carry a timestamp per occurrence. Feed those timestamps to
+    // the flakiness stage instead of treating lifetime signature counters as
+    // if they were all recent.
+    const recentFailures = existingSig && this.workflowFailureRepo &&
+      typeof this.workflowFailureRepo.findRecentFailuresBySignatureId === 'function'
+      ? await this.workflowFailureRepo.findRecentFailuresBySignatureId(
+          repoId,
+          existingSig.id,
+          new Date(observationNow.getTime() - 30 * 24 * 60 * 60 * 1000),
+          100
+        )
+      : [];
+    const observations = recentFailures.flatMap((failure) => {
+      const timestamp = new Date(failure.failed_at);
+      return Number.isFinite(timestamp.getTime())
+        ? [{ timestamp, status: 'fail' as const }]
+        : [];
+    });
+    // The current webhook occurrence is timestamped by GitHub, even though its
+    // workflow_failures row is persisted after intelligence correlation.
+    observations.push({ timestamp: observationNow, status: 'fail' });
 
     let currentFlakinessScore = 0;
     let signatureRecord: any;
@@ -145,9 +173,8 @@ export class IntelligenceEngine {
         mainBranchOccurrences: signatureRecord.main_branch_occurrences,
         cleanedSnippet: evidence.cleanedSnippet,
         partitionKey: `${repoId}:${workflowName}:${jobName}:${stepName}:${signatureObj.signatureHash}`,
-        newestObservationAgeDays: signatureRecord.last_seen_at
-          ? Math.max(0, (Date.now() - new Date(signatureRecord.last_seen_at).getTime()) / 86_400_000)
-          : undefined,
+        observations,
+        now: observationNow,
       }).classification,
       totalOccurrences: signatureRecord.total_occurrences,
       sameShaRetryPasses: signatureRecord.same_sha_retry_passes,

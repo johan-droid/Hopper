@@ -5,6 +5,8 @@ import {
   SAMPLE_RAW_LOGS,
 } from '../src/lib/github/log-fetcher.js';
 import { defaultGitHubApiClient } from '../src/lib/github/api-client.js';
+import { GitHubApiError } from '../src/lib/github/api-client.js';
+import { PermanentJobError, TransientRetryableError } from '../src/queue/types.js';
 
 const streamOf = (...chunks: string[]): ReadableStream<Uint8Array> => {
   const encoder = new TextEncoder();
@@ -46,6 +48,12 @@ describe('log-fetcher', () => {
       const content = parts.join('');
       const result = await streamLogWithHeadTailBuffer(streamOf(...parts), 1_000, 1_000);
       expect(result).toBe(content);
+    });
+
+    it('captures a 10 MB stream into a small bounded head/tail result', async () => {
+      const result = await streamLogWithHeadTailBuffer(streamOf('x'.repeat(10 * 1024 * 1024)), 1024, 2048);
+      expect(result).toContain('[TRUNCATED');
+      expect(Buffer.byteLength(result, 'utf8')).toBeLessThan(3_300);
     });
   });
 
@@ -92,6 +100,30 @@ describe('log-fetcher', () => {
       const log = await fetchJobLogStream({ ...options, installationToken: 'ghs_mock_token' });
       expect(log).toBe(SAMPLE_RAW_LOGS.jest_assertion_fail);
       expect(requestSpy).not.toHaveBeenCalled();
+    });
+
+    it('retries a not-ready 202 response briefly before returning the ready log', async () => {
+      const requestSpy = vi.spyOn(defaultGitHubApiClient, 'request')
+        .mockResolvedValueOnce({ status: 202, rawText: '', data: '' } as never)
+        .mockResolvedValueOnce({ status: 200, rawText: 'FAIL test: expected true', data: '' } as never);
+
+      await expect(fetchJobLogStream(options)).resolves.toContain('FAIL test');
+      expect(requestSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('classifies 410 as permanent and an exhausted 202 race as retryable', async () => {
+      vi.spyOn(defaultGitHubApiClient, 'request').mockRejectedValue(
+        new GitHubApiError(410, 'Gone', 'expired', new Headers())
+      );
+      await expect(fetchJobLogStream(options)).rejects.toBeInstanceOf(PermanentJobError);
+
+      vi.restoreAllMocks();
+      vi.spyOn(defaultGitHubApiClient, 'request').mockResolvedValue({
+        status: 202,
+        rawText: '',
+        data: '',
+      } as never);
+      await expect(fetchJobLogStream(options)).rejects.toBeInstanceOf(TransientRetryableError);
     });
   });
 });

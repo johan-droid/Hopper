@@ -6,6 +6,8 @@
 
 import { defaultGitHubApiClient } from './api-client.js';
 import { RequestPriority } from './rate-limiter.js';
+import { GitHubApiError } from './api-client.js';
+import { PermanentJobError, TransientRetryableError } from '../../queue/types.js';
 
 export interface LogFetchResult {
   jobId: number;
@@ -69,6 +71,8 @@ export interface FetchJobLogOptions {
   installationToken?: string;
   repoFullName: string;
   jobId: number;
+  githubRunId?: number;
+  workflowRunEvent?: boolean;
   maxBytes?: number;
 }
 
@@ -161,28 +165,81 @@ export async function fetchJobLogStream(options: FetchJobLogOptions): Promise<st
   }
 
   try {
-    const url = `https://api.github.com/repos/${options.repoFullName}/actions/jobs/${options.jobId}/logs`;
-    const response = await defaultGitHubApiClient.request<string>(url, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${options.installationToken}`,
-      },
-      installationId: options.installationId,
-      resource: 'actions',
-      priority: RequestPriority.TIER_1_CRITICAL,
-      maxBytes,
-      timeoutMs: 15_000,
-    });
-
-    const fullLog = response.rawText || response.data || '';
-    return fullLog.length > maxBytes ? fullLog.slice(-maxBytes) : fullLog;
-  } catch (err: any) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error(`[LogFetcher] Failed to stream GitHub logs for job ${options.jobId}: ${err.message}`);
+    if (options.workflowRunEvent && options.githubRunId) {
+      const jobsUrl = `https://api.github.com/repos/${options.repoFullName}/actions/runs/${options.githubRunId}/jobs?filter=latest&per_page=100`;
+      const jobs = await defaultGitHubApiClient.request<{ jobs?: Array<{ id: number; conclusion?: string }> }>(jobsUrl, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${options.installationToken}` },
+        installationId: options.installationId,
+        resource: 'actions',
+        priority: RequestPriority.TIER_1_CRITICAL,
+        timeoutMs: 15_000,
+      });
+      const failedJobs = (jobs.data.jobs || []).filter((job) => job.conclusion === 'failure').slice(0, 3);
+      if (failedJobs.length === 0) {
+        throw new TransientRetryableError(`Failed jobs are not ready for workflow run ${options.githubRunId}`, 2);
+      }
+      const perJobBytes = Math.max(1, Math.floor((maxBytes - failedJobs.length * 256) / failedJobs.length));
+      const logs = await Promise.all(failedJobs.map((job) => fetchOneJobLog({
+        ...options,
+        jobId: job.id,
+        maxBytes: perJobBytes,
+      })));
+      const combined = logs.map((log, index) => `--- Failed job ${failedJobs[index].id} ---\n${log}`).join('\n\n');
+      return boundUtf8Head(combined, maxBytes);
     }
-    console.warn(`[LogFetcher] Network failure while streaming log: ${err.message}. Using fallback.`);
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const result = await fetchOneJobLog(options);
+      if (result.status !== 202) return result.log;
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+    }
+    throw new TransientRetryableError(`GitHub log for job ${options.jobId} is not ready yet`, 2);
+  } catch (err: any) {
+    if (err instanceof GitHubApiError && err.status === 410) {
+      throw new PermanentJobError(`GitHub has expired the log archive for job ${options.jobId}`, { cause: err });
+    }
+    if (err instanceof PermanentJobError || err instanceof TransientRetryableError) throw err;
+    if (err instanceof GitHubApiError) {
+      if (err.isRetryable) {
+        throw new TransientRetryableError(
+          `GitHub log request failed with retryable HTTP ${err.status}`,
+          err.retryAfterSeconds,
+          { cause: err }
+        );
+      }
+      throw new PermanentJobError(`GitHub rejected the log request with HTTP ${err.status}`, { cause: err });
+    }
+    if (process.env.NODE_ENV === 'production') {
+      throw new TransientRetryableError(`GitHub log retrieval failed for job ${options.jobId}`, undefined, { cause: err });
+    }
+    console.warn(`[LogFetcher] Network failure while streaming log for job ${options.jobId}; using fallback.`);
     return SAMPLE_RAW_LOGS.jest_assertion_fail;
   }
+}
+
+async function fetchOneJobLog(options: FetchJobLogOptions): Promise<{ log: string; status: number }> {
+  const maxBytes = options.maxBytes || 320_000;
+  const contentBudget = Math.max(1, maxBytes - 128);
+  const headBytes = Math.min(64 * 1024, Math.floor(contentBudget / 4));
+  const tailBytes = Math.max(1, contentBudget - headBytes);
+  const url = `https://api.github.com/repos/${options.repoFullName}/actions/jobs/${options.jobId}/logs`;
+  const response = await defaultGitHubApiClient.request<string>(url, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${options.installationToken}` },
+    installationId: options.installationId,
+    resource: 'actions',
+    priority: RequestPriority.TIER_1_CRITICAL,
+    maxBytes,
+    timeoutMs: 15_000,
+    consumeStream: (body) => streamLogWithHeadTailBuffer(body, headBytes, tailBytes),
+  });
+  return { log: boundUtf8Head(response.rawText || response.data || '', maxBytes), status: response.status };
+}
+
+function boundUtf8Head(value: string, maxBytes: number): string {
+  const bytes = Buffer.from(value, 'utf8');
+  return bytes.byteLength <= maxBytes ? value : bytes.subarray(0, Math.max(0, maxBytes)).toString('utf8');
 }
 
 export interface FetchCommitDiffOptions {

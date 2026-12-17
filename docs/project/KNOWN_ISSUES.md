@@ -4,8 +4,23 @@
 
 - **Status:** Resolved with a documented data limitation (2026-12-17).
 - **Scope:** Batch 1 core diagnosis pipeline.
-- **Limitation:** `failure_signatures` stores aggregate occurrence counters and `first_seen_at`/`last_seen_at`, not timestamps for each pass/fail observation. The flakiness engine accepts timestamped observations and applies a deterministic 30-day cutoff; without them it returns `insufficient_data` rather than treating all aggregate counts as recent.
+- **Limitation:** `failure_signatures` stores aggregate occurrence counters and `first_seen_at`/`last_seen_at`, not timestamps for each pass/fail observation. `workflow_failures` records `failed_at` for failure occurrences, but retry-pass success events are enqueued/processed without a persisted per-occurrence pass timestamp (no observation history table/column). The flakiness engine accepts timestamped observations and applies a deterministic 30-day cutoff; without them it returns `insufficient_history`/`insufficient_data` rather than treating all aggregate counts as recent. Full 30-day alternating pass/fail flakiness classification requires a dedicated future migration (`0029_*`) recording timestamped pass and fail observations.
 - **Verification:** `npm --prefix backend run lint`, `npm --prefix backend run build`, and Batch 1 parser/AI/engine suites pass (37 tests, 0 skipped).
+
+---
+
+## ISSUE-039: Batch 2 CI Pipeline Hardening Gaps
+
+- **Status:** **RESOLVED** (2026-12-17).
+- **Scope:** Batch 2 queue, GitHub rate limiting/redirects, log fetching, PR reporting, and alert dispatch paths.
+- **Resolution:**
+  1. **Rate limiter:** atomic single-statement PostgreSQL admission/decrement; monotonic real-response reset ownership; successful response clears consecutive throttle streak; retry-after parsing supports seconds and HTTP-date / `x-ratelimit-reset`.
+  2. **Queue & webhook delivery:** `X-GitHub-Delivery` is required and validated; `PermanentJobError`/Zod poison payloads/non-retryable 4xx are dead-lettered on first attempt, while `TransientRetryableError` preserves `retryAfterSeconds`; degraded Slack/Discord delivery returns `{status:'failed', warning}` surfaced as `deliveryWarning` instead of crashing the queue.
+  3. **GitHub redirects & SSRF:** every redirect hop is SSRF-validated under one shared per-attempt deadline; cross-origin hops strip `Authorization`, `Cookie`, and `Proxy-Authorization`; alert/webhook fetchers set `redirect: 'error'`.
+  4. **Log fetching:** bounded head+tail stream capture (O(1) memory ceiling); HTTP 410 maps to permanent failure, 202/retryable responses to transient retry.
+  5. **PR reporting:** untrusted content escaped, run/dashboard URLs allowlisted, output bounded to 60,000 chars, and grounding verification status displayed.
+- **Known schema limitation:** persists in ISSUE-038 — `workflow_failures.failed_at` exists for failures, but there is no persisted per-occurrence pass timestamp table/column; full timestamped pass/fail flakiness history requires future migration `0029_*`.
+- **Verification:** `npm --prefix backend run lint`, `npm --prefix backend run build`, and the Batch 1 + Batch 2 in-process Vitest set (19 files / 133 tests) pass with 0 failures and 0 unhandled errors; `github-integration.test.ts` and `diagnosis-benchmark.test.ts` were updated for the new Response/stream and timestamped-observation contracts.
 
 ---
 
@@ -46,6 +61,7 @@
 | **ISSUE-035** | HIGH | Security / Database | Production remote PostgreSQL could connect without TLS when `sslmode` was omitted | **RESOLVED** | `resolveDatabaseSslConfig` now requires TLS for all non-loopback hosts in production; loopback only for local production-parity runs; `db-tls.test.ts` cases 9/11 |
 | **ISSUE-036** | LOW | Dependencies | Unused packages (`chalk`, `@vercel/node`, `@supabase/ssr`, `dompurify`, `@types/dompurify`) | **RESOLVED** | Removed after import/build usage audit; lockfile updated; lint/tests/build pass |
 | **ISSUE-037** | HIGH | Frontend / Product Model | Public landing page still advertised paid tiers (Pro $9, Team $29, Compare plans) after billing removal | **RESOLVED** | Replaced tier grid with a single free-product panel, updated nav/footer/FAQ copy, extended `free-product.test.ts` copy guard, and refreshed landing visual snapshots |
+| **ISSUE-039** | MEDIUM | CI Pipeline | Batch 2 regression hardening (rate limiter, redirect credentials/SSRF, log capture, PR escaping, permanent vs transient queue errors) | **RESOLVED** | Atomic limiter upsert, required delivery IDs, per-hop redirect validation + credential stripping, bounded head/tail log capture, escaped/bounded PR comments, permanent errors dead-lettered; see §ISSUE-039 |
 | **LIMIT-001** | LOW | Deployment | Vercel Hobby cron jitter and 15-minute minimum cadence | **ACTIVE** | `schedules.queue-drain` runs `POST /api/cron/queue-drain` every 15 minutes (`*/15 * * * *`); no live production invocation is verified without credentials |
 | **LIMIT-002** | LOW | Queue | PostgreSQL Outbox Dead-Letter Inspection | **RESOLVED** | Dead-letter table `hopper_job_dead_letters` + retry/dead-letter transitions verified in `queue-lifecycle.test.ts` |
 | **LIMIT-003** | LOW | Dev / CI | Local Offline Runs Rely on Mock AI by Default | **ACTIVE** | By design; live keys optional |

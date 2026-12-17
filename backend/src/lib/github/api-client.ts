@@ -13,7 +13,10 @@
  */
 
 import { GitHubRateLimiter, RequestPriority } from './rate-limiter.js';
-import { assertSafeOutboundUrl } from '../security/ssrf-guard.js';
+import {
+  assertSafeOutboundUrl,
+  OutboundUrlValidationOptions,
+} from '../security/ssrf-guard.js';
 
 export interface GitHubRequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
@@ -26,6 +29,8 @@ export interface GitHubRequestOptions {
   maxRetries?: number;
   maxBytes?: number;
   skipRateLimit?: boolean;
+  /** Consume a successful streaming response without materializing its full body. */
+  consumeStream?: (body: ReadableStream<Uint8Array>) => Promise<string>;
 }
 
 export interface GitHubResponse<T = any> {
@@ -43,7 +48,8 @@ export class GitHubApiError extends Error {
     public readonly responseBody: string,
     public readonly headers: Headers,
     public readonly isRetryable: boolean = false,
-    public readonly isThrottled: boolean = false
+    public readonly isThrottled: boolean = false,
+    public readonly retryAfterSeconds?: number
   ) {
     super(`GitHub API Error (${status} ${statusText}): ${responseBody.slice(0, 300)}`);
     this.name = 'GitHubApiError';
@@ -53,7 +59,13 @@ export class GitHubApiError extends Error {
 export class GitHubApiClient {
   private static defaultLimiter: GitHubRateLimiter = new GitHubRateLimiter();
 
-  constructor(private rateLimiter: GitHubRateLimiter = GitHubApiClient.defaultLimiter) {}
+  constructor(
+    private rateLimiter: GitHubRateLimiter = GitHubApiClient.defaultLimiter,
+    private readonly testSeams: {
+      fetchImpl?: typeof fetch;
+      validateRedirect?: (url: string, options?: OutboundUrlValidationOptions) => Promise<URL>;
+    } = {}
+  ) {}
 
   /**
    * Dispatches an HTTP request to the GitHub REST API with rate-limit admission,
@@ -104,12 +116,15 @@ export class GitHubApiClient {
 
     while (attempt <= maxRetries) {
       try {
+        // One deadline covers the entire redirect chain and body stream for an
+        // attempt; redirect hops must not each get a fresh timeout window.
+        const requestSignal = AbortSignal.timeout(timeoutMs);
         const response = await this.executeWithRedirectHandling(
           url,
           method,
           requestHeaders,
           requestBody,
-          timeoutMs
+          requestSignal
         );
 
         // Record rate-limit headers
@@ -123,7 +138,10 @@ export class GitHubApiClient {
         }
 
         // Check for secondary throttling or rate-limit exhaustion
-        if (response.status === 429 || (response.status === 403 && (await this.isSecondaryThrottle(response)))) {
+        const isThrottle =
+          response.status === 429 ||
+          (response.status === 403 && (await this.isRateLimitResponse(response)));
+        if (isThrottle) {
           const retryAfterSec = this.parseRetryAfter(response.headers);
           if (installationId) {
             await this.rateLimiter.recordSecondaryThrottle(installationId, resource, retryAfterSec);
@@ -135,7 +153,8 @@ export class GitHubApiClient {
             text,
             response.headers,
             true,
-            true
+            true,
+            retryAfterSec
           );
         }
 
@@ -173,7 +192,8 @@ export class GitHubApiClient {
             : new Headers((response.headers as any) || {});
         const contentType = respHeaders.get('content-type') || 'application/json';
         if (contentType.includes('application/json')) {
-          data = (await response.json()) as T;
+          const text = await response.text();
+          data = (text ? JSON.parse(text) : null) as T;
           return {
             status: response.status,
             ok: response.ok,
@@ -181,9 +201,16 @@ export class GitHubApiClient {
             data,
           };
         } else {
-          let text = await response.text();
-          if (options.maxBytes && text.length > options.maxBytes) {
-            text = text.slice(0, options.maxBytes) + '\n\n... [TRUNCATED]';
+          let text: string;
+          if (response.body && options.consumeStream) {
+            text = await options.consumeStream(response.body);
+          } else if (response.body && options.maxBytes) {
+            text = await readBoundedText(response.body, options.maxBytes);
+          } else {
+            text = await response.text();
+            if (options.maxBytes && Buffer.byteLength(text, 'utf8') > options.maxBytes) {
+              text = Buffer.from(text, 'utf8').subarray(0, options.maxBytes).toString('utf8') + '\n\n... [TRUNCATED]';
+            }
           }
           return {
             status: response.status,
@@ -204,6 +231,11 @@ export class GitHubApiClient {
           err.name === 'AbortError';
 
         // Do not retry non-retryable errors
+        // A throttled call is returned to the durable queue with its server
+        // supplied delay; sleeping inside a worker would occupy a queue lease.
+        if (err.isThrottled) {
+          throw err;
+        }
         if (!isRetryable || attempt >= maxRetries) {
           throw err;
         }
@@ -226,45 +258,40 @@ export class GitHubApiClient {
     method: string,
     headers: Record<string, string>,
     body: any,
-    timeoutMs: number,
+    signal: AbortSignal,
     redirectCount: number = 0
   ): Promise<Response> {
     if (redirectCount > 5) {
       throw new Error('Too many redirects followed');
     }
 
-    const initialHost = new URL(url).hostname;
-
-    const response = await fetch(url, {
+    const response = await (this.testSeams.fetchImpl ?? ((input, init) => globalThis.fetch(input, init)))(url, {
       method,
       headers,
       body,
       redirect: 'manual',
-      signal: AbortSignal.timeout(timeoutMs),
+      signal,
     });
 
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.get('location');
       if (location) {
         const nextUrl = new URL(location, url).toString();
-        const isLocalTestHarness =
-          process.env.NODE_ENV === 'test' &&
-          /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(url);
+        const validateRedirect = this.testSeams.validateRedirect ?? assertSafeOutboundUrl;
+        await validateRedirect(nextUrl, { allowHttp: false });
 
-        if (!isLocalTestHarness) {
-          await assertSafeOutboundUrl(nextUrl, {
-            allowHttp: false,
-            skipDnsLookup: process.env.NODE_ENV === 'test',
-          });
-        }
-
-        const nextHost = new URL(nextUrl).hostname;
+        const nextOrigin = new URL(nextUrl).origin;
+        const currentOrigin = new URL(url).origin;
 
         // Clone headers and remove Authorization if redirected to a different host
         const safeHeaders = { ...headers };
-        if (nextHost !== initialHost) {
+        if (nextOrigin !== currentOrigin) {
           delete safeHeaders['Authorization'];
           delete safeHeaders['authorization'];
+          delete safeHeaders['Cookie'];
+          delete safeHeaders['cookie'];
+          delete safeHeaders['Proxy-Authorization'];
+          delete safeHeaders['proxy-authorization'];
         }
 
         // 303 or 301/302 for POST traditionally transforms into GET
@@ -276,7 +303,7 @@ export class GitHubApiClient {
           nextMethod,
           safeHeaders,
           nextBody,
-          timeoutMs,
+          signal,
           redirectCount + 1
         );
       }
@@ -294,7 +321,7 @@ export class GitHubApiClient {
         host === 'github.com' ||
         host === 'localhost' ||
         host === '127.0.0.1' ||
-        process.env.NODE_ENV === 'test';
+        host === '[::1]';
 
       if (!isAllowed) {
         throw new Error(`SSRF Prevention: Disallowed target host "${host}"`);
@@ -305,13 +332,16 @@ export class GitHubApiClient {
     }
   }
 
-  private async isSecondaryThrottle(response: Response): Promise<boolean> {
+  private async isRateLimitResponse(response: Response): Promise<boolean> {
+    if (response.headers.get('x-ratelimit-remaining') === '0') return true;
     const clone = response.clone();
     try {
       const text = await clone.text();
       const lower = text.toLowerCase();
       return (
         lower.includes('secondary rate limit') ||
+        lower.includes('api rate limit exceeded') ||
+        lower.includes('rate limit exceeded') ||
         lower.includes('abuse detection') ||
         lower.includes('please wait a few minutes')
       );
@@ -320,11 +350,18 @@ export class GitHubApiClient {
     }
   }
 
-  private parseRetryAfter(headers: Headers): number | null {
+  private parseRetryAfter(headers: Headers): number | undefined {
     const val = headers.get('retry-after');
-    if (!val) return null;
-    const parsed = parseInt(val, 10);
-    return isNaN(parsed) ? null : parsed;
+    if (val) {
+      const seconds = Number(val);
+      if (Number.isFinite(seconds)) return Math.max(0, Math.ceil(seconds));
+      const date = Date.parse(val);
+      if (Number.isFinite(date)) return Math.max(0, Math.ceil((date - Date.now()) / 1000));
+    }
+    const reset = Number(headers.get('x-ratelimit-reset'));
+    return Number.isFinite(reset) && reset > 0
+      ? Math.max(0, Math.ceil(reset - Date.now() / 1000))
+      : undefined;
   }
 
   private calculateBackoff(attempt: number): number {
@@ -333,6 +370,54 @@ export class GitHubApiClient {
     const jitter = Math.floor(Math.random() * 200);
     return Math.min(5000, baseMs * factor + jitter);
   }
+}
+
+async function readBoundedText(body: ReadableStream<Uint8Array>, maxBytes: number): Promise<string> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  const parts: Uint8Array[] = [];
+  const marker = '\n\n... [TRUNCATED]';
+  const byteLimit = Math.max(0, maxBytes);
+  let retained = 0;
+  let truncated = false;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      const remaining = byteLimit - retained;
+      if (remaining <= 0) {
+        truncated = true;
+        await reader.cancel();
+        break;
+      }
+      const slice = value.subarray(0, remaining);
+      parts.push(slice);
+      retained += slice.byteLength;
+      if (slice.byteLength < value.byteLength) {
+        truncated = true;
+        await reader.cancel();
+        break;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const output = new Uint8Array(retained);
+  let offset = 0;
+  for (const part of parts) {
+    output.set(part, offset);
+    offset += part.byteLength;
+  }
+  const markerBytes = Buffer.byteLength(marker, 'utf8');
+  const finalContent = truncated
+    ? output.subarray(0, Math.max(0, byteLimit - markerBytes))
+    : output;
+  const decoded = decoder.decode(finalContent);
+  if (!truncated) return decoded;
+  const suffix = markerBytes <= byteLimit ? marker : '';
+  return decoded + suffix;
 }
 
 export const defaultGitHubApiClient = new GitHubApiClient();

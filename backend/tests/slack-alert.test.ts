@@ -136,13 +136,15 @@ describe('processSlackAlert', () => {
   });
 
   it('swallows repository errors so one bad event cannot crash the queue', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { deps } = makeDeps({ failOrg: true });
 
-    await expect(processSlackAlert(buildEvent(), deps)).resolves.toBeUndefined();
-    expect(errorSpy).toHaveBeenCalledWith(
-      expect.stringContaining('[Slack Alert Processor] Error processing job'),
-      expect.any(Error)
+    await expect(processSlackAlert(buildEvent(), deps)).resolves.toEqual({
+      status: 'failed',
+      warning: expect.stringContaining('remains saved'),
+    });
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('[Slack Alert Processor] Alert delivery failed')
     );
   });
 

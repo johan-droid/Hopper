@@ -140,12 +140,30 @@ describe('Diagnosis Evaluation Benchmark (13 Labelled Fixtures)', () => {
     expect(singleRun.modelType).toBe('heuristic');
     expect(singleRun.historyStatus).toBe('insufficient_history');
 
+    // Aggregate counters alone cannot establish the recency of every sample.
+    const aggregatesOnly = assessFlakinessHeuristic({
+      sameShaRetryPasses: 1,
+      uniquePrsAffected: 2,
+      totalOccurrences: 4,
+      mainBranchOccurrences: 1,
+      cleanedSnippet: 'Assertion failed',
+    });
+    expect(aggregatesOnly.historyStatus).toBe('insufficient_history');
+    expect(aggregatesOnly.classification).toBe('insufficient_data');
+
+    const now = new Date();
     const observed = assessFlakinessHeuristic({
       sameShaRetryPasses: 1,
       uniquePrsAffected: 2,
       totalOccurrences: 4,
       mainBranchOccurrences: 1,
-      cleanedSnippet: 'ETIMEDOUT',
+      cleanedSnippet: 'Assertion failed',
+      observations: [
+        { timestamp: new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000), status: 'fail' },
+        { timestamp: new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000), status: 'pass' },
+        { timestamp: new Date(now.getTime() - 1 * 24 * 60 * 60 * 1000), status: 'fail' },
+      ],
+      now,
     });
     expect(observed.historyStatus).toBe('observed');
     expect(observed.signals.length).toBeGreaterThanOrEqual(2);

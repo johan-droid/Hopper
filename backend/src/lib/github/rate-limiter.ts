@@ -48,6 +48,8 @@ interface InMemoryRateLimitState {
   used: number;
   secondaryCooldownUntil?: number;
   consecutiveThrottles: number;
+  /** True only after a real GitHub response supplied the reset timestamp. */
+  hasObservedResponse: boolean;
 }
 
 export class GitHubRateLimiter {
@@ -84,99 +86,81 @@ export class GitHubRateLimiter {
     const requiredRemaining = thresholdMap[priority] ?? 5;
 
     try {
-      // 1. Check & coordinate atomically in PostgreSQL
-      const query = `
-        SELECT 
-          limit_count,
-          remaining,
-          reset_at,
-          used,
-          secondary_cooldown_until,
-          consecutive_403_429
-        FROM github_api_rate_limits
-        WHERE installation_id = $1 AND resource = $2
-        FOR UPDATE;
-      `;
-      const res = await this.db.query(query, [installationId, resource]);
-
-      if (res.rows.length === 0) {
-        // Initialize default tracking row
-        const initResetAt = new Date(now + 3600 * 1000);
-        await this.db.query(
-          `INSERT INTO github_api_rate_limits (
-            installation_id, resource, limit_count, remaining, reset_at, used
-          ) VALUES ($1, $2, 5000, 4999, $3, 1)
-          ON CONFLICT (installation_id, resource) DO NOTHING;`,
-          [installationId, resource, initResetAt.toISOString()]
-        );
-        return { allowed: true, remaining: 4999, limit: 5000, resetAt: initResetAt };
-      }
-
-      const row = res.rows[0];
-      const resetAt = new Date(row.reset_at).getTime();
-      let remaining = parseInt(row.remaining, 10);
-      const limit = parseInt(row.limit_count, 10);
-      const cooldownUntil = row.secondary_cooldown_until
-        ? new Date(row.secondary_cooldown_until).getTime()
-        : 0;
-
-      // Check secondary cooldown
-      if (cooldownUntil > now) {
-        const waitMs = cooldownUntil - now;
-        return {
-          allowed: false,
-          waitMs,
-          reason: 'secondary_rate_limit_cooldown',
-          remaining,
-          limit,
-          resetAt: new Date(resetAt),
-        };
-      }
-
-      // Check if primary window has reset
-      if (resetAt <= now) {
-        const nextResetAt = new Date(now + 3600 * 1000);
-        remaining = limit;
-        await this.db.query(
-          `UPDATE github_api_rate_limits
-           SET remaining = limit_count - 1,
-               used = 1,
-               reset_at = $3,
-               last_request_at = NOW()
-           WHERE installation_id = $1 AND resource = $2;`,
-          [installationId, resource, nextResetAt.toISOString()]
-        );
-        return { allowed: true, remaining: remaining - 1, limit, resetAt: nextResetAt };
-      }
-
-      // Check if quota is sufficient for priority tier
-      if (remaining <= requiredRemaining) {
-        const waitMs = Math.max(1000, resetAt - now);
-        return {
-          allowed: false,
-          waitMs,
-          reason: `primary_quota_depleted_for_tier_${priority}`,
-          remaining,
-          limit,
-          resetAt: new Date(resetAt),
-        };
-      }
-
-      // Optimistic decrement for atomic admission
-      await this.db.query(
-        `UPDATE github_api_rate_limits
-         SET remaining = remaining - 1,
-             used = used + 1,
-             last_request_at = NOW()
-         WHERE installation_id = $1 AND resource = $2;`,
-        [installationId, resource]
+      // One conditional upsert performs admission and decrement under the row
+      // lock acquired by PostgreSQL. SELECT FOR UPDATE followed by a separate
+      // autocommit UPDATE allowed concurrent workers to over-admit requests.
+      const admitted = await this.db.query<{
+        limit_count: number | string;
+        remaining: number | string;
+        reset_at: Date | string;
+      }>(
+        `INSERT INTO github_api_rate_limits (
+           installation_id, resource, limit_count, remaining, reset_at, used, last_request_at
+         ) VALUES ($1, $2, 5000, 4999, NOW() + INTERVAL '1 hour', 1, NOW())
+         ON CONFLICT (installation_id, resource) DO UPDATE SET
+           remaining = CASE
+             WHEN github_api_rate_limits.reset_at <= NOW() THEN github_api_rate_limits.limit_count - 1
+             ELSE github_api_rate_limits.remaining - 1
+           END,
+           used = CASE
+             WHEN github_api_rate_limits.reset_at <= NOW() THEN 1
+             ELSE github_api_rate_limits.used + 1
+           END,
+           reset_at = CASE
+             WHEN github_api_rate_limits.reset_at <= NOW() THEN NOW() + INTERVAL '1 hour'
+             ELSE github_api_rate_limits.reset_at
+           END,
+           last_request_at = NOW()
+         WHERE (github_api_rate_limits.secondary_cooldown_until IS NULL
+                OR github_api_rate_limits.secondary_cooldown_until <= NOW())
+           AND (github_api_rate_limits.reset_at <= NOW()
+                OR github_api_rate_limits.remaining > $3)
+         RETURNING limit_count, remaining, reset_at`,
+        [installationId, resource, requiredRemaining]
       );
 
+      if (admitted.rows[0]) {
+        const row = admitted.rows[0];
+        return {
+          allowed: true,
+          remaining: Number(row.remaining),
+          limit: Number(row.limit_count),
+          resetAt: new Date(row.reset_at),
+        };
+      }
+
+      const current = await this.db.query<{
+        limit_count: number | string;
+        remaining: number | string;
+        reset_at: Date | string;
+        secondary_cooldown_until: Date | string | null;
+      }>(
+        `SELECT limit_count, remaining, reset_at, secondary_cooldown_until
+         FROM github_api_rate_limits WHERE installation_id = $1 AND resource = $2`,
+        [installationId, resource]
+      );
+      const row = current.rows[0];
+      if (!row) return this.checkAdmissionInMemory(installationId, resource, priority, requiredRemaining, now);
+      const resetAt = new Date(row.reset_at);
+      const remaining = Number(row.remaining);
+      const cooldownUntil = row.secondary_cooldown_until ? new Date(row.secondary_cooldown_until) : null;
+      if (cooldownUntil && cooldownUntil.getTime() > now) {
+        return {
+          allowed: false,
+          waitMs: cooldownUntil.getTime() - now,
+          reason: 'secondary_rate_limit_cooldown',
+          remaining,
+          limit: Number(row.limit_count),
+          resetAt,
+        };
+      }
       return {
-        allowed: true,
-        remaining: remaining - 1,
-        limit,
-        resetAt: new Date(resetAt),
+        allowed: false,
+        waitMs: Math.max(1000, resetAt.getTime() - now),
+        reason: `primary_quota_depleted_for_tier_${priority}`,
+        remaining,
+        limit: Number(row.limit_count),
+        resetAt,
       };
     } catch {
       // Graceful fallback to memory tracking if database is offline or unmocked in test
@@ -201,6 +185,7 @@ export class GitHubRateLimiter {
         resetAt: now + 3600 * 1000,
         used: 0,
         consecutiveThrottles: 0,
+        hasObservedResponse: false,
       };
       this.memFallback.set(key, state);
     }
@@ -267,7 +252,22 @@ export class GitHubRateLimiter {
     const usedHdr = getHeader('x-ratelimit-used');
     const resourceHdr = getHeader('x-ratelimit-resource') || resource;
 
+    const key = this.getMemKey(installationId, resource);
+    const mem = this.memFallback.get(key);
     if (!limitHdr || !remainingHdr || !resetHdr) {
+      if (status >= 200 && status < 300) {
+        if (mem) mem.consecutiveThrottles = 0;
+        try {
+          await this.db.query(
+            `UPDATE github_api_rate_limits
+             SET consecutive_403_429 = 0, last_response_status = $3, last_request_at = NOW()
+             WHERE installation_id = $1 AND resource = $2`,
+            [installationId, resource, status]
+          );
+        } catch {
+          // Successful responses still clear the local throttle history.
+        }
+      }
       return;
     }
 
@@ -278,16 +278,30 @@ export class GitHubRateLimiter {
     const used = usedHdr ? parseInt(usedHdr, 10) : limit - remaining;
 
     // In-memory update
-    const key = this.getMemKey(installationId, resourceHdr);
-    const mem = this.memFallback.get(key);
-    if (!mem || mem.resetAt <= now || resetAt.getTime() >= mem.resetAt) {
-      this.memFallback.set(key, {
+    const observedKey = this.getMemKey(installationId, resourceHdr);
+    const observedState = this.memFallback.get(observedKey);
+    // A locally seeded reset is only an estimate. The first real GitHub
+    // response must replace it even when the upstream reset is earlier.
+    // After that, older response headers remain protected from regression.
+    if (
+      !observedState ||
+      !observedState.hasObservedResponse ||
+      observedState.resetAt <= now ||
+      resetAt.getTime() >= observedState.resetAt
+    ) {
+      this.memFallback.set(observedKey, {
         limit,
         remaining,
         resetAt: resetAt.getTime(),
         used,
-        consecutiveThrottles: (status >= 200 && status < 300) ? 0 : (mem?.consecutiveThrottles ?? 0),
+        consecutiveThrottles:
+          status >= 200 && status < 300 ? 0 : observedState?.consecutiveThrottles ?? 0,
+        hasObservedResponse: true,
       });
+    } else if (status >= 200 && status < 300) {
+      // A stale quota snapshot must not restore quota, but a successful request
+      // still ends the consecutive throttle streak.
+      observedState.consecutiveThrottles = 0;
     }
 
     try {
@@ -363,6 +377,7 @@ export class GitHubRateLimiter {
       resetAt: now + 3600 * 1000,
       used: 5000,
       consecutiveThrottles: 0,
+      hasObservedResponse: false,
     };
     mem.consecutiveThrottles += 1;
     mem.secondaryCooldownUntil = cooldownUntil.getTime();

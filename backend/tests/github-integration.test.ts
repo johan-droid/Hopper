@@ -103,24 +103,22 @@ describe('GitHub App Authentication & RS256 JWT Engine', () => {
     const fetchMock = vi.fn().mockImplementation(async (url: string, init?: any) => {
       if (url.includes('/issues/42/comments') && (!init?.method || init.method === 'GET')) {
         // Return existing comments without sticky marker
-        return {
-          ok: true,
-          status: 200,
-          json: async () => [
+        return new Response(
+          JSON.stringify([
             { id: 101, body: 'LGTM! Great refactor.' },
             { id: 102, body: 'Please check unit tests.' },
-          ],
-        };
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
       }
       if (url.includes('/issues/42/comments') && init?.method === 'POST') {
         // Return newly created comment
-        return {
-          ok: true,
+        return new Response(JSON.stringify({ id: 50505 }), {
           status: 201,
-          json: async () => ({ id: 50505 }),
-        };
+          headers: { 'content-type': 'application/json' },
+        });
       }
-      return { ok: false, status: 404 };
+      return new Response('not found', { status: 404 });
     });
 
     global.fetch = fetchMock;
@@ -148,25 +146,23 @@ describe('GitHub App Authentication & RS256 JWT Engine', () => {
     const fetchMock = vi.fn().mockImplementation(async (url: string, init?: any) => {
       if (url.includes('/issues/42/comments') && (!init?.method || init.method === 'GET')) {
         // Return existing comments with sticky marker
-        return {
-          ok: true,
-          status: 200,
-          json: async () => [
+        return new Response(
+          JSON.stringify([
             { id: 201, body: 'Some review comment' },
             { id: 99999, body: `${STICKY_COMMENT_MARKER}\nOld failure report` },
-          ],
-        };
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
       }
       if (url.includes('/issues/comments/99999') && init?.method === 'PATCH') {
         patchUrl = url;
         patchBody = init.body;
-        return {
-          ok: true,
+        return new Response(JSON.stringify({ id: 99999 }), {
           status: 200,
-          json: async () => ({ id: 99999 }),
-        };
+          headers: { 'content-type': 'application/json' },
+        });
       }
-      return { ok: false, status: 404 };
+      return new Response('not found', { status: 404 });
     });
 
     global.fetch = fetchMock;

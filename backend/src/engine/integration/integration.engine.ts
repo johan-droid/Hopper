@@ -25,6 +25,7 @@ import {
   TriggerRerunResult,
 } from '../../lib/github/pr-reporter.js';
 import { DiagnosisOutput } from '../../lib/ai/diagnose.js';
+import { PermanentJobError, TransientRetryableError } from '../../queue/types.js';
 
 export class IntegrationEngine {
   /**
@@ -34,6 +35,8 @@ export class IntegrationEngine {
     installationId: number;
     repoFullName: string;
     githubJobId: number;
+    githubRunId?: number;
+    sourceEvent?: 'workflow_job' | 'workflow_run';
     providedLog?: string;
   }): Promise<string> {
     if (params.providedLog) {
@@ -47,8 +50,13 @@ export class IntegrationEngine {
         installationToken: token,
         repoFullName: params.repoFullName,
         jobId: params.githubJobId,
+        githubRunId: params.githubRunId,
+        workflowRunEvent: params.sourceEvent === 'workflow_run',
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof PermanentJobError || error instanceof TransientRetryableError || process.env.NODE_ENV === 'production') {
+        throw error;
+      }
       // In offline / test environments without GitHub App credentials, fall back to sample
       return SAMPLE_RAW_LOGS.jest_assertion_fail;
     }
@@ -145,8 +153,9 @@ export class IntegrationEngine {
       uniquePrsAffected: number;
       sameShaRetryPasses: number;
     };
+    flakinessClassification?: 'deterministic' | 'flaky' | 'infra_transient' | 'insufficient_data';
     diagnosis: DiagnosisOutput;
-  }): Promise<{ commentText: string; githubCommentId?: number }> {
+  }): Promise<{ commentText: string; githubCommentId?: number; publicationWarning?: string }> {
     const commentText = renderGitHubPrComment({
       repoFullName: params.repoFullName,
       workflowName: params.workflowName,
@@ -157,10 +166,12 @@ export class IntegrationEngine {
       dashboardReportUrl: `https://hopper.dev/reports/${params.signatureHash}`,
       flakinessScore: params.flakinessScore,
       historicalStats: params.historicalStats,
+      flakinessClassification: params.flakinessClassification,
       diagnosis: params.diagnosis,
     });
 
     let githubCommentId: number | undefined;
+    let publicationWarning: string | undefined;
 
     if (params.prNumber) {
       try {
@@ -174,12 +185,16 @@ export class IntegrationEngine {
           markdownContent: commentText,
         });
         githubCommentId = res.commentId || undefined;
+        if (res.status !== 'succeeded') {
+          publicationWarning = `PR comment delivery ${res.status}: ${res.error || 'GitHub did not accept the comment'}`;
+        }
       } catch (err: any) {
         console.warn(`[IntegrationEngine] Failed to post sticky PR comment: ${err.message}`);
+        publicationWarning = 'PR comment delivery failed; the diagnosis was saved.';
       }
     }
 
-    return { commentText, githubCommentId };
+    return { commentText, githubCommentId, publicationWarning };
   }
 
   /**

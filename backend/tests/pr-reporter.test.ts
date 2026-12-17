@@ -65,6 +65,39 @@ describe('Sticky PR Comment Reporter', () => {
     expect(comment).not.toMatch(/unlock|\$9\/mo|upgrade to|paywall|billing/i);
   });
 
+  it('renders structured flakiness and grounding warnings, escapes untrusted Markdown, and caps the comment', () => {
+    const base = {
+      repoFullName: 'acme/repo',
+      workflowName: 'CI',
+      jobName: 'test `\n<!-- inject -->',
+      stepName: 'run vitest',
+      commitSha: 'a1b2c3d4e5f6',
+      runUrl: 'https://github.com/acme/repo/actions/runs/1',
+      dashboardReportUrl: 'https://hopper.dev/reports/123',
+      flakinessScore: 88,
+      flakinessClassification: 'flaky' as const,
+      historicalStats: { totalOccurrences: 12, uniquePrsAffected: 5, sameShaRetryPasses: 3 },
+    };
+    const diagnosis = DiagnosisOutputSchema.parse({
+        ...mockDiagnosis,
+        root_cause_clues: '<img src=x onerror=alert(1)>',
+        grounding_verified: false,
+    });
+    const comment = renderGitHubPrComment({ ...base, diagnosis });
+
+    expect(comment).toContain('Flaky Pattern (88% heuristic score)');
+    expect(comment).toContain('Evidence grounding warning');
+    expect(comment).toContain('&lt;img');
+    expect(comment).not.toContain('<img src=');
+    expect(comment).not.toContain('<!-- inject -->');
+
+    const oversized = renderGitHubPrComment({
+      ...base,
+      diagnosis: DiagnosisOutputSchema.parse({ ...diagnosis, root_cause_clues: 'x'.repeat(70_000) }),
+    });
+    expect(oversized.length).toBeLessThanOrEqual(60_000);
+  });
+
   it('should generate GitHub Check Run with inline annotations in mock mode', async () => {
     const res = await createGitHubCheckRun({
       installationToken: 'ghs_mock_token',
