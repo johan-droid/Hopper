@@ -21,6 +21,7 @@ import {
   type ModelDefinition,
   type ModelRole,
   MODEL_REGISTRY,
+  getModelPromptBudget,
   readProviderConfig,
 } from './model-registry.js';
 import type { CircuitSnapshot } from './resilience/circuit-breaker.js';
@@ -112,15 +113,24 @@ export class ModelRouter {
         continue; // Hard requirement
       }
 
-      // 5. Context window check
+      // 5. Context window check — registry limits are the single source of truth
       const inputTokens = request.estimatedInputTokens ?? 2000;
-      if (model.contextWindow < inputTokens + 1000) {
-        continue; // Context window cannot fit input + minimum completion
+      if (inputTokens > getModelPromptBudget(model).maxInputTokens) {
+        continue; // Input cannot fit alongside reserved completion tokens
       }
 
       // 6. Compute multi-factor weighted score
       let score = 100;
       const reasons: string[] = [];
+
+      // Complexity tier adjustment (light prefers fast_classification, heavy prefers deep_reasoning)
+      if (request.complexity === 'light' && model.roles.includes('fast_classification')) {
+        score += 12;
+        reasons.push('complexity_light (+12)');
+      } else if (request.complexity === 'heavy' && model.roles.includes('deep_reasoning')) {
+        score += 12;
+        reasons.push('complexity_heavy (+12)');
+      }
 
       // A. Preferred provider bonus
       if (request.preferredProvider === provider) {

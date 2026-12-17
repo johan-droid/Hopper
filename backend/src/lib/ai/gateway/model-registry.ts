@@ -185,6 +185,34 @@ export function findModel(provider: ProviderId, modelId: string): ModelDefinitio
   return MODEL_REGISTRY.find((m) => m.provider === provider && m.modelId === modelId);
 }
 
+/** Look up a model by id across all providers (used for env-configured aliases). */
+export function findModelById(modelId: string): ModelDefinition | undefined {
+  return MODEL_REGISTRY.find((m) => m.modelId === modelId);
+}
+
+export interface ModelPromptBudget {
+  /** Max tokens available for input after reserving completion + safety margin. */
+  readonly maxInputTokens: number;
+  /** Conservative character ceiling for prompt construction (3 chars/token, capped at 48k). */
+  readonly maxInputChars: number;
+}
+
+/**
+ * Single source of truth for prompt budgeting — derived from the registry's
+ * contextWindow and maxCompletionTokens instead of ad-hoc constants.
+ */
+export function getModelPromptBudget(
+  model: Pick<ModelDefinition, 'contextWindow' | 'maxCompletionTokens'>,
+  safetyMarginTokens = 512,
+): ModelPromptBudget {
+  const maxInputTokens = Math.max(
+    256,
+    model.contextWindow - model.maxCompletionTokens - safetyMarginTokens,
+  );
+  const maxInputChars = Math.min(48_000, Math.max(4_000, maxInputTokens * 3));
+  return { maxInputTokens, maxInputChars };
+}
+
 export interface ProviderConfig {
   id: ProviderId;
   /** Provider API key from the server-side environment. Never exposed to the frontend. */

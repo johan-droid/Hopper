@@ -5,7 +5,6 @@
  * 1. Diagnostic stages (Understanding -> Evidence -> History -> Synthesis -> Verification -> Reporting)
  * 2. Hard limits on model calls, iterations, tool calls, tokens, and time
  * 3. Distinction between verified factual observations and unverified hypotheses
- * 4. Cooperative cancellation & durable checkpointing
  */
 
 export type DiagnosticStage =
@@ -45,6 +44,7 @@ export class WorkflowState {
   readonly workflowId: string;
   readonly startedAt: number;
   readonly bounds: WorkflowBounds;
+  private readonly now: () => number;
 
   currentStage: DiagnosticStage = 'understanding';
   iteration = 0;
@@ -66,12 +66,13 @@ export class WorkflowState {
     now = Date.now
   ) {
     this.workflowId = workflowId;
+    this.now = now;
     this.startedAt = now();
     this.bounds = { ...DEFAULT_WORKFLOW_BOUNDS, ...bounds };
   }
 
   get elapsedMs(): number {
-    return Date.now() - this.startedAt;
+    return this.now() - this.startedAt;
   }
 
   get totalTokens(): number {
@@ -109,6 +110,10 @@ export class WorkflowState {
   recordToolCall(toolName: string, output: unknown): void {
     this.toolCalls += 1;
     this.ledger.toolOutputs[toolName] = output;
+  }
+
+  recordToolAttempt(): void {
+    this.toolCalls += 1;
   }
 
   transitionTo(stage: DiagnosticStage): void {

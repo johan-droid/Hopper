@@ -3,6 +3,8 @@ import {
   classifyHttpStatus,
   classifyThrownError,
   parseRetryAfterHeader,
+  readBoundedResponseText,
+  sanitizeSensitiveText,
   type ChatMessage,
   type ProviderChatRequest,
   type ProviderChatResponse,
@@ -94,6 +96,14 @@ export async function executeChatCompletions(
   const url = buildChatCompletionsUrl(config.baseUrl);
   const startedAt = Date.now();
 
+  const timeoutMs = request.timeoutMs ?? 30_000;
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const signal = request.signal
+    ? AbortSignal.any([request.signal, timeoutSignal])
+    : timeoutSignal;
+
+  const extraSecrets = [config.apiKey, ...Object.values(config.headers ?? {})];
+
   const init: RequestInit = {
     method: 'POST',
     headers: {
@@ -102,7 +112,7 @@ export async function executeChatCompletions(
       ...config.headers,
     },
     body: JSON.stringify(buildRequestBody(config, request)),
-    signal: request.signal ?? AbortSignal.timeout(request.timeoutMs ?? 30_000),
+    signal,
   };
 
   let response: Response;
@@ -110,11 +120,17 @@ export async function executeChatCompletions(
     response = await fetchImpl(url, init);
   } catch (error) {
     const errorClass = classifyThrownError(error);
+    const rawDetail = error instanceof Error ? error.message : String(error);
+    const safeDetail = sanitizeSensitiveText(rawDetail, extraSecrets).slice(0, 300);
     throw new ProviderError({
-      message: `${config.providerId}: ${errorClass === 'timeout' ? `timed out after ${request.timeoutMs}ms` : `network error: ${error instanceof Error ? error.message : String(error)}`}`,
+      message:
+        errorClass === 'timeout'
+          ? `${config.providerId}: timed out after ${timeoutMs}ms`
+          : `${config.providerId}: network error: ${safeDetail}`,
       provider: config.providerId,
       model: request.model,
       errorClass,
+      secrets: extraSecrets,
     });
   }
 
@@ -123,26 +139,39 @@ export async function executeChatCompletions(
   if (!response.ok) {
     const errorClass = classifyHttpStatus(response.status);
     const retryAfterMs = parseRetryAfterHeader(response.headers.get('retry-after')) ?? undefined;
+    // Release the error response stream; error bodies are not trusted or passed through.
+    try {
+      await response.body?.cancel();
+    } catch {
+      // best effort
+    }
     throw new ProviderError({
-      message: `${config.providerId}: HTTP ${response.status} ${response.statusText}`,
+      message: `${config.providerId}: HTTP ${response.status} ${sanitizeSensitiveText(response.statusText, extraSecrets)}`,
       provider: config.providerId,
       model: request.model,
       errorClass,
       status: response.status,
       retryAfterMs,
+      secrets: extraSecrets,
     });
   }
 
   let payload: unknown;
   try {
-    payload = await response.json();
+    const bodyText = await readBoundedResponseText(response);
+    payload = JSON.parse(bodyText);
   } catch (error) {
+    const readClass = classifyThrownError(error);
     throw new ProviderError({
-      message: `${config.providerId}: invalid JSON in response body`,
+      message:
+        readClass === 'timeout'
+          ? `${config.providerId}: timed out after ${timeoutMs}ms while reading response body`
+          : `${config.providerId}: invalid or oversized JSON in response body`,
       provider: config.providerId,
       model: request.model,
-      errorClass: 'unknown',
+      errorClass: readClass === 'timeout' ? 'timeout' : 'unknown',
       status: response.status,
+      secrets: extraSecrets,
     });
   }
 

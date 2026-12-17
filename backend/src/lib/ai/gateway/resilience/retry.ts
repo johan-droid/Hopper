@@ -1,31 +1,24 @@
-import { ProviderError, type ProviderErrorClass } from '../contracts.js';
+import { ProviderError, isRetryableProviderError } from '../contracts.js';
 
 /**
- * Retry with exponential backoff + full jitter, honoring Retry-After when present.
- * Only transient error classes are retried; permanent classes (auth, invalid
- * request, model not found) fail over immediately instead.
+ * Retry with bounded exponential backoff + nonzero jitter, honoring Retry-After.
+ * Only transient failures are retried; permanent classes (auth, invalid request,
+ * model not found) and non-transient 5xx fail fast / fail over immediately.
  */
 
 export interface RetryOptions {
   readonly maxRetries: number;
   readonly initialDelayMs: number;
   readonly maxDelayMs: number;
-  /** Full jitter by default; set false for deterministic backoff (tests). */
+  /** Jitter by default; set false for deterministic backoff (tests). */
   readonly jitter?: boolean;
   readonly sleep?: (ms: number) => Promise<void>;
+  /** Cooperative cancellation for the whole request. */
+  readonly signal?: AbortSignal;
 }
 
-const RETRYABLE_CLASSES: ReadonlySet<ProviderErrorClass> = new Set<ProviderErrorClass>([
-  'rate_limit',
-  'timeout',
-  'server',
-  'network',
-  'overloaded',
-]);
-
 export function isRetryable(error: unknown): boolean {
-  if (error instanceof ProviderError) return RETRYABLE_CLASSES.has(error.errorClass);
-  return false;
+  return error instanceof ProviderError && isRetryableProviderError(error);
 }
 
 const defaultSleep = (ms: number): Promise<void> =>
@@ -41,12 +34,35 @@ export function computeBackoffMs(
 ): number {
   if (retryAfterMs !== undefined) {
     // Provider told us when to come back; cap so we never wait unboundedly.
-    return Math.min(retryAfterMs, options.maxDelayMs);
+    return Math.max(0, Math.min(retryAfterMs, options.maxDelayMs));
   }
-  const base = Math.min(options.initialDelayMs * 2 ** attempt, options.maxDelayMs);
+  const base = Math.max(0, Math.min(options.initialDelayMs * 2 ** attempt, options.maxDelayMs));
   if (options.jitter === false) return base;
-  // Full jitter: uniform in [0, base].
-  return Math.floor(random() * base);
+  // Nonzero bounded jitter: uniform in [base/2, base] (base=0 stays 0).
+  const half = base / 2;
+  return Math.floor(half + random() * (base - half));
+}
+
+async function sleepWithSignal(
+  ms: number,
+  sleep: (ms: number) => Promise<void>,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (!signal) {
+    await sleep(ms);
+    return;
+  }
+  if (signal.aborted) throw signal.reason ?? new Error('Request aborted');
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason ?? new Error('Request aborted'));
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+  try {
+    await Promise.race([sleep(ms), aborted]);
+  } finally {
+    if (onAbort) signal.removeEventListener('abort', onAbort);
+  }
 }
 
 /**
@@ -59,17 +75,22 @@ export async function withRetries<T>(
   onRetry?: (error: unknown, attempt: number, delayMs: number) => void,
 ): Promise<T> {
   const sleep = options.sleep ?? defaultSleep;
+  const maxRetries = Math.max(0, Math.floor(options.maxRetries));
   let lastError: unknown;
-  for (let attempt = 0; attempt <= options.maxRetries; attempt++) {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (options.signal?.aborted) {
+      if (lastError !== undefined) throw lastError;
+      throw options.signal.reason ?? new Error('Request aborted');
+    }
     try {
       return await fn(attempt);
     } catch (error) {
       lastError = error;
-      if (attempt === options.maxRetries || !isRetryable(error)) break;
+      if (attempt === maxRetries || !isRetryable(error) || options.signal?.aborted) break;
       const retryAfterMs = error instanceof ProviderError ? error.retryAfterMs : undefined;
-      const delayMs = computeBackoffMs(attempt, options, retryAfterMs ?? undefined);
+      const delayMs = computeBackoffMs(attempt, options, retryAfterMs);
       onRetry?.(error, attempt, delayMs);
-      await sleep(delayMs);
+      await sleepWithSignal(delayMs, sleep, options.signal);
     }
   }
   throw lastError;

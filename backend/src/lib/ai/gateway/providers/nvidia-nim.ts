@@ -14,6 +14,7 @@ export interface NvidiaNimAdapterConfig {
   readonly apiKey: string;
   readonly baseUrl?: string;
   readonly headers?: Record<string, string>;
+  readonly fetchImpl?: typeof fetch;
 }
 
 export function createNvidiaNimAdapter(config: NvidiaNimAdapterConfig): ProviderAdapter {
@@ -26,6 +27,7 @@ export function createNvidiaNimAdapter(config: NvidiaNimAdapterConfig): Provider
   return {
     id: 'nvidia-nim',
     name: 'NVIDIA NIM',
-    execute: (request: ProviderChatRequest): Promise<ProviderChatResponse> => executeChatCompletions(cfg, request),
+    execute: (request: ProviderChatRequest): Promise<ProviderChatResponse> =>
+      executeChatCompletions(cfg, request, config.fetchImpl),
   };
 }

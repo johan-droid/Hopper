@@ -10,11 +10,13 @@
  */
 
 import { z } from 'zod';
-import type { ProviderToolDefinition } from '../contracts.js';
+import { sanitizeSensitiveText, type ProviderToolDefinition } from '../contracts.js';
 
 export interface ToolExecutionContext {
   readonly organizationId?: string;
   readonly workspaceId?: string;
+  /** Cooperative cancellation propagated from the orchestrator workflow deadline. */
+  readonly signal?: AbortSignal;
   readonly workflowData?: {
     workflowName: string;
     jobName: string;
@@ -45,6 +47,8 @@ export interface ToolDefinition<I = any, O = any> {
   readonly description: string;
   readonly inputSchema: z.ZodType<I>;
   readonly outputSchema: z.ZodType<O>;
+  /** JSON Schema advertised to providers; must match `inputSchema`. */
+  readonly parameters?: Record<string, unknown>;
   readonly execute: (args: I, context: ToolExecutionContext) => Promise<O>;
 }
 
@@ -114,6 +118,18 @@ export class ToolRegistry {
       name: 'get_sanitized_log_excerpt',
       description: 'Retrieves the sanitized, secret-scrubbed tail log lines around the failure point.',
       inputSchema: SanitizedLogInputSchema,
+      parameters: {
+        type: 'object',
+        properties: {
+          maxLines: {
+            type: 'integer',
+            minimum: 5,
+            maximum: 100,
+            default: 40,
+            description: 'Number of trailing log lines to return.',
+          },
+        },
+      },
       outputSchema: z.object({
         logExcerpt: z.string(),
         lineCount: z.number(),
@@ -239,7 +255,7 @@ export class ToolRegistry {
     return Array.from(this.tools.values()).map((tool) => ({
       name: tool.name,
       description: tool.description,
-      parameters: {
+      parameters: tool.parameters ?? {
         type: 'object',
         properties: {},
       },
@@ -259,6 +275,7 @@ export class ToolRegistry {
       return { success: false, result: null, error: `Tool "${name}" is not registered.` };
     }
 
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
     try {
       let parsedArgs: unknown = {};
       if (rawArguments && rawArguments.trim().length > 0) {
@@ -266,22 +283,27 @@ export class ToolRegistry {
       }
       const validatedInput = tool.inputSchema.parse(parsedArgs);
 
-      // Enforce 5s per-tool execution deadline
+      // Enforce 5s per-tool execution deadline; timer is always cleared.
       const result = await Promise.race([
         tool.execute(validatedInput, context),
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error(`Tool ${name} timed out after 5000ms`)), 5000)
-        ),
+        new Promise<never>((_, reject) => {
+          timeoutHandle = setTimeout(
+            () => reject(new Error(`Tool ${name} timed out after 5000ms`)),
+            5000
+          );
+        }),
       ]);
 
       const validatedOutput = tool.outputSchema.parse(result);
       return { success: true, result: validatedOutput };
-    } catch (err: any) {
+    } catch (err: unknown) {
       return {
         success: false,
         result: null,
-        error: `Tool execution failed: ${err instanceof Error ? err.message : String(err)}`,
+        error: `Tool execution failed: ${sanitizeSensitiveText(err instanceof Error ? err.message : String(err)).slice(0, 300)}`,
       };
+    } finally {
+      if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
     }
   }
 }

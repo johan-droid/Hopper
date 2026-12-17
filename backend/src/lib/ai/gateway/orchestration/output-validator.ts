@@ -3,9 +3,9 @@
  *
  * Enforces strict verification on all AI-synthesized outputs:
  * 1. Zod schema validation against authoritative DiagnosisOutputSchema
- * 2. Grounded evidence line number sanity checks against actual log snippets
- * 3. Bounded 1-attempt repair loop for slightly malformed JSON
- * 4. Clear distinction between verified facts and model hypotheses
+ * 2. Grounded evidence checks shared with Batch 1 grounding-validator
+ * 3. Log line-number bounds sanity checks against actual snippet markers
+ * 4. Bounded 1-attempt repair loop for slightly malformed JSON
  */
 
 import { z } from 'zod';
@@ -13,7 +13,8 @@ import {
   DiagnosisOutputSchema,
   type DiagnosisOutput,
 } from '../../diagnose.js';
-import { extractJson } from '../gateway.js';
+import { extractJson } from '../contracts.js';
+import { verifyDiagnosisGrounding } from '../../diagnosis/grounding-validator.js';
 
 export interface ValidationResult {
   readonly isValid: boolean;
@@ -26,7 +27,8 @@ export interface ValidationResult {
 export class OutputValidator {
   /**
    * Validates raw model output against the authoritative diagnosis contract.
-   * Also verifies that cited log line numbers exist in the provided sliced log.
+   * Also verifies that cited log line numbers exist in the provided sliced log
+   * and that cited evidence matches the supplied snippet.
    */
   static validateDiagnosisOutput(
     rawOutput: string | unknown,
@@ -38,7 +40,7 @@ export class OutputValidator {
     if (typeof rawOutput === 'string') {
       try {
         parsed = extractJson(rawOutput);
-      } catch (err: any) {
+      } catch (err) {
         return {
           isValid: false,
           validatedData: null,
@@ -68,25 +70,38 @@ export class OutputValidator {
     const diagnosis = parseResult.data;
     const errors: string[] = [];
 
-    // Evidence line grounding verification
+    // Evidence line grounding verification against the actual log snippet.
     if (slicedLogSnippet && slicedLogSnippet.trim().length > 0) {
-      const logLines = slicedLogSnippet.split('\n');
+      const logLines = slicedLogSnippet.split('\n').filter((line) => line.trim().length > 0);
+      const markers = [...slicedLogSnippet.matchAll(/\[L(\d+)\]/g)].map((m) => Number(m[1]));
+      const markerSet = new Set(markers);
+      const maxLine = markers.length > 0 ? Math.max(...markers) : logLines.length;
       for (const line of diagnosis.relevant_log_lines) {
-        // If line number is positive, check that it's within range
-        if (line.line_number > logLines.length + 500) {
-          // Warning or boundary check: model fabricated out-of-range line number
+        const inBounds =
+          markers.length > 0
+            ? markerSet.has(line.line_number)
+            : line.line_number >= 1 && line.line_number <= logLines.length;
+        if (!inBounds) {
           errors.push(
-            `Relevant line number ${line.line_number} is out of bounds for the provided snippet (${logLines.length} lines).`
+            `Relevant line number ${line.line_number} is out of bounds for the provided snippet (max ${maxLine}).`
           );
         }
       }
+
+      // Single grounding implementation shared with Batch 1 diagnosis pipeline.
+      const grounded = verifyDiagnosisGrounding(diagnosis, slicedLogSnippet);
+      if (!grounded.grounding_verified) {
+        errors.push('Evidence grounding failed: one or more cited log lines do not match the supplied snippet.');
+      }
     }
 
+    const valid = errors.length === 0;
     return {
-      isValid: errors.length === 0,
-      validatedData: diagnosis,
+      isValid: valid,
+      validatedData: valid ? diagnosis : null,
       errors,
-      requiresRepair: false,
+      requiresRepair: !valid,
+      rawText,
     };
   }
 }

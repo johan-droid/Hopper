@@ -1,8 +1,9 @@
+import { sanitizeSensitiveText } from '../contracts.js';
 import type { CircuitSnapshot } from './circuit-breaker.js';
 
 /**
- * In-memory provider health registry: owns one CircuitBreaker + Bulkhead per
- * provider and records last-success / last-error for telemetry persistence.
+ * In-memory provider health registry: records last-success / last-error for
+ * telemetry persistence alongside per-provider CircuitBreaker + Bulkhead.
  */
 
 export interface ProviderHealthRecord {
@@ -49,7 +50,7 @@ export class ProviderHealth {
     this.entries.set(providerId, {
       ...current,
       lastErrorAt: at,
-      lastError: message.slice(0, 500),
+      lastError: sanitizeSensitiveText(message).slice(0, 500),
       totalFailures: current.totalFailures + 1,
     });
   }

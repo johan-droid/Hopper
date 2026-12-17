@@ -16,6 +16,7 @@ export interface GroqAdapterConfig {
   readonly apiKey: string;
   readonly baseUrl?: string;
   readonly headers?: Record<string, string>;
+  readonly fetchImpl?: typeof fetch;
 }
 
 export function createGroqAdapter(config: GroqAdapterConfig): ProviderAdapter {
@@ -28,6 +29,7 @@ export function createGroqAdapter(config: GroqAdapterConfig): ProviderAdapter {
   return {
     id: 'groq',
     name: 'Groq',
-    execute: (request: ProviderChatRequest) => executeChatCompletions(cfg, request),
+    execute: (request: ProviderChatRequest) =>
+      executeChatCompletions(cfg, request, config.fetchImpl),
   };
 }

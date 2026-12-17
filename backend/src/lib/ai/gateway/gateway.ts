@@ -1,18 +1,28 @@
 import crypto from 'node:crypto';
-import type { z } from 'zod';
 import {
   GatewayExhaustedError,
-  OutputValidationError,
+  OverloadError,
   ProviderError,
+  classifyThrownError,
+  extractJson,
+  sanitizeSensitiveText,
   type ChatMessage,
+  type GatewayAttemptTrace,
   type GatewayContext,
   type GatewayResult,
   type ProviderChatRequest,
+  type ProviderChatResponse,
   type ProviderErrorClass,
   type ProviderId,
-  type TokenUsage,
+  type TaskComplexity,
 } from './contracts.js';
-import { buildProviderChain, findModel, getModelsForProvider, readProviderConfig, type ModelDefinition } from './model-registry.js';
+import {
+  buildProviderChain,
+  getModelsForProvider,
+  readProviderConfig,
+  type ModelDefinition,
+} from './model-registry.js';
+import { ModelRouter } from './model-router.js';
 import { createGroqAdapter, type ProviderAdapter } from './providers/groq.js';
 import { createNvidiaNimAdapter } from './providers/nvidia-nim.js';
 import { CircuitBreaker } from './resilience/circuit-breaker.js';
@@ -23,19 +33,21 @@ import { QuotaManager } from './usage/quota-manager.js';
 import { PostgresTelemetrySink, toTelemetryRecord, type TelemetrySink } from './telemetry.js';
 import { getTask, type TaskSpec } from './task-registry.js';
 
+export { extractJson } from './contracts.js';
+
 /**
  * Hopper AI Gateway — the single entry point for every model call.
  *
  * Pipeline per request:
  *   task registry → model routing → provider chain → circuit breaker →
- *   bulkhead → budget reservation → retry/timeout → Zod validation →
+ *   budget reservation → bulkhead → retry/timeout → Zod validation →
  *   settlement → telemetry.
  *
  * Guarantees:
  *  - app services never touch a provider SDK/fetch directly
  *  - keys stay server-side (adapters are constructed from env only)
  *  - deterministic fallback is always reachable (no key / all providers failed)
- *  - spend is fail-closed: no reservation → no call
+ *  - spend is fail-closed: no reservation → no call, always reconciled on failure
  */
 
 export interface AiGatewayOptions {
@@ -50,16 +62,25 @@ export interface AiGatewayOptions {
 
 export interface ExecuteOptions extends GatewayContext {
   /** Override the task's default complexity for routing. */
-  readonly complexity?: ModelDefinition['roles'][number];
+  readonly complexity?: TaskComplexity;
   /** Skip budget reservation (internal/deterministic paths only). */
   readonly skipBudget?: boolean;
 }
 
+type AttemptErrorClass =
+  | ProviderErrorClass
+  | 'budget'
+  | 'validation'
+  | 'circuit_open'
+  | 'overload';
+
 interface AttemptFailure {
   provider: ProviderId;
   model: string;
-  errorClass: ProviderErrorClass | 'budget' | 'validation' | 'circuit_open' | 'overload';
+  errorClass: AttemptErrorClass;
+  errorCode: string;
   message: string;
+  status?: number;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -70,6 +91,19 @@ const DEFAULT_MAX_CONCURRENT = 8;
 const CIRCUIT_FAILURE_THRESHOLD = 3;
 const CIRCUIT_OPEN_MS = 30_000;
 
+const PROVIDER_ERROR_CLASSES: ReadonlySet<string> = new Set<ProviderErrorClass>([
+  'rate_limit',
+  'timeout',
+  'server',
+  'network',
+  'auth',
+  'invalid_request',
+  'model_not_found',
+  'unsupported',
+  'overloaded',
+  'unknown',
+]);
+
 function envInt(env: NodeJS.ProcessEnv, key: string, fallback: number): number {
   const raw = env[key];
   if (!raw) return fallback;
@@ -78,49 +112,17 @@ function envInt(env: NodeJS.ProcessEnv, key: string, fallback: number): number {
 }
 
 /** Strip obvious secrets from messages before transit (defense in depth; SecretScrubber handles logs). */
-const SECRET_PATTERNS: RegExp[] = [
-  /ghp_[A-Za-z0-9]{20,}/g,
-  /github_pat_[A-Za-z0-9_]{20,}/g,
-  /sk-[A-Za-z0-9]{16,}/g,
-  /AKIA[0-9A-Z]{16}/g,
-  /Bearer\s+[A-Za-z0-9._-]{20,}/g,
-];
-
 export function scrubMessages(messages: ChatMessage[]): ChatMessage[] {
-  return messages.map((m) => {
-    let content = m.content;
-    for (const pattern of SECRET_PATTERNS) content = content.replace(pattern, '[REDACTED]');
-    return { ...m, content };
-  });
+  return messages.map((m) => ({ ...m, content: sanitizeSensitiveText(m.content) }));
 }
 
-/** Extract the first JSON object/array from model output (handles code fences). */
-export function extractJson(text: string): unknown {
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fenced ? fenced[1] : text;
-  const start = candidate.search(/[[{]/);
-  if (start === -1) throw new Error('no JSON found in output');
-  const opener = candidate[start];
-  const closer = opener === '{' ? '}' : ']';
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let i = start; i < candidate.length; i++) {
-    const ch = candidate[i];
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (ch === '\\') escaped = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') inString = true;
-    else if (ch === opener) depth++;
-    else if (ch === closer) {
-      depth--;
-      if (depth === 0) return JSON.parse(candidate.slice(start, i + 1));
-    }
-  }
-  throw new Error('unbalanced JSON in output');
+function providerErrorCode(errorClass: ProviderErrorClass, status?: number): string {
+  if (status !== undefined) return `${errorClass}_${status}`;
+  return errorClass;
+}
+
+function asProviderErrorClass(errorClass: AttemptErrorClass): ProviderErrorClass | undefined {
+  return PROVIDER_ERROR_CLASSES.has(errorClass) ? (errorClass as ProviderErrorClass) : undefined;
 }
 
 export class AiGateway {
@@ -137,6 +139,7 @@ export class AiGateway {
   private readonly maxRetries: number;
   private readonly retryInitialDelayMs: number;
   private readonly maxConcurrent: number;
+  private readonly envSecrets: string[];
 
   constructor(options: AiGatewayOptions = {}) {
     this.env = options.env ?? process.env;
@@ -146,9 +149,23 @@ export class AiGateway {
     this.adapters = options.adapters ?? {};
     this.now = options.now ?? Date.now;
     this.timeoutMs = envInt(this.env, 'AI_REQUEST_TIMEOUT_MS', DEFAULT_TIMEOUT_MS);
-    this.maxRetries = envInt(this.env, 'AI_MAX_RETRIES', DEFAULT_MAX_RETRIES);
+    const rawRetries = this.env.AI_MAX_RETRIES;
+    const parsedRetries = rawRetries === undefined ? NaN : Number.parseInt(rawRetries, 10);
+    this.maxRetries =
+      Number.isFinite(parsedRetries) && parsedRetries >= 0 ? parsedRetries : DEFAULT_MAX_RETRIES;
     this.retryInitialDelayMs = envInt(this.env, 'AI_RETRY_INITIAL_DELAY_MS', DEFAULT_INITIAL_DELAY_MS);
     this.maxConcurrent = envInt(this.env, 'AI_MAX_CONCURRENT_REQUESTS', DEFAULT_MAX_CONCURRENT);
+    this.envSecrets = [
+      this.env.GROQ_API_KEY,
+      this.env.NVIDIA_NIM_API_KEY,
+      this.env.ANTHROPIC_API_KEY,
+      this.env.OPENAI_API_KEY,
+      this.env.AI_API_KEY,
+    ].filter((value): value is string => typeof value === 'string' && value.length >= 4);
+  }
+
+  private sanitize(input: string, maxLength = 500): string {
+    return sanitizeSensitiveText(input, this.envSecrets).slice(0, maxLength);
   }
 
   // ------------------------------------------------------------- adapters ---
@@ -159,9 +176,17 @@ export class AiGateway {
     if (!config.available || !config.apiKey) return undefined;
 
     if (provider === 'groq') {
-      this.adapters[provider] = createGroqAdapter({ baseUrl: 'https://api.groq.com/openai/v1', apiKey: config.apiKey });
+      this.adapters[provider] = createGroqAdapter({
+        baseUrl: 'https://api.groq.com/openai/v1',
+        apiKey: config.apiKey,
+        fetchImpl: this.fetchImpl,
+      });
     } else if (provider === 'nvidia-nim') {
-      this.adapters[provider] = createNvidiaNimAdapter({ baseUrl: 'https://integrate.api.nvidia.com/v1', apiKey: config.apiKey });
+      this.adapters[provider] = createNvidiaNimAdapter({
+        baseUrl: 'https://integrate.api.nvidia.com/v1',
+        apiKey: config.apiKey,
+        fetchImpl: this.fetchImpl,
+      });
     } else {
       // Paid providers: OpenAI-compatible shape is verified for openai;
       // anthropic uses its own messages API — not auto-constructed here (opt-in only).
@@ -192,6 +217,21 @@ export class AiGateway {
     return bulkhead;
   }
 
+  private mirrorCircuitState(provider: ProviderId, lastError?: string | null): void {
+    if (!this.telemetry.recordCircuit) return;
+    try {
+      const snapshot = this.getBreaker(provider).snapshot();
+      this.telemetry.recordCircuit(snapshot, {
+        lastError:
+          snapshot.state === 'closed'
+            ? null
+            : this.sanitize(lastError ?? this.health.get(provider).lastError ?? ''),
+      });
+    } catch {
+      // Telemetry persistence is best-effort.
+    }
+  }
+
   // ------------------------------------------------------------ diagnostics -
 
   /** Introspection for health endpoints/tests. */
@@ -220,6 +260,37 @@ export class AiGateway {
     return preferred;
   }
 
+  private selectModelForProvider(
+    provider: ProviderId,
+    task: Pick<TaskSpec, 'type' | 'complexity' | 'structuredOutput'>,
+    complexity: TaskComplexity,
+    messages: ChatMessage[],
+  ): ModelDefinition | undefined {
+    const estimatedInputTokens = Math.max(
+      1,
+      Math.ceil(messages.reduce((sum, m) => sum + m.content.length, 0) / 4),
+    );
+    const router = new ModelRouter({
+      env: this.env,
+      healthProvider: (providerId) => ({
+        circuit: this.getBreaker(providerId).snapshot(),
+        health: this.health.get(providerId),
+      }),
+    });
+    const ranked = router.rankCandidates({
+      taskType: task.type,
+      complexity,
+      structuredOutputRequired: task.structuredOutput,
+      estimatedInputTokens,
+      preferredProvider: provider,
+      enablePaidFallback: this.env.AI_ENABLE_PAID_FALLBACK === 'true',
+    });
+    return (
+      ranked.find((candidate) => candidate.model.provider === provider)?.model ??
+      this.selectModel(provider, complexity)
+    );
+  }
+
   // ------------------------------------------------------------- execution --
 
   /**
@@ -241,9 +312,10 @@ export class AiGateway {
     const requestId = crypto.randomUUID();
     const createdAt = this.now();
     const startedAt = Date.now();
-    const messages = scrubMessages(task.buildMessages(input));
+    const messages = scrubMessages(task.buildMessages(input as never));
     const failures: AttemptFailure[] = [];
     const failoverPath: string[] = [];
+    const attemptTraces: GatewayAttemptTrace[] = [];
 
     const chain = buildProviderChain(this.env);
     let totalAttempts = 0;
@@ -251,83 +323,260 @@ export class AiGateway {
     for (const provider of chain) {
       if (options.signal?.aborted) break;
 
-      const breaker = this.getBreaker(provider);
-      if (!breaker.tryAcquire()) {
-        failures.push({ provider, model: '-', errorClass: 'circuit_open', message: 'circuit open' });
-        continue;
-      }
-
       const adapter = this.getAdapter(provider);
       if (!adapter) {
-        failures.push({ provider, model: '-', errorClass: 'auth', message: 'no adapter/key' });
+        failures.push({
+          provider,
+          model: '-',
+          errorClass: 'auth',
+          errorCode: 'no_adapter_or_key',
+          message: 'no adapter/key configured',
+        });
+        attemptTraces.push({
+          provider,
+          model: '-',
+          outcome: 'failed',
+          errorClass: 'auth',
+          errorCode: 'no_adapter_or_key',
+          attempts: 0,
+          latencyMs: 0,
+          message: 'no adapter/key configured',
+        });
         continue;
       }
 
-      const modelDef = this.selectModel(provider, options.complexity ?? task.complexity);
+      const modelDef = this.selectModelForProvider(
+        provider,
+        task,
+        options.complexity ?? task.complexity,
+        messages,
+      );
       if (!modelDef) {
-        failures.push({ provider, model: '-', errorClass: 'model_not_found', message: 'no model for role' });
+        failures.push({
+          provider,
+          model: '-',
+          errorClass: 'model_not_found',
+          errorCode: 'no_model_for_role',
+          message: 'no model for role',
+        });
+        attemptTraces.push({
+          provider,
+          model: '-',
+          outcome: 'failed',
+          errorClass: 'model_not_found',
+          errorCode: 'no_model_for_role',
+          attempts: 0,
+          latencyMs: 0,
+          message: 'no model for role',
+        });
         continue;
       }
 
-      // Budget reservation — fail closed.
+      const breaker = this.getBreaker(provider);
+      if (!breaker.tryAcquire()) {
+        failures.push({
+          provider,
+          model: modelDef.modelId,
+          errorClass: 'circuit_open',
+          errorCode: 'circuit_open',
+          message: 'circuit open',
+        });
+        attemptTraces.push({
+          provider,
+          model: modelDef.modelId,
+          outcome: 'failed',
+          errorClass: 'circuit_open',
+          errorCode: 'circuit_open',
+          attempts: 0,
+          latencyMs: 0,
+          message: 'circuit open',
+        });
+        continue;
+      }
+
+      // Budget reservation — fail closed with typed diagnostics.
       let reservationId: string | undefined;
       if (!options.skipBudget) {
-        const decision = await this.quota.reserve(provider, modelDef.modelId, {
-          organizationId: options.organizationId,
-          idempotencyKey: options.correlationId ? `${options.correlationId}:${provider}` : undefined,
-        });
+        let decision: { allowed: boolean; reservationId?: string; code?: string; reason?: string };
+        try {
+          decision = await this.quota.reserve(provider, modelDef.modelId, {
+            organizationId: options.organizationId,
+            idempotencyKey: options.correlationId ? `${options.correlationId}:${provider}` : undefined,
+          });
+        } catch (error) {
+          decision = {
+            allowed: false,
+            code: 'ledger_unavailable',
+            reason: `ledger_unavailable: ${this.sanitize(
+              error instanceof Error ? error.message : String(error),
+              300,
+            )}`,
+          };
+        }
         if (!decision.allowed) {
-          failures.push({ provider, model: modelDef.modelId, errorClass: 'budget', message: decision.reason ?? 'budget rejected' });
+          breaker.releaseProbe();
+          const errorCode = decision.code ?? 'budget_rejected';
+          const message = decision.reason ?? 'budget rejected';
+          failures.push({
+            provider,
+            model: modelDef.modelId,
+            errorClass: 'budget',
+            errorCode,
+            message,
+          });
+          attemptTraces.push({
+            provider,
+            model: modelDef.modelId,
+            outcome: 'failed',
+            errorClass: 'budget',
+            errorCode,
+            attempts: 0,
+            latencyMs: 0,
+            message,
+          });
           continue;
         }
         reservationId = decision.reservationId;
       }
 
       const bulkhead = this.getBulkhead(provider);
+      const providerStartedAt = Date.now();
+      let providerAttempts = 0;
+      let reservationSettled = false;
+
       try {
-        const result = await bulkhead.run(() =>
-          this.callWithRetry(adapter, task, messages, modelDef, options, provider),
-        );
+        const result = await bulkhead.run(async () => {
+          if (reservationId) {
+            try {
+              await this.quota.markSubmitted(reservationId);
+            } catch (error) {
+              console.warn(
+                `[AiGateway] markSubmitted failed: ${this.sanitize(
+                  error instanceof Error ? error.message : String(error),
+                  200,
+                )}`
+              );
+            }
+          }
+          return this.callWithRetry(adapter, task, messages, modelDef, options, provider, () => {
+            providerAttempts += 1;
+          });
+        });
+        totalAttempts += Math.max(1, providerAttempts);
 
-        breaker.onSuccess();
-        this.health.recordSuccess(provider, this.now());
-        failoverPath.push(provider);
-
-        // Validate structured output.
-        let value: O;
+        // Validate structured output. Provider transport succeeded, so account
+        // for billed tokens even if the payload fails validation.
+        let value: O | undefined;
+        let validationDetail: string | undefined;
         if (task.structuredOutput) {
           try {
             const parsed = extractJson(result.content);
             value = task.outputSchema.parse(parsed) as O;
           } catch (error) {
-            const detail = error instanceof Error ? error.message : String(error);
-            failures.push({ provider, model: modelDef.modelId, errorClass: 'validation', message: detail });
-            await this.quota.accountFailure(reservationId, 'invalid_request', `validation: ${detail}`);
-            // Validation failure is not retryable on the same model — fail over.
-            continue;
+            validationDetail = error instanceof Error ? error.message : String(error);
           }
         } else {
           value = result.content as unknown as O;
         }
 
-        if (reservationId) {
-          await this.quota.markSubmitted(reservationId);
-          await this.quota.settle({
-            reservationId,
-            promptTokens: result.usage.promptTokens ?? 0,
-            completionTokens: result.usage.completionTokens ?? 0,
-            latencyMs: result.latencyMs,
+        if (validationDetail !== undefined) {
+          if (reservationId && !reservationSettled) {
+            try {
+              await this.quota.settle({
+                reservationId,
+                promptTokens: result.usage.promptTokens ?? 0,
+                completionTokens: result.usage.completionTokens ?? 0,
+                latencyMs: result.latencyMs,
+              });
+            } catch (error) {
+              console.warn(
+                `[AiGateway] settlement failed after invalid output: ${this.sanitize(
+                  error instanceof Error ? error.message : String(error),
+                  200,
+                )}`
+              );
+            }
+            reservationSettled = true;
+          }
+          // Provider answered but its payload was unusable — never record success.
+          const message = this.sanitize(validationDetail);
+          breaker.onFailure();
+          this.health.recordFailure(provider, message, this.now());
+          this.mirrorCircuitState(provider, message);
+          failoverPath.push(provider);
+          failures.push({
+            provider,
+            model: modelDef.modelId,
+            errorClass: 'validation',
+            errorCode: 'output_validation_failed',
+            message,
           });
+          attemptTraces.push({
+            provider,
+            model: result.model,
+            outcome: 'failed',
+            errorClass: 'validation',
+            errorCode: 'output_validation_failed',
+            attempts: Math.max(1, providerAttempts),
+            latencyMs: result.latencyMs,
+            message,
+          });
+          continue;
         }
 
+        breaker.onSuccess();
+        this.health.recordSuccess(provider, this.now());
+        this.mirrorCircuitState(provider);
+        failoverPath.push(provider);
+
+        if (reservationId && !reservationSettled) {
+          try {
+            await this.quota.settle({
+              reservationId,
+              promptTokens: result.usage.promptTokens ?? 0,
+              completionTokens: result.usage.completionTokens ?? 0,
+              latencyMs: result.latencyMs,
+            });
+          } catch (error) {
+            console.warn(
+              `[AiGateway] settlement failed: ${this.sanitize(
+                error instanceof Error ? error.message : String(error),
+                200,
+              )}`
+            );
+          }
+          reservationSettled = true;
+        }
+
+        const failureCodes = failures.map((f) => f.errorCode);
+        const attemptedProviders = [...new Set([...failures.map((f) => f.provider), provider])];
+        const fallbackReason =
+          failures.length > 0
+            ? `Failed over after ${failures
+                .map((f) => `${f.provider}:${f.errorCode}`)
+                .join(', ')}; succeeded on ${provider}`
+            : undefined;
+
+        attemptTraces.push({
+          provider,
+          model: result.model,
+          outcome: 'success',
+          attempts: Math.max(1, providerAttempts),
+          latencyMs: result.latencyMs,
+        });
+
         const gatewayResult: GatewayResult<O> = {
-          value,
+          value: value as O,
           provider,
           model: result.model,
           usage: result.usage,
           latencyMs: Date.now() - startedAt,
-          attempts: totalAttempts + 1,
-          failoverPath,
+          attempts: totalAttempts,
+          failoverPath: [...failoverPath],
+          fallbackReason,
+          attemptedProviders,
+          failureCodes,
+          attemptTraces: [...attemptTraces],
         };
 
         this.telemetry.record(
@@ -340,51 +589,152 @@ export class AiGateway {
             model: result.model,
             latencyMs: gatewayResult.latencyMs,
             attempts: gatewayResult.attempts,
-            failoverPath,
+            failoverPath: gatewayResult.failoverPath,
+            fallbackReason,
+            attemptedProviders,
+            failureCodes,
+            attemptTraces: gatewayResult.attemptTraces,
+            organizationId: options.organizationId,
             createdAt,
             usage: result.usage,
           }),
         );
         return gatewayResult;
       } catch (error) {
-        totalAttempts += this.maxRetries + 1;
+        if (error instanceof OverloadError) {
+          breaker.releaseProbe();
+          const message = this.sanitize(error.message);
+          if (reservationId && !reservationSettled) {
+            try {
+              await this.quota.accountFailure(reservationId, 'overload', message);
+            } catch (accountingError) {
+              console.warn(
+                `[AiGateway] overload accounting failed: ${this.sanitize(
+                  accountingError instanceof Error ? accountingError.message : String(accountingError),
+                  200,
+                )}`
+              );
+            }
+            reservationSettled = true;
+          }
+          failures.push({
+            provider,
+            model: modelDef.modelId,
+            errorClass: 'overload',
+            errorCode: 'bulkhead_overload',
+            message,
+          });
+          attemptTraces.push({
+            provider,
+            model: modelDef.modelId,
+            outcome: 'failed',
+            errorClass: 'overload',
+            errorCode: 'bulkhead_overload',
+            attempts: providerAttempts,
+            latencyMs: Date.now() - providerStartedAt,
+            message,
+          });
+          failoverPath.push(provider);
+          continue;
+        }
+
+        totalAttempts += Math.max(1, providerAttempts);
         const providerError =
           error instanceof ProviderError
             ? error
             : new ProviderError({
-                message: error instanceof Error ? error.message : String(error),
+                message: this.sanitize(error instanceof Error ? error.message : String(error)),
                 provider,
                 model: modelDef.modelId,
-                errorClass: 'unknown',
+                errorClass: classifyThrownError(error),
+                secrets: this.envSecrets,
               });
+        const safeMessage = this.sanitize(providerError.message);
 
         breaker.onFailure();
-        this.health.recordFailure(provider, providerError.message, this.now());
+        this.health.recordFailure(provider, safeMessage, this.now());
+        this.mirrorCircuitState(provider, safeMessage);
         failoverPath.push(provider);
+        const errorCode = providerErrorCode(providerError.errorClass, providerError.status);
         failures.push({
           provider,
           model: modelDef.modelId,
           errorClass: providerError.errorClass,
-          message: providerError.message,
+          errorCode,
+          message: safeMessage,
+          status: providerError.status,
         });
-        await this.quota.accountFailure(reservationId, providerError.errorClass, providerError.message);
-        // Permanent errors (auth/model-not-found) → next provider, no point retrying here.
+        attemptTraces.push({
+          provider,
+          model: modelDef.modelId,
+          outcome: 'failed',
+          errorClass: providerError.errorClass,
+          errorCode,
+          status: providerError.status,
+          attempts: Math.max(1, providerAttempts),
+          latencyMs: Date.now() - providerStartedAt,
+          message: safeMessage,
+        });
+        if (reservationId && !reservationSettled) {
+          try {
+            await this.quota.accountFailure(
+              reservationId,
+              providerError.errorClass,
+              safeMessage,
+            );
+          } catch (accountingError) {
+            console.warn(
+              `[AiGateway] failure accounting failed: ${this.sanitize(
+                accountingError instanceof Error ? accountingError.message : String(accountingError),
+                200,
+              )}`
+            );
+          }
+          reservationSettled = true;
+        }
         continue;
+      } finally {
+        // Guaranteed reconciliation: no reservation may leak on any exit path.
+        if (reservationId && !reservationSettled) {
+          try {
+            await this.quota.accountFailure(
+              reservationId,
+              'unknown',
+              'reservation reconciled after unexpected gateway exit',
+            );
+          } catch {
+            // Best effort; the reaper reconciles expired reservations.
+          }
+          reservationSettled = true;
+        }
       }
     }
 
     // All providers exhausted → deterministic fallback if provided.
-    const causes = failures.map((f) => `${f.provider}/${f.model}: [${f.errorClass}] ${f.message}`);
+    const causes = failures.map(
+      (f) => `${f.provider}/${f.model}: [${f.errorClass}:${f.errorCode}] ${f.message}`,
+    );
+    const failureCodes = failures.map((f) => f.errorCode);
+    const attemptedProviders = [...new Set(failures.map((f) => f.provider))];
+    const fallbackReason =
+      failures.length > 0
+        ? `All eligible providers failed: ${causes.join(' | ')}`
+        : 'No eligible AI provider configured';
+
     if (fallback) {
       const value = fallback(input);
       const gatewayResult: GatewayResult<O> = {
         value,
-        provider: 'groq',
+        provider: 'deterministic',
         model: 'deterministic-fallback',
         usage: { promptTokens: null, completionTokens: null, estimated: true },
         latencyMs: Date.now() - startedAt,
         attempts: totalAttempts,
-        failoverPath,
+        failoverPath: [...failoverPath],
+        fallbackReason,
+        attemptedProviders,
+        failureCodes,
+        attemptTraces: [...attemptTraces],
       };
       this.telemetry.record(
         toTelemetryRecord({
@@ -396,30 +746,115 @@ export class AiGateway {
           model: 'deterministic-fallback',
           latencyMs: gatewayResult.latencyMs,
           attempts: totalAttempts,
-          failoverPath,
+          failoverPath: gatewayResult.failoverPath,
+          fallbackReason,
+          attemptedProviders,
+          failureCodes,
+          attemptTraces: gatewayResult.attemptTraces,
+          organizationId: options.organizationId,
           createdAt,
-          errorKind: causes.join(' | ').slice(0, 500),
+          errorClass: asProviderErrorClass(failures[0]?.errorClass ?? 'unknown') ?? 'unknown',
         }),
       );
       return gatewayResult;
     }
 
+    const firstFailure = failures[0];
     this.telemetry.record(
       toTelemetryRecord({
         requestId,
         taskId: task.name,
         taskType: task.type,
         status: 'exhausted',
-        providerId: failures[0]?.provider ?? 'none',
-        model: failures[0]?.model ?? '-',
+        providerId: firstFailure?.provider ?? 'none',
+        model: firstFailure?.model ?? '-',
         latencyMs: Date.now() - startedAt,
         attempts: totalAttempts,
-        failoverPath,
+        failoverPath: [...failoverPath],
+        fallbackReason,
+        attemptedProviders,
+        failureCodes,
+        attemptTraces: [...attemptTraces],
+        organizationId: options.organizationId,
         createdAt,
-        errorKind: causes.join(' | ').slice(0, 500),
+        errorClass: asProviderErrorClass(firstFailure?.errorClass ?? 'unknown') ?? 'unknown',
       }),
     );
-    throw new GatewayExhaustedError(causes);
+    throw new GatewayExhaustedError(causes, { failureCodes, attemptedProviders });
+  }
+
+  /**
+   * Enforce a hard per-attempt deadline even if an adapter ignores AbortSignal
+   * (e.g. a hung injected adapter). Always clears timers/listeners.
+   */
+  private executeWithTimeout(
+    adapter: ProviderAdapter,
+    request: ProviderChatRequest,
+    provider: ProviderId,
+    parentSignal?: AbortSignal,
+  ): Promise<ProviderChatResponse> {
+    const timeoutMs = this.timeoutMs;
+    return new Promise<ProviderChatResponse>((resolve, reject) => {
+      const controller = new AbortController();
+      let finished = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const cleanup = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        parentSignal?.removeEventListener('abort', onParentAbort);
+      };
+      const finishReject = (error: unknown) => {
+        if (finished) return;
+        finished = true;
+        cleanup();
+        reject(error);
+      };
+      const onParentAbort = () => {
+        controller.abort(parentSignal?.reason);
+        finishReject(
+          new ProviderError({
+            message: `${provider}: request cancelled`,
+            provider,
+            model: request.model,
+            errorClass: 'timeout',
+          })
+        );
+      };
+
+      if (parentSignal?.aborted) {
+        onParentAbort();
+        return;
+      }
+      parentSignal?.addEventListener('abort', onParentAbort, { once: true });
+
+      timer = setTimeout(() => {
+        controller.abort(new Error('timeout'));
+        finishReject(
+          new ProviderError({
+            message: `${provider}: timed out after ${timeoutMs}ms`,
+            provider,
+            model: request.model,
+            errorClass: 'timeout',
+          })
+        );
+      }, timeoutMs);
+
+      try {
+        adapter
+          .execute({ ...request, signal: controller.signal, timeoutMs })
+          .then(
+            (response) => {
+              if (finished) return;
+              finished = true;
+              cleanup();
+              resolve(response);
+            },
+            (error) => finishReject(error)
+          );
+      } catch (error) {
+        finishReject(error);
+      }
+    });
   }
 
   /** Retry loop for a single provider attempt (handles transient errors only). */
@@ -430,6 +865,7 @@ export class AiGateway {
     modelDef: ModelDefinition,
     options: ExecuteOptions,
     provider: ProviderId,
+    onAttempt: () => void,
   ) {
     const request: ProviderChatRequest = {
       model: modelDef.modelId,
@@ -442,24 +878,26 @@ export class AiGateway {
     };
 
     return withRetries(
-      () => adapter.execute(request),
+      () => {
+        onAttempt();
+        return this.executeWithTimeout(adapter, request, provider, options.signal);
+      },
       {
         maxRetries: this.maxRetries,
         initialDelayMs: this.retryInitialDelayMs,
         maxDelayMs: DEFAULT_MAX_DELAY_MS,
         jitter: this.env.AI_RETRY_JITTER === 'false' ? false : true,
-      },
-      () => {
-        /* retry observability lives in telemetry via attempts count */
+        signal: options.signal,
       },
     ).catch((error) => {
-      // Tag with provider for the outer handler.
       if (error instanceof ProviderError) throw error;
       throw new ProviderError({
-        message: `${provider}: ${error instanceof Error ? error.message : String(error)}`,
+        message: `${provider}: ${this.sanitize(
+          error instanceof Error ? error.message : String(error)
+        )}`,
         provider,
         model: modelDef.modelId,
-        errorClass: 'unknown',
+        errorClass: classifyThrownError(error),
       });
     });
   }

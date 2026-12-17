@@ -1,21 +1,30 @@
 import { AiBudgetController } from '../../budget-controller.js';
+import { sanitizeSensitiveText } from '../contracts.js';
 
 /**
- * Quota manager — the gateway's admission-control layer in front of the
- * existing AiBudgetController ledger.
+ * Quota manager — the gateway's sole admission/settlement boundary in front of
+ * the durable AiBudgetController ledger.
  *
- * Responsibilities:
- *  - pre-flight budget reservation (fail-closed: no reservation → no call)
- *  - settlement on success with actual token usage
- *  - failure accounting (confirmed-zero vs usage-unknown) so spend is never lost
- *
- * The ledger itself (PostgreSQL row-locked ACID) stays in AiBudgetController;
- * this class only translates gateway outcomes into ledger transitions.
+ * Ownership boundary:
+ *  - AiBudgetController owns durable, row-locked ledger/reservation state.
+ *  - QuotaManager translates gateway outcomes into ledger transitions and
+ *    returns typed, fail-closed admission decisions (`budget_exceeded` vs
+ *    `ledger_unavailable`, etc.). No other layer should call the budget
+ *    controller directly for provider calls.
  */
+
+export type QuotaFailureCode =
+  | 'budget_exceeded'
+  | 'ledger_unavailable'
+  | 'pricing_missing'
+  | 'budget_disabled'
+  | 'idempotency_conflict'
+  | 'budget_rejected';
 
 export interface QuotaDecision {
   readonly allowed: boolean;
   readonly reservationId?: string;
+  readonly code?: QuotaFailureCode;
   readonly reason?: string;
 }
 
@@ -34,8 +43,30 @@ export interface QuotaSettleInput {
   readonly latencyMs?: number;
 }
 
-/** HTTP errors where the provider definitively did not charge (auth/client errors). */
-const CONFIRMED_ZERO_KINDS = new Set(['auth', 'invalid_request', 'not_found', 'permission_denied']);
+/** Provider errors where the provider definitively did not charge. */
+const CONFIRMED_ZERO_KINDS = new Set([
+  'auth',
+  'invalid_request',
+  'not_found',
+  'model_not_found',
+  'permission_denied',
+  'rate_limit',
+  'overload',
+]);
+
+function classifyRejection(rejectionReason: string | undefined): QuotaFailureCode {
+  const reason = rejectionReason ?? '';
+  if (
+    reason.startsWith('NOMINAL_BUDGET_CAP_EXCEEDED') ||
+    reason.startsWith('EMERGENCY_HARD_CEILING_REACHED')
+  ) {
+    return 'budget_exceeded';
+  }
+  if (reason.startsWith('PRICING_CONFIG_MISSING')) return 'pricing_missing';
+  if (reason.startsWith('ORGANIZATION_AI_BUDGET_DISABLED')) return 'budget_disabled';
+  if (reason.startsWith('IDEMPOTENCY_')) return 'idempotency_conflict';
+  return 'budget_rejected';
+}
 
 export class QuotaManager {
   constructor(private readonly budget: AiBudgetController = new AiBudgetController()) {}
@@ -52,23 +83,38 @@ export class QuotaManager {
         model,
       });
       if (!result.allowed) {
-        return { allowed: false, reason: result.rejectionReason ?? 'BUDGET_REJECTED' };
+        const code = classifyRejection(result.rejectionReason);
+        const detail = result.rejectionReason ?? 'BUDGET_REJECTED';
+        return {
+          allowed: false,
+          code,
+          reason: `${code}: ${detail}`,
+        };
       }
       return { allowed: true, reservationId: result.reservationId };
     } catch (error) {
       // Fail closed: if the ledger is unreachable we do not spend.
+      const detail = sanitizeSensitiveText(error instanceof Error ? error.message : String(error)).slice(0, 300);
       return {
         allowed: false,
-        reason: `LEDGER_UNAVAILABLE: ${error instanceof Error ? error.message : String(error)}`,
+        code: 'ledger_unavailable',
+        reason: `ledger_unavailable: ${detail}`,
       };
     }
   }
 
-  async markSubmitted(reservationId: string): Promise<void> {
+  async markSubmitted(reservationId: string): Promise<boolean> {
     try {
       await this.budget.markSubmitted(reservationId);
-    } catch {
-      // Telemetry-only transition; never blocks the request.
+      return true;
+    } catch (error) {
+      // Non-blocking transition, but never silently invisible.
+      console.warn(
+        `[QuotaManager] markSubmitted failed for ${reservationId}: ${sanitizeSensitiveText(
+          error instanceof Error ? error.message : String(error),
+        ).slice(0, 200)}`,
+      );
+      return false;
     }
   }
 
@@ -80,7 +126,12 @@ export class QuotaManager {
         completionTokens: input.completionTokens,
         latencyMs: input.latencyMs,
       });
-    } catch {
+    } catch (error) {
+      console.warn(
+        `[QuotaManager] settlement failed for ${input.reservationId}: ${sanitizeSensitiveText(
+          error instanceof Error ? error.message : String(error),
+        ).slice(0, 200)}`,
+      );
       return null;
     }
   }
@@ -92,14 +143,20 @@ export class QuotaManager {
    */
   async accountFailure(reservationId: string | undefined, kind: string, message: string): Promise<void> {
     if (!reservationId) return;
+    const safeMessage = sanitizeSensitiveText(message).slice(0, 500);
     try {
       if (CONFIRMED_ZERO_KINDS.has(kind)) {
-        await this.budget.markFailedZero(reservationId, message.slice(0, 500));
+        await this.budget.markFailedZero(reservationId, safeMessage);
       } else {
-        await this.budget.markUsageUnknown(reservationId, message.slice(0, 500));
+        await this.budget.markUsageUnknown(reservationId, safeMessage);
       }
-    } catch {
-      // Accounting failures must never mask the original provider error.
+    } catch (error) {
+      // Accounting failures must never mask the original provider error, but log them.
+      console.warn(
+        `[QuotaManager] failure accounting (${kind}) failed for ${reservationId}: ${sanitizeSensitiveText(
+          error instanceof Error ? error.message : String(error),
+        ).slice(0, 200)}`,
+      );
     }
   }
 }

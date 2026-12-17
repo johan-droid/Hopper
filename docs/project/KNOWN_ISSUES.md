@@ -24,6 +24,21 @@
 
 ---
 
+## ISSUE-040: Batch 3 AI Gateway Hardening Gaps
+
+- **Status:** **RESOLVED** (2026-12-17).
+- **Scope:** `backend/src/lib/ai/gateway/**`, `backend/src/lib/ai/budget-controller.ts`, `backend/src/lib/ai/diagnosis/{provider-runner,prompt-builder}.ts`, `backend/src/lib/ai/diagnose.ts`.
+- **Resolution:**
+  1. **Budget integrity:** `AiBudgetController` owns durable row-locked ledger reservation/settlement with post-lock global idempotency replay validation and bounded `FOR UPDATE SKIP LOCKED` expiry reconciliation; `QuotaManager` is the sole gateway admission/settlement boundary and returns typed diagnostic codes (`budget_exceeded`, `ledger_unavailable`, `pricing_missing`, `idempotency_conflict`, `budget_rejected`). Confirmed-zero failures (`auth`, `invalid_request`, `not_found`, `model_not_found`, `permission_denied`, `rate_limit`, `overload`) release reservations via `markFailedZero`; timeout/ambiguous outcomes move to `usage_unknown`. Gateway reconciles reservations in `finally` on every exit path.
+  2. **Provider/retry safety:** strict transient-only retries (`429`, `502`, `503`, `504`, network reset/timeout) with bounded exponential backoff/jitter and capped `Retry-After`; permanent `400`/`401`/`403`/`404`/`422` fail fast with zero retries. Adapters enforce combined per-attempt abort timeouts, bounded 2 MB response parsing, error-stream cancellation, and API-key/header/URI redaction in errors, health records, logs, and telemetry.
+  3. **Resilience:** `CircuitBreaker` bounds concurrent half-open probes to one, safely hydrates stale/invalid DB state, and persists transitions best-effort to `ai_circuit_breakers`; `Bulkhead` rejects invalid limits and releases permits in `finally` on throw/abort.
+  4. **Explicit fallback telemetry:** gateway and orchestrator results/telemetry always record `fallbackReason`, `attemptedProviders`, `failureCodes`, and per-attempt traces; deterministic fallback preserves failed-provider metadata and never masks a failure.
+  5. **Orchestration & routing:** `OutputValidator` reuses Batch 1 `verifyDiagnosisGrounding`, prompt budgeting derives from `model-registry.ts` context/output limits, and orchestration/tool execution enforces hard workflow deadline, iteration, tool-call, model-call, and per-tool timeout bounds with sanitized errors.
+- **Remaining documented limitation:** see LIMIT-009 (pre-registered unwired task taxonomy and inert `organizations.plan = 'free'` column).
+- **Verification:** `npm --prefix backend run lint` (clean), `npm --prefix backend run build` (clean), 4 targeted AI suites (49 tests, 0 failures), full backend suite 63 files / 444 tests (0 failures, 0 skips, 0 unhandled errors), including `tests/ai-gateway-hardening.test.ts`.
+
+---
+
 ## 1. Issue Tracking Matrix
 
 | Issue ID | Severity | Subsystem | Title | Status | Resolution / Mitigation |
@@ -62,6 +77,8 @@
 | **ISSUE-036** | LOW | Dependencies | Unused packages (`chalk`, `@vercel/node`, `@supabase/ssr`, `dompurify`, `@types/dompurify`) | **RESOLVED** | Removed after import/build usage audit; lockfile updated; lint/tests/build pass |
 | **ISSUE-037** | HIGH | Frontend / Product Model | Public landing page still advertised paid tiers (Pro $9, Team $29, Compare plans) after billing removal | **RESOLVED** | Replaced tier grid with a single free-product panel, updated nav/footer/FAQ copy, extended `free-product.test.ts` copy guard, and refreshed landing visual snapshots |
 | **ISSUE-039** | MEDIUM | CI Pipeline | Batch 2 regression hardening (rate limiter, redirect credentials/SSRF, log capture, PR escaping, permanent vs transient queue errors) | **RESOLVED** | Atomic limiter upsert, required delivery IDs, per-hop redirect validation + credential stripping, bounded head/tail log capture, escaped/bounded PR comments, permanent errors dead-lettered; see §ISSUE-039 |
+| **ISSUE-040** | HIGH | AI Gateway | Batch 3 AI gateway hardening (quota ownership, concurrent ledger integrity, retry/secret safety, breaker/bulkhead, explicit fallback telemetry, orchestration bounds) | **RESOLVED** | Typed `QuotaManager` boundary + row-locked `AiBudgetController` + `finally` reconciliation; strict retry classification; abort/bounded response/redaction; bounded half-open probes + bulkhead `finally`; explicit fallback metadata; shared grounding + registry prompt budgets + hard orchestration bounds; see §ISSUE-040 |
+| **LIMIT-009** | LOW | AI Gateway | Pre-registered non-diagnosis tasks and inert `organizations.plan` column | **ACTIVE** | `task-registry.ts` retains 8 pre-registered contract-taxonomy tasks not wired to services (`failure.diagnose` and `ai.repair_output` are wired); `organizations.plan` remains inert `'free'`. Quarantined with comments; wire or prune when consumers are added |
 | **LIMIT-001** | LOW | Deployment | Vercel Hobby cron jitter and 15-minute minimum cadence | **ACTIVE** | `schedules.queue-drain` runs `POST /api/cron/queue-drain` every 15 minutes (`*/15 * * * *`); no live production invocation is verified without credentials |
 | **LIMIT-002** | LOW | Queue | PostgreSQL Outbox Dead-Letter Inspection | **RESOLVED** | Dead-letter table `hopper_job_dead_letters` + retry/dead-letter transitions verified in `queue-lifecycle.test.ts` |
 | **LIMIT-003** | LOW | Dev / CI | Local Offline Runs Rely on Mock AI by Default | **ACTIVE** | By design; live keys optional |
@@ -93,6 +110,11 @@
 - **Description:** For out-of-the-box local developer convenience, `AI_PROVIDER` can run offline without external API keys.
 - **Impact:** Diagnostic outputs from the ad-hoc API in local dev return deterministic heuristic diagnoses rather than live LLM completions unless `GROQ_API_KEY` or `NVIDIA_NIM_API_KEY` is provided.
 - **Mitigation:** Developers can configure a free Groq API key (`GROQ_API_KEY`) or NVIDIA NIM key (`NVIDIA_NIM_API_KEY`) in `.env` to enable live multi-provider inference with automatic failover. Deterministic fallback ensures no breakage when offline.
+
+### LIMIT-009: Pre-Registered Unwired Tasks & Inert Plan Column
+- **Description:** `backend/src/lib/ai/gateway/task-registry.ts` pre-registers eight task contracts beyond `failure.diagnose` and `ai.repair_output` that have no runtime consumer yet; `organizations.plan` remains an inert `'free'` column retained by historical migrations.
+- **Impact:** No behavioral risk today, but future readers could assume all registry tasks are reachable or that `organizations.plan` drives gating.
+- **Mitigation:** Task registry documents the quarantine; wired paths are `failure.diagnose` and `ai.repair_output` only. Wire or prune tasks when their consumers land, and avoid adding new references to `organizations.plan`.
 
 ### LIMIT-004: Deployment Docs Describe Retired Vite/Serverless Setup
 - **Description:** `docs/deployment/VERCEL_SETUP.md` and `docs/deployment/VERCEL_DEPLOYMENT_RUNBOOK.md` still document the retired single-project Vite SPA deployment (`outputDirectory: frontend/dist`, serverless `/api/index` rewrite, `queue/v2beta` triggers), while the current architecture is the root `vercel.json` multi-service routing (container backend + Next.js frontend).

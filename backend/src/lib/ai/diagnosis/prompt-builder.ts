@@ -1,4 +1,4 @@
-import { findModel } from '../gateway/model-registry.js';
+import { findModel, findModelById, getModelPromptBudget } from '../gateway/model-registry.js';
 import type { DiagnosisContext } from '../diagnose.js';
 import { scrubSecrets } from '../../parser/secret-scrubber.js';
 
@@ -20,12 +20,13 @@ export function sanitizeAndWrapCiLog(raw: string): { cleanedLog: string; wrapped
 export function buildBoundedDiagnosisPrompt(params: DiagnosisContext): string {
   const provider = process.env.AI_PROVIDER || 'groq';
   const model = process.env.AI_MODEL || (provider === 'openai' ? 'gpt-4o-mini' : provider === 'anthropic' ? 'claude-3-5-haiku-20241022' : 'openai/gpt-oss-20b');
-  const definition = findModel(provider as 'groq' | 'nvidia-nim' | 'openai' | 'anthropic', model);
-  const maxChars = Math.min(48_000, Math.max(4_000, (definition?.contextWindow ?? 128_000) * 2));
+  const definition = findModel(provider as 'groq' | 'nvidia-nim' | 'openai' | 'anthropic', model) ?? findModelById(model);
+  const budget = getModelPromptBudget(definition ?? { contextWindow: 128_000, maxCompletionTokens: 16_384 });
+  const maxChars = budget.maxInputChars;
   const inert = (value: string) => scrubSecrets(value).replace(/<\/?UNTRUSTED_CI_LOG>/gi, '[UNTRUSTED_CI_LOG_TAG_REMOVED]').replace(/<\/?UNTRUSTED_[A-Z_]+>/gi, '[UNTRUSTED_TAG_REMOVED]');
-  const log = inert(params.slicedLogSnippet).slice(0, 24_000);
-  const diff = inert(params.commitDiffSnippet ?? '').slice(0, 8_000);
-  const workflow = inert(params.workflowDefinition ?? '').slice(0, 4_000);
+  const log = inert(params.slicedLogSnippet).slice(0, Math.floor(maxChars * 0.65));
+  const diff = inert(params.commitDiffSnippet ?? '').slice(0, Math.floor(maxChars * 0.15));
+  const workflow = inert(params.workflowDefinition ?? '').slice(0, Math.floor(maxChars * 0.08));
   const data = {
     context: { workflow: params.workflowName, job: params.jobName, step: params.stepName, exit_code: params.exitCode, commit: params.commitSha.slice(0, 7), modified_files: params.modifiedFiles.slice(0, 25) },
     history: params.historicalStats,

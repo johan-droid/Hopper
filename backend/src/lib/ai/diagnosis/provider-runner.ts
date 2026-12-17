@@ -1,8 +1,18 @@
-import { AiBudgetController } from '../budget-controller.js';
+import { QuotaManager } from '../gateway/usage/quota-manager.js';
+import {
+  parseRetryAfterHeader,
+  isPermanentHttpError,
+  classifyThrownError,
+  readBoundedResponseText,
+  sanitizeSensitiveText,
+  type ProviderErrorClass,
+} from '../gateway/contracts.js';
 import { buildDiagnosisSystemPrompt, buildDiagnosisUserPrompt } from './prompt-builder.js';
 import { synthesizeDeterministicDiagnosis } from './deterministic-fallback.js';
-import { DiagnosisOutputSchema, type DiagnosisContext, type DiagnosisOutput } from '../diagnose.js';
+import { type DiagnosisContext, type DiagnosisOutput } from '../diagnose.js';
 import { parseAndGroundDiagnosis } from './grounding-validator.js';
+
+export { parseRetryAfterHeader, isPermanentHttpError };
 
 /**
  * Configuration options for the bounded retry and deadline policy.
@@ -14,32 +24,34 @@ export interface RetryPolicyConfig {
   overallDeadlineMs?: number;
 }
 
-/**
- * Parses the standard HTTP `Retry-After` header value into milliseconds.
- * Supports both decimal integer seconds ("120") and IMF-fixdate / RFC 2822 date formats.
- */
-export function parseRetryAfterHeader(headerValue: string | null | undefined): number | null {
-  if (!headerValue || typeof headerValue !== 'string') return null;
-  const trimmed = headerValue.trim();
-  if (/^\d+$/.test(trimmed)) {
-    const seconds = parseInt(trimmed, 10);
-    return isNaN(seconds) || seconds < 0 ? null : seconds * 1000;
+class ProviderCallError extends Error {
+  constructor(
+    message: string,
+    readonly errorClass: ProviderErrorClass,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = 'ProviderCallError';
   }
-  const dateMs = Date.parse(trimmed);
-  if (!isNaN(dateMs)) {
-    const delay = dateMs - Date.now();
-    return delay > 0 ? delay : 0;
-  }
-  return null;
 }
 
-/**
- * Determines whether an HTTP status code represents a permanent (non-retryable) failure.
- * 400 (Bad Request), 401 (Unauthorized), 403 (Forbidden), 404 (Not Found), 422 (Unprocessable)
- * must NEVER be retried.
- */
-export function isPermanentHttpError(status: number): boolean {
-  return [400, 401, 403, 404, 422].includes(status);
+function classifyPermanentStatus(status: number): ProviderErrorClass {
+  if (status === 401 || status === 403) return 'auth';
+  if (status === 404) return 'model_not_found';
+  return 'invalid_request';
+}
+
+function isTransientStatus(status: number): boolean {
+  return status === 429 || status === 408 || status === 502 || status === 503 || status === 504;
+}
+
+async function readSafeBody(response: Response, secrets: readonly string[]): Promise<string> {
+  try {
+    const text = await readBoundedResponseText(response, 64 * 1024);
+    return sanitizeSensitiveText(text, secrets).slice(0, 500);
+  } catch {
+    return '[unreadable response body]';
+  }
 }
 
 async function fetchWithBoundedRetry(
@@ -47,7 +59,8 @@ async function fetchWithBoundedRetry(
   url: string,
   init: RequestInit,
   timeoutMs: number,
-  retryConfig?: RetryPolicyConfig
+  retryConfig: RetryPolicyConfig | undefined,
+  secrets: readonly string[],
 ): Promise<Response> {
   const overallStartTime = Date.now();
   const maxRetries = retryConfig?.maxRetries ?? 2;
@@ -61,18 +74,20 @@ async function fetchWithBoundedRetry(
   const maxDelayMs = retryConfig?.maxDelayMs ?? 10000;
   const overallDeadlineMs = retryConfig?.overallDeadlineMs ?? timeoutMs;
 
-  let response: Response | null = null;
   let lastError: Error | null = null;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const remainingDeadline = overallDeadlineMs - (Date.now() - overallStartTime);
     if (remainingDeadline <= 50) {
-      throw new Error(`Overall AI request deadline of ${overallDeadlineMs}ms exceeded before attempt ${attempt + 1}`);
+      throw new ProviderCallError(
+        `Overall AI request deadline of ${overallDeadlineMs}ms exceeded before attempt ${attempt + 1}`,
+        'timeout',
+      );
     }
 
     const attemptTimeout = Math.min(remainingDeadline, 10000);
     try {
-      response = await fetch(url, {
+      const response = await fetch(url, {
         ...init,
         signal: AbortSignal.timeout(attemptTimeout),
       });
@@ -80,57 +95,100 @@ async function fetchWithBoundedRetry(
       if (response.ok) return response;
 
       if (isPermanentHttpError(response.status)) {
-        const errText = await response.text();
-        throw new Error(`${providerLabel} permanent authentication/client error (${response.status}): ${errText}`);
+        const errText = await readSafeBody(response, secrets);
+        throw new ProviderCallError(
+          `${providerLabel} permanent authentication/client error (${response.status}): ${errText}`,
+          classifyPermanentStatus(response.status),
+          response.status,
+        );
       }
 
-      if (response.status === 429 || response.status >= 500) {
+      if (isTransientStatus(response.status)) {
         if (attempt >= maxRetries) {
-          const errText = await response.text();
-          throw new Error(
-            `${providerLabel} rate-limit/server error (${response.status}) persisted after ${maxRetries} retries: ${errText}`
+          const errText = await readSafeBody(response, secrets);
+          const errorClass: ProviderErrorClass =
+            response.status === 429
+              ? 'rate_limit'
+              : response.status === 503
+              ? 'overloaded'
+              : response.status === 408
+              ? 'timeout'
+              : 'server';
+          throw new ProviderCallError(
+            `${providerLabel} rate-limit/server error (${response.status}) persisted after ${maxRetries} retries: ${errText}`,
+            errorClass,
+            response.status,
           );
         }
 
         const retryAfterMs = parseRetryAfterHeader(response.headers.get('retry-after'));
         const baseDelay = initialDelayMs * Math.pow(2, attempt);
         const jitter = Math.random() * (initialDelayMs * 0.2);
-        let delayMs = Math.min(
-          retryAfterMs !== null && retryAfterMs > 0 ? Math.max(baseDelay + jitter, retryAfterMs) : baseDelay + jitter,
-          maxDelayMs
+        const delayMs = Math.min(
+          retryAfterMs !== null && retryAfterMs > 0
+            ? Math.max(baseDelay + jitter, retryAfterMs)
+            : baseDelay + jitter,
+          maxDelayMs,
         );
 
         const currentRemaining = overallDeadlineMs - (Date.now() - overallStartTime);
         if (delayMs >= currentRemaining) {
-          throw new Error(
-            `Overall AI request deadline of ${overallDeadlineMs}ms exceeded by backoff delay (${Math.round(delayMs)}ms)`
+          throw new ProviderCallError(
+            `Overall AI request deadline of ${overallDeadlineMs}ms exceeded by backoff delay (${Math.round(delayMs)}ms)`,
+            'timeout',
           );
         }
 
-        await new Promise((r) => setTimeout(r, delayMs));
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
         continue;
       }
 
-      const errText = await response.text();
-      throw new Error(`${providerLabel} API returned unhandled status ${response.status}: ${errText}`);
-    } catch (err: any) {
-      lastError = err;
-      if (err.message?.includes('permanent authentication/client error')) {
+      // Non-retryable status (e.g. 500 internal error) fails fast.
+      const errText = await readSafeBody(response, secrets);
+      throw new ProviderCallError(
+        `${providerLabel} API returned unhandled status ${response.status}: ${errText}`,
+        response.status >= 500 ? 'server' : 'invalid_request',
+        response.status,
+      );
+    } catch (err: unknown) {
+      if (err instanceof ProviderCallError) {
+        // All ProviderCallError paths are terminal (permanent, exhausted retries, deadline).
         throw err;
       }
+      const rawMessage = err instanceof Error ? err.message : String(err);
+      const safeMessage = sanitizeSensitiveText(rawMessage, secrets).slice(0, 500);
+      const thrownClass = classifyThrownError(err);
+      const mappedClass: ProviderErrorClass =
+        thrownClass === 'timeout' ? 'timeout' : thrownClass === 'network' ? 'network' : 'unknown';
+      lastError = new ProviderCallError(safeMessage, mappedClass);
+
+      if (mappedClass === 'unknown') {
+        throw lastError;
+      }
       if (Date.now() - overallStartTime >= overallDeadlineMs) {
-        throw new Error(`Overall AI request deadline of ${overallDeadlineMs}ms exceeded: ${err.message}`);
+        throw new ProviderCallError(
+          `Overall AI request deadline of ${overallDeadlineMs}ms exceeded: ${safeMessage}`,
+          'timeout',
+        );
       }
       if (attempt >= maxRetries) break;
 
       const currentRemaining = overallDeadlineMs - (Date.now() - overallStartTime);
       const networkDelay = Math.min(initialDelayMs * Math.pow(2, attempt), 2000);
-      if (networkDelay >= currentRemaining) throw err;
-      await new Promise((r) => setTimeout(r, networkDelay));
+      if (networkDelay >= currentRemaining) {
+        throw new ProviderCallError(
+          `Overall AI request deadline of ${overallDeadlineMs}ms exceeded: ${safeMessage}`,
+          'timeout',
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, networkDelay));
     }
   }
 
-  throw lastError || new Error(`${providerLabel} request failed after retries`);
+  throw (
+    lastError ||
+    new ProviderCallError(`${providerLabel} request failed after retries`, 'unknown')
+  );
 }
 
 /**
@@ -170,10 +228,17 @@ export async function callAnthropicLlm(
       }),
     },
     timeoutMs,
-    retryConfig
+    retryConfig,
+    [apiKey],
   );
 
-  const data = (await response.json()) as any;
+  let data: any;
+  try {
+    const raw = await readBoundedResponseText(response);
+    data = JSON.parse(raw);
+  } catch {
+    throw new ProviderCallError('Anthropic returned an invalid or oversized response body', 'unknown');
+  }
   const rawText = data.content?.[0]?.text || '{}';
 
   const latencyMs = Math.round((performance.now() - start) * 10) / 10;
@@ -237,10 +302,17 @@ export async function callOpenAiLlm(
       }),
     },
     timeoutMs,
-    retryConfig
+    retryConfig,
+    [apiKey],
   );
 
-  const data = (await response.json()) as any;
+  let data: any;
+  try {
+    const raw = await readBoundedResponseText(response);
+    data = JSON.parse(raw);
+  } catch {
+    throw new ProviderCallError('OpenAI returned an invalid or oversized response body', 'unknown');
+  }
   const rawText = data.choices?.[0]?.message?.content || '{}';
 
   const latencyMs = Math.round((performance.now() - start) * 10) / 10;
@@ -260,6 +332,118 @@ export async function callOpenAiLlm(
   };
 
   return output;
+}
+
+function classifyRunnerError(err: unknown): ProviderErrorClass {
+  if (err instanceof ProviderCallError) return err.errorClass;
+  const e = err as { name?: string; message?: string } | undefined;
+  if (e?.name === 'AbortError' || e?.name === 'TimeoutError') return 'timeout';
+  const message = (e?.message ?? '').toLowerCase();
+  if (message.includes('deadline') || message.includes('timeout') || message.includes('timed out')) return 'timeout';
+  if (message.includes('network') || message.includes('econnreset') || message.includes('fetch failed')) return 'network';
+  if (message.includes('(401)') || message.includes('(403)') || message.includes('authentication')) return 'auth';
+  if (message.includes('(404)')) return 'model_not_found';
+  if (message.includes('(400)') || message.includes('(422)')) return 'invalid_request';
+  if (message.includes('(429)')) return 'rate_limit';
+  if (message.includes('500') || message.includes('502') || message.includes('503') || message.includes('504')) return 'server';
+  return 'unknown';
+}
+
+/**
+ * Single-provider execution with fail-closed quota admission, guaranteed
+ * reconciliation, and explicit deterministic fallback metadata.
+ */
+async function executeSingleProvider(
+  params: DiagnosisContext,
+  provider: 'anthropic' | 'openai',
+  providerLabel: string,
+  model: string,
+  secrets: readonly string[],
+  call: () => Promise<DiagnosisOutput>,
+): Promise<DiagnosisOutput> {
+  const quota = new QuotaManager();
+  let reservationId: string | undefined;
+  let reconciled = false;
+
+  try {
+    const decision = await quota.reserve(provider, model, {
+      organizationId: params.organizationId,
+    });
+    if (!decision.allowed) {
+      const code = decision.code ?? 'budget_rejected';
+      const safeReason = sanitizeSensitiveText(decision.reason ?? code, secrets).slice(0, 300);
+      console.warn(`[AI] Budget pre-flight rejected (${code}): ${safeReason}`);
+      const fallbackReason =
+        code === 'ledger_unavailable'
+          ? `Budget controller unavailable: ${safeReason}`
+          : code === 'budget_exceeded'
+          ? `Monthly budget limit reached: ${safeReason}`
+          : `AI budget rejected request: ${safeReason}`;
+      const diag = synthesizeDeterministicDiagnosis(params, fallbackReason);
+      diag.telemetry = {
+        ...(diag.telemetry ?? {
+          provider: 'deterministic',
+          model: 'heuristic-rules-v3',
+          latencyMs: 0,
+          promptTokens: 0,
+          completionTokens: 0,
+          costUsd: 0,
+          isFallback: true,
+        }),
+        isFallback: true,
+        fallbackReason,
+        attemptedProviders: [provider],
+        failureCodes: [code],
+      };
+      return diag;
+    }
+
+    reservationId = decision.reservationId;
+    if (reservationId) await quota.markSubmitted(reservationId);
+
+    const result = await call();
+    if (reservationId && !reconciled) {
+      await quota.settle({
+        reservationId,
+        promptTokens: result.telemetry?.promptTokens ?? 2000,
+        completionTokens: result.telemetry?.completionTokens ?? 400,
+        latencyMs: result.telemetry?.latencyMs,
+      });
+      reconciled = true;
+    }
+    return result;
+  } catch (err) {
+    const errorClass = classifyRunnerError(err);
+    const safeMessage = sanitizeSensitiveText(
+      err instanceof Error ? err.message : String(err),
+      secrets,
+    ).slice(0, 500);
+
+    if (reservationId && !reconciled) {
+      await quota.accountFailure(reservationId, errorClass, safeMessage);
+      reconciled = true;
+    }
+
+    console.warn(`[AI] ${providerLabel} provider failed: ${safeMessage}. Falling back to deterministic analysis.`);
+    const fallbackReason = `${providerLabel} provider error: ${safeMessage}`;
+    const diag = synthesizeDeterministicDiagnosis(params, fallbackReason);
+    diag.telemetry = {
+      ...(diag.telemetry ?? {
+        provider: 'deterministic',
+        model: 'heuristic-rules-v3',
+        latencyMs: 0,
+        promptTokens: 0,
+        completionTokens: 0,
+        costUsd: 0,
+        isFallback: true,
+      }),
+      isFallback: true,
+      fallbackReason,
+      attemptedProviders: [provider],
+      failureCodes: [errorClass],
+    };
+    return diag;
+  }
 }
 
 /**
@@ -296,9 +480,20 @@ export async function synthesizeDiagnosisInternal(
       return await orchestrator.runDiagnosticWorkflow(params, {
         organizationId: params.organizationId,
       });
-    } catch (err: any) {
-      console.warn(`[AI] Gateway orchestration failed: ${err.message}. Falling back to deterministic analysis.`);
-      return synthesizeDeterministicDiagnosis(params, `Gateway error: ${err.message}`);
+    } catch (err: unknown) {
+      const secrets = [
+        process.env.GROQ_API_KEY,
+        process.env.NVIDIA_NIM_API_KEY,
+        process.env.ANTHROPIC_API_KEY,
+        process.env.OPENAI_API_KEY,
+        process.env.AI_API_KEY,
+      ].filter((v): v is string => Boolean(v));
+      const safeMessage = sanitizeSensitiveText(
+        err instanceof Error ? err.message : String(err),
+        secrets,
+      ).slice(0, 500);
+      console.warn(`[AI] Gateway orchestration failed: ${safeMessage}. Falling back to deterministic analysis.`);
+      return synthesizeDeterministicDiagnosis(params, `Gateway error: ${safeMessage}`);
     }
   }
 
@@ -306,128 +501,39 @@ export async function synthesizeDiagnosisInternal(
   if (configuredProvider === 'anthropic') {
     const anthropicKey = process.env.ANTHROPIC_API_KEY || process.env.AI_API_KEY;
     if (anthropicKey && !anthropicKey.includes('mock')) {
-      const budgetController = new AiBudgetController();
-      const model = (process.env.AI_MODEL && process.env.AI_MODEL.startsWith('claude'))
-        ? process.env.AI_MODEL
-        : 'claude-3-5-haiku-20241022';
-
-      let reservation: any;
-      try {
-        reservation = await budgetController.reserveBudget({
-          organizationId: params.organizationId,
-          provider: 'anthropic',
-          model,
-        });
-      } catch (err: any) {
-        console.warn(`[AI] Budget controller pre-flight failed closed: ${err.message}`);
-        return synthesizeDeterministicDiagnosis(params, `Budget controller unavailable: ${err.message}`);
-      }
-
-      if (!reservation.allowed) {
-        console.warn(`[AI] Budget cap enforced: ${reservation.rejectionReason}`);
-        return synthesizeDeterministicDiagnosis(params, `Monthly budget limit reached: ${reservation.rejectionReason}`);
-      }
-
-      try {
-        await budgetController.markSubmitted(reservation.reservationId);
-        const result = await callAnthropicLlm(params, anthropicKey, options?.timeoutMs, options?.retryConfig);
-
-        await budgetController.settleReservation({
-          reservationId: reservation.reservationId,
-          promptTokens: result.telemetry?.promptTokens ?? 2000,
-          completionTokens: result.telemetry?.completionTokens ?? 400,
-          latencyMs: result.telemetry?.latencyMs,
-        });
-
-        return result;
-      } catch (err: any) {
-        const isTimeout =
-          err.name === 'AbortError' ||
-          (err.message && (err.message.toLowerCase().includes('deadline') || err.message.toLowerCase().includes('timeout')));
-
-        try {
-          if (isTimeout) {
-            await budgetController.markUsageUnknown(reservation.reservationId, `Timeout: ${err.message}`);
-          } else {
-            await budgetController.markFailedZero(reservation.reservationId, err.message);
-          }
-        } catch {
-          // Ignore secondary budget recording errors
-        }
-
-        console.warn(`[AI] Anthropic provider failed: ${err.message}. Falling back to deterministic analysis.`);
-        return synthesizeDeterministicDiagnosis(params, `Anthropic provider error: ${err.message}`);
-      }
-    } else {
-      return synthesizeDeterministicDiagnosis(
-        params,
-        'No valid ANTHROPIC_API_KEY configured for single provider "anthropic"'
+      const model =
+        process.env.AI_MODEL && process.env.AI_MODEL.startsWith('claude')
+          ? process.env.AI_MODEL
+          : 'claude-3-5-haiku-20241022';
+      return executeSingleProvider(params, 'anthropic', 'Anthropic', model, [anthropicKey], () =>
+        callAnthropicLlm(params, anthropicKey, options?.timeoutMs, options?.retryConfig),
       );
     }
+    return synthesizeDeterministicDiagnosis(
+      params,
+      'No valid ANTHROPIC_API_KEY configured for single provider "anthropic"'
+    );
   }
 
   // Single Provider: OpenAI
   if (configuredProvider === 'openai') {
     const openAiKey = process.env.OPENAI_API_KEY || process.env.AI_API_KEY;
     if (openAiKey && !openAiKey.includes('mock')) {
-      const budgetController = new AiBudgetController();
-      const model = (process.env.AI_MODEL && (process.env.AI_MODEL.startsWith('gpt') || process.env.AI_MODEL.startsWith('o1') || process.env.AI_MODEL.startsWith('text-')))
-        ? process.env.AI_MODEL
-        : 'gpt-4o-mini';
-
-      let reservation: any;
-      try {
-        reservation = await budgetController.reserveBudget({
-          organizationId: params.organizationId,
-          provider: 'openai',
-          model,
-        });
-      } catch (err: any) {
-        console.warn(`[AI] Budget controller pre-flight failed closed: ${err.message}`);
-        return synthesizeDeterministicDiagnosis(params, `Budget controller unavailable: ${err.message}`);
-      }
-
-      if (!reservation.allowed) {
-        console.warn(`[AI] Budget cap enforced: ${reservation.rejectionReason}`);
-        return synthesizeDeterministicDiagnosis(params, `Monthly budget limit reached: ${reservation.rejectionReason}`);
-      }
-
-      try {
-        await budgetController.markSubmitted(reservation.reservationId);
-        const result = await callOpenAiLlm(params, openAiKey, options?.timeoutMs, options?.retryConfig);
-
-        await budgetController.settleReservation({
-          reservationId: reservation.reservationId,
-          promptTokens: result.telemetry?.promptTokens ?? 2000,
-          completionTokens: result.telemetry?.completionTokens ?? 400,
-          latencyMs: result.telemetry?.latencyMs,
-        });
-
-        return result;
-      } catch (err: any) {
-        const isTimeout =
-          err.name === 'AbortError' ||
-          (err.message && (err.message.toLowerCase().includes('deadline') || err.message.toLowerCase().includes('timeout')));
-
-        try {
-          if (isTimeout) {
-            await budgetController.markUsageUnknown(reservation.reservationId, `Timeout: ${err.message}`);
-          } else {
-            await budgetController.markFailedZero(reservation.reservationId, err.message);
-          }
-        } catch {
-          // Ignore secondary budget recording errors
-        }
-
-        console.warn(`[AI] OpenAI provider failed: ${err.message}. Falling back to deterministic analysis.`);
-        return synthesizeDeterministicDiagnosis(params, `OpenAI provider error: ${err.message}`);
-      }
-    } else {
-      return synthesizeDeterministicDiagnosis(
-        params,
-        'No valid OPENAI_API_KEY configured for single provider "openai"'
+      const model =
+        process.env.AI_MODEL &&
+        (process.env.AI_MODEL.startsWith('gpt') ||
+          process.env.AI_MODEL.startsWith('o1') ||
+          process.env.AI_MODEL.startsWith('text-'))
+          ? process.env.AI_MODEL
+          : 'gpt-4o-mini';
+      return executeSingleProvider(params, 'openai', 'OpenAI', model, [openAiKey], () =>
+        callOpenAiLlm(params, openAiKey, options?.timeoutMs, options?.retryConfig),
       );
     }
+    return synthesizeDeterministicDiagnosis(
+      params,
+      'No valid OPENAI_API_KEY configured for single provider "openai"'
+    );
   }
 
   return synthesizeDeterministicDiagnosis(
@@ -435,4 +541,3 @@ export async function synthesizeDiagnosisInternal(
     `Unsupported AI provider: "${configuredProvider}". Expected "groq", "nvidia-nim", "anthropic", "openai", or "mock".`
   );
 }
-

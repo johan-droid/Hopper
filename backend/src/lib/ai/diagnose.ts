@@ -63,6 +63,8 @@ export const DiagnosisTelemetrySchema = z.object({
   costUsd: z.number(),
   isFallback: z.boolean(),
   fallbackReason: z.string().optional(),
+  attemptedProviders: z.array(z.string()).optional(),
+  failureCodes: z.array(z.string()).optional(),
 });
 
 export type DiagnosisTelemetry = z.infer<typeof DiagnosisTelemetrySchema>;

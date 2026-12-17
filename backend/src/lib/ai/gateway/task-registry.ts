@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { TaskComplexity, TaskPriority, TaskType } from './contracts.js';
+import type { ChatMessage, TaskComplexity, TaskPriority, TaskType } from './contracts.js';
 import {
   DiagnosisOutputSchema,
   type DiagnosisContext,
@@ -40,11 +40,6 @@ export interface TaskSpec<I = unknown, O = unknown> {
   readonly structuredOutput: boolean;
 }
 
-export interface ChatMessage {
-  readonly role: 'system' | 'user' | 'assistant';
-  readonly content: string;
-}
-
 const failureEvidenceSchema = z.object({
   summary: z.string(),
   evidence: z.array(z.object({ type: z.string(), detail: z.string(), severity: z.enum(['low', 'medium', 'high']) })),
@@ -55,14 +50,6 @@ const failureClassifySchema = z.object({
   classification: z.enum(['test_failure', 'build_failure', 'infrastructure', 'flaky', 'timeout', 'unknown']),
   confidence: z.number().min(0).max(1),
   rationale: z.string(),
-});
-
-const diagnosisSchema = z.object({
-  rootCause: z.string(),
-  confidence: z.number().min(0).max(1),
-  affectedFiles: z.array(z.string()),
-  suggestedFix: z.string(),
-  remediation: z.array(z.object({ action: z.string(), rationale: z.string(), risk: z.enum(['low', 'medium', 'high']) })),
 });
 
 const remediationSchema = z.object({
@@ -101,12 +88,26 @@ const prReportSchema = z.object({
 
 const repairSchema = z.object({
   repairedJson: z.string(),
-  notes: z.string(),
+  notes: z.string().optional().default(''),
 });
+
+type DiagnoseInput = DiagnosisContext | { context?: string; priorEvidence?: string; logExcerpt?: string };
+type RepairInput = {
+  malformed?: string;
+  rawOutput?: string;
+  expectedSchema?: string;
+  errors?: string[];
+};
 
 /**
  * Register of all Hopper AI tasks. Adding a new capability = add an entry here;
  * routing, validation, budgeting, and telemetry pick it up automatically.
+ *
+ * Quarantine note (Batch 3 audit): only `failure.diagnose` (orchestrator
+ * synthesis) and `ai.repair_output` (bounded repair path) are currently wired
+ * into app execution. The remaining entries are pre-registered, schema-valid
+ * contract taxonomy retained for upcoming consumers — they are not invoked by
+ * any unreachable code path and are exercised through TaskSpec typing.
  *
  * `TaskSpec<never, unknown>` is used for the satisfies check because input
  * parameters are contravariant: every concrete input type accepts `never`.
@@ -144,18 +145,19 @@ export const TASK_REGISTRY = {
     description: 'Root-cause a CI failure and propose a fix.',
     complexity: 'heavy',
     priority: 'high',
-    outputSchema: z.union([DiagnosisOutputSchema, diagnosisSchema]),
+    outputSchema: DiagnosisOutputSchema,
     structuredOutput: true,
-    buildMessages: (input: any) => {
+    buildMessages: (input: DiagnoseInput) => {
       if (input && typeof input === 'object' && 'workflowName' in input) {
         return [
           { role: 'system', content: buildDiagnosisSystemPrompt() },
           { role: 'user', content: buildDiagnosisUserPrompt(input as DiagnosisContext) },
         ];
       }
+      const legacy = input as { context?: string; priorEvidence?: string; logExcerpt?: string };
       return [
         { role: 'system', content: 'You are an expert CI/CD failure diagnostician. Respond ONLY with JSON matching the requested schema.' },
-        { role: 'user', content: `Diagnose this failure.\n\nContext:\n${input?.context ?? '(none)'}\n\nPrior evidence:\n${input?.priorEvidence ?? '(none)'}\n\nLog excerpt:\n${input?.logExcerpt ?? ''}` },
+        { role: 'user', content: `Diagnose this failure.\n\nContext:\n${legacy?.context ?? '(none)'}\n\nPrior evidence:\n${legacy?.priorEvidence ?? '(none)'}\n\nLog excerpt:\n${legacy?.logExcerpt ?? ''}` },
       ];
     },
   },
@@ -245,10 +247,17 @@ export const TASK_REGISTRY = {
     priority: 'high',
     outputSchema: repairSchema,
     structuredOutput: true,
-    buildMessages: (input: { malformed: string; expectedSchema: string }) => [
-      { role: 'system', content: 'You repair malformed JSON. Respond ONLY with JSON matching the requested schema.' },
-      { role: 'user', content: `Expected schema:\n${input.expectedSchema}\n\nMalformed output:\n${input.malformed}` },
-    ],
+    buildMessages: (input: RepairInput) => {
+      const malformed = input.malformed ?? input.rawOutput ?? '';
+      const expectedSchema =
+        input.expectedSchema ??
+        input.errors?.join('; ') ??
+        'DiagnosisOutputSchema JSON object';
+      return [
+        { role: 'system', content: 'You repair malformed JSON. Respond ONLY with JSON matching the requested schema.' },
+        { role: 'user', content: `Expected schema:\n${expectedSchema}\n\nMalformed output:\n${malformed}` },
+      ];
+    },
   },
 } satisfies Record<string, TaskSpec<never, unknown>>;
 

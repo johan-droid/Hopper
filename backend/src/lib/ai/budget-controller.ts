@@ -103,6 +103,12 @@ export const PRICING_REGISTRY: Record<string, ModelPricing> = {
     cacheWritePerMillion: 0,
     cacheReadPerMillion: 0,
   },
+  'meta/llama-3.3-70b-instruct': {
+    inputPerMillion: 0,
+    outputPerMillion: 0,
+    cacheWritePerMillion: 0,
+    cacheReadPerMillion: 0,
+  },
 };
 
 export interface ReserveBudgetParams {
@@ -186,31 +192,6 @@ export class AiBudgetController {
     const orgId = isOrgUuid ? params.organizationId : undefined;
 
     return this.executeTx(async (tx) => {
-      // 0. Replay Protection: Check if this idempotency key was already reserved for this tenant
-      if (params.idempotencyKey) {
-        const idempSql = orgId
-          ? `SELECT id, total_reserved_usd, actual_cost_usd, status
-             FROM ai_cost_reservations
-             WHERE organization_id = $1 AND idempotency_key = $2 LIMIT 1`
-          : `SELECT id, total_reserved_usd, actual_cost_usd, status
-             FROM ai_cost_reservations
-             WHERE organization_id IS NULL AND idempotency_key = $1 LIMIT 1`;
-        const idempParams = orgId
-          ? [orgId, idempotencyKey]
-          : [idempotencyKey];
-        const existingRes = await tx.query<any>(idempSql, idempParams);
-        if (existingRes.rows.length > 0) {
-          const existing = existingRes.rows[0];
-          return {
-            allowed: true,
-            reservationId: existing.id,
-            reservedAmountUsd: parseFloat(existing.total_reserved_usd || 0),
-            currentSpendUsd: 0,
-            effectiveAvailableUsd: 0,
-          };
-        }
-      }
-
       // 1. Lock active monthly ledger row exclusively (tenant-scoped or global)
       let ledgerRes: any;
       if (orgId) {
@@ -233,6 +214,71 @@ export class AiBudgetController {
       }
 
       let ledger = ledgerRes.rows[0];
+
+      // 2. Replay Protection (after the row lock so concurrent same-key requests
+      // observe the committed reservation): idempotency_key is globally unique
+      // in 0009, so validate tenant/model/status/ledger consistency.
+      if (params.idempotencyKey) {
+        const existingRes = await tx.query<any>(
+          `SELECT id, organization_id, ledger_id, provider, model, total_reserved_usd, status
+           FROM ai_cost_reservations
+           WHERE idempotency_key = $1 LIMIT 1`,
+          [idempotencyKey]
+        );
+        if (existingRes.rows.length > 0) {
+          const existing = existingRes.rows[0];
+          const existingOrg = existing.organization_id ?? null;
+          if (existingOrg !== (orgId ?? null)) {
+            return {
+              allowed: false,
+              reservedAmountUsd: 0,
+              currentSpendUsd: 0,
+              effectiveAvailableUsd: 0,
+              rejectionReason: `IDEMPOTENCY_TENANT_MISMATCH: reservation ${existing.id} belongs to a different tenant scope`,
+            };
+          }
+          if (existing.provider !== params.provider || existing.model !== params.model) {
+            return {
+              allowed: false,
+              reservedAmountUsd: 0,
+              currentSpendUsd: 0,
+              effectiveAvailableUsd: 0,
+              rejectionReason: `IDEMPOTENCY_CONFLICT: key ${idempotencyKey} was already used for ${existing.provider}/${existing.model}`,
+            };
+          }
+          if (existing.status === 'reserved' || existing.status === 'submitted') {
+            const ledgerCheck = await tx.query<any>(
+              `SELECT id FROM ai_budget_ledgers
+               WHERE id = $1 AND period_start <= NOW() AND period_end > NOW() AND is_active = TRUE
+               LIMIT 1`,
+              [existing.ledger_id]
+            );
+            if (ledgerCheck.rows.length === 0) {
+              return {
+                allowed: false,
+                reservedAmountUsd: 0,
+                currentSpendUsd: 0,
+                effectiveAvailableUsd: 0,
+                rejectionReason: `IDEMPOTENCY_LEDGER_INACTIVE: reservation ${existing.id} references an inactive ledger`,
+              };
+            }
+            return {
+              allowed: true,
+              reservationId: existing.id,
+              reservedAmountUsd: parseFloat(existing.total_reserved_usd || 0),
+              currentSpendUsd: 0,
+              effectiveAvailableUsd: 0,
+            };
+          }
+          return {
+            allowed: false,
+            reservedAmountUsd: 0,
+            currentSpendUsd: 0,
+            effectiveAvailableUsd: 0,
+            rejectionReason: `IDEMPOTENCY_REPLAY_TERMINAL: reservation ${existing.id} is already ${existing.status}`,
+          };
+        }
+      }
 
       // Auto-initialize current month if missing
       if (!ledger) {
@@ -382,6 +428,10 @@ export class AiBudgetController {
       if (reservation.status === 'settled') {
         return parseFloat(reservation.actual_cost_usd || 0);
       }
+      // Terminal states are final: never settle a refunded or usage-unknown reservation.
+      if (reservation.status !== 'reserved' && reservation.status !== 'submitted') {
+        throw new Error(`Cannot settle reservation ${params.reservationId} from terminal status ${reservation.status}`);
+      }
 
       const pricing = PRICING_REGISTRY[reservation.model] || PRICING_REGISTRY['claude-3-5-haiku-20241022'];
       const reservedAmount = parseFloat(reservation.total_reserved_usd);
@@ -456,7 +506,8 @@ export class AiBudgetController {
 
       const reservation = resQuery.rows[0];
       if (!reservation) return;
-      if (reservation.status === 'failed_confirmed_zero') return;
+      // Only an active reservation can be released; terminal states are immutable.
+      if (reservation.status !== 'reserved' && reservation.status !== 'submitted') return;
 
       const reservedAmount = parseFloat(reservation.total_reserved_usd);
 
@@ -466,7 +517,7 @@ export class AiBudgetController {
              actual_cost_usd = 0.000000,
              error_details = $1,
              updated_at = NOW()
-         WHERE id = $2`,
+         WHERE id = $2 AND status IN ('reserved', 'submitted')`,
         [reason, reservationId]
       );
 
@@ -496,7 +547,8 @@ export class AiBudgetController {
 
       const reservation = resQuery.rows[0];
       if (!reservation) return;
-      if (reservation.status === 'usage_unknown') return;
+      // Only an active reservation can transition to uncertain spend; terminal states are immutable.
+      if (reservation.status !== 'reserved' && reservation.status !== 'submitted') return;
 
       const reservedAmount = parseFloat(reservation.total_reserved_usd);
 
@@ -505,7 +557,7 @@ export class AiBudgetController {
          SET status = 'usage_unknown',
              error_details = $1,
              updated_at = NOW()
-         WHERE id = $2`,
+         WHERE id = $2 AND status IN ('reserved', 'submitted')`,
         [reason, reservationId]
       );
 
@@ -567,33 +619,55 @@ export class AiBudgetController {
    */
   async reconcileExpiredReservations(): Promise<number> {
     return this.executeTx(async (tx) => {
-      // Find expired unsubmitted reservations
+      // Find expired active reservations; skipped rows are left for the next reaper run.
       const expiredRes = await tx.query<any>(
-        `SELECT id, ledger_id, total_reserved_usd
+        `SELECT id, ledger_id, total_reserved_usd, status
          FROM ai_cost_reservations
-         WHERE status = 'reserved' AND expires_at < NOW()
-         FOR UPDATE`
+         WHERE status IN ('reserved', 'submitted') AND expires_at < NOW()
+         ORDER BY expires_at ASC
+         LIMIT 100
+         FOR UPDATE SKIP LOCKED`
       );
 
       let totalCleaned = 0;
       for (const row of expiredRes.rows) {
         const amount = parseFloat(row.total_reserved_usd);
-        await tx.query(
-          `UPDATE ai_cost_reservations
-           SET status = 'failed_confirmed_zero',
-               error_details = 'Expired in pre-flight without submission',
-               updated_at = NOW()
-           WHERE id = $1`,
-          [row.id]
-        );
-
-        await tx.query(
-          `UPDATE ai_budget_ledgers
-           SET reserved_spend_usd = GREATEST(0, reserved_spend_usd - $1),
-               updated_at = NOW()
-           WHERE id = $2`,
-          [amount, row.ledger_id]
-        );
+        if (row.status === 'submitted') {
+          // Provider may have received the request; conservative accounting moves to uncertain spend.
+          await tx.query(
+            `UPDATE ai_cost_reservations
+             SET status = 'usage_unknown',
+                 error_details = 'Expired after submission without settlement',
+                 updated_at = NOW()
+             WHERE id = $1 AND status = 'submitted'`,
+            [row.id]
+          );
+          await tx.query(
+            `UPDATE ai_budget_ledgers
+             SET reserved_spend_usd = GREATEST(0, reserved_spend_usd - $1),
+                 uncertain_spend_usd = uncertain_spend_usd + $1,
+                 updated_at = NOW()
+             WHERE id = $2`,
+            [amount, row.ledger_id]
+          );
+        } else {
+          await tx.query(
+            `UPDATE ai_cost_reservations
+             SET status = 'failed_confirmed_zero',
+                 actual_cost_usd = 0.000000,
+                 error_details = 'Expired in pre-flight without submission',
+                 updated_at = NOW()
+             WHERE id = $1 AND status = 'reserved'`,
+            [row.id]
+          );
+          await tx.query(
+            `UPDATE ai_budget_ledgers
+             SET reserved_spend_usd = GREATEST(0, reserved_spend_usd - $1),
+                 updated_at = NOW()
+             WHERE id = $2`,
+            [amount, row.ledger_id]
+          );
+        }
         totalCleaned++;
       }
 
