@@ -522,9 +522,10 @@ export class SecurityReportRepository {
       conditions.push(`r.severity = $${params.length}`);
     }
     if (options.search?.trim()) {
-      params.push(`%${options.search.trim()}%`);
+      const term = `%${options.search.trim().replace(/[\\%_]/g, '\\$&')}%`;
+      params.push(term);
       conditions.push(
-        `(r.title ILIKE $${params.length} OR r.affected_component ILIKE $${params.length} OR r.reference_id ILIKE $${params.length})`
+        `(r.title ILIKE $${params.length} ESCAPE '\\' OR r.affected_component ILIKE $${params.length} ESCAPE '\\' OR r.reference_id ILIKE $${params.length} ESCAPE '\\')`
       );
     }
 

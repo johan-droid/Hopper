@@ -12,6 +12,7 @@ import { calculateFlakinessScore } from '../lib/moat/flakiness-engine.js';
 import { synthesizeDiagnosis } from '../lib/ai/diagnose.js';
 import { renderGitHubPrComment } from '../lib/github/pr-reporter.js';
 import { SAMPLE_RAW_LOGS } from '../lib/github/log-fetcher.js';
+import { scrubSecrets } from '../lib/parser/secret-scrubber.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -30,7 +31,7 @@ program
     try {
       await runEntireLifecycle(process.cwd());
     } catch (err: any) {
-      console.error('Lifecycle failed:', err);
+      console.error('Lifecycle failed:', scrubSecrets(err instanceof Error ? err.message : String(err)).slice(0, 400));
       process.exit(1);
     }
   });
@@ -67,7 +68,7 @@ program
 
       const health = await checkDatabaseHealth();
       if (!health.isHealthy) {
-        console.warn(`  ⚠️ Database connection warning: ${health.error}`);
+        console.warn(`  ⚠️ Database connection warning: ${scrubSecrets(health.error || 'unknown error')}`);
         console.log('  Ensure PostgreSQL is running or start it via docker-compose up -d hopper-postgres\n');
         return;
       }
@@ -82,7 +83,7 @@ program
       console.log('\nDatabase setup complete.\n');
       process.exit(0);
     } catch (err: any) {
-      console.error('\n✖ Migration failed:', err.message, '\n');
+      console.error('\n✖ Migration failed:', scrubSecrets(err instanceof Error ? err.message : String(err)), '\n');
       process.exit(1);
     }
   });
@@ -169,7 +170,11 @@ program
   .description('Start the Hopper Webhook Ingress & REST API Gateway')
   .option('-p, --port <port>', 'Port number to listen on', '3000')
   .action((options) => {
-    const port = parseInt(options.port, 10);
+    const port = Number(options.port);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      console.error(JSON.stringify({ error: { code: 'INVALID_PORT', message: 'Port must be an integer between 1 and 65535' } }));
+      process.exit(1);
+    }
     const app = createServer();
     app.listen(port, () => {
       console.log(`\n⚡ Hopper Gateway running on http://localhost:${port}`);

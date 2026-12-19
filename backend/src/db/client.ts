@@ -164,11 +164,31 @@ export function createPool(): pg.Pool {
     }
   }
 
+  const parseBoundedInt = (raw: string | undefined, fallback: number, min: number, max: number): number => {
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.min(max, Math.max(min, Math.trunc(parsed)));
+  };
+  const statementTimeoutMs = parseBoundedInt(
+    process.env.DB_STATEMENT_TIMEOUT_MS,
+    15000,
+    1000,
+    120000
+  );
+
   return new Pool({
     connectionString,
-    max: parseInt(process.env.DB_POOL_MAX || '10', 10),
+    max: parseBoundedInt(process.env.DB_POOL_MAX, 10, 1, 50),
     idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: parseInt(process.env.DB_CONNECTION_TIMEOUT_MS || '10000', 10),
+    connectionTimeoutMillis: parseBoundedInt(
+      process.env.DB_CONNECTION_TIMEOUT_MS,
+      10000,
+      1000,
+      60000
+    ),
+    statement_timeout: statementTimeoutMs,
+    query_timeout: statementTimeoutMs,
+    idle_in_transaction_session_timeout: 30000,
     ssl,
   });
 }
@@ -340,7 +360,7 @@ export async function checkDatabaseHealth(): Promise<DatabaseHealthStatus> {
     return {
       isHealthy: false,
       latencyMs: Date.now() - start,
-      error: err.message || 'Database connection error',
+      error: String(err?.message || 'Database connection error').replace(/postgres(?:ql)?:\/\/[^\s]+/gi, '[REDACTED_DB_URI]').slice(0, 200),
     };
   }
 }

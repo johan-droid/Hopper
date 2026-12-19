@@ -6,6 +6,7 @@
 
 import { DatabaseExecutor, getDatabaseExecutor } from '../client.js';
 import { FailureSignature, UpsertFailureSignatureInput, WorkflowFailure } from '../types.js';
+import { isDeterministicFallbackEmbedding } from '../../lib/ai/embeddings.js';
 
 export interface SemanticSearchResult extends FailureSignature {
   similarity: number;
@@ -59,8 +60,13 @@ export class FailureSignatureRepository {
   }
 
   async upsert(input: UpsertFailureSignatureInput): Promise<FailureSignature> {
-    // If embedding is supplied, format as pgvector literal string '[v1,v2,...]'
-    const embeddingStr = input.embedding ? `[${input.embedding.join(',')}]` : null;
+    // Never persist synthetic deterministic fallback vectors into the pgvector
+    // HNSW column: they live in a different vector space than provider embeddings.
+    const usableEmbedding =
+      input.embedding && !isDeterministicFallbackEmbedding(input.embedding)
+        ? input.embedding
+        : null;
+    const embeddingStr = usableEmbedding ? `[${usableEmbedding.join(',')}]` : null;
 
     const sql = `
       INSERT INTO failure_signatures (
@@ -195,6 +201,12 @@ export class FailureSignatureRepository {
     threshold = 0.85,
     limit = 5
   ): Promise<SemanticSearchResult[]> {
+    // Refuse vector-space mixing: deterministic fallback vectors cannot be
+    // compared against persisted provider embeddings. Callers degrade to the
+    // exact fingerprint lookup.
+    if (isDeterministicFallbackEmbedding(embedding)) {
+      return [];
+    }
     const embeddingStr = `[${embedding.join(',')}]`;
     const sql = `
       SELECT

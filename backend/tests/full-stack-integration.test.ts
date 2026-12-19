@@ -187,11 +187,11 @@ describe('Full-Stack Integration: Failures, Organizations, Hash Lookup, Telemetr
       expect(res.status).toBe(401);
     });
 
-    it('returns 404 on malformed or unknown failureId without database UUID error', async () => {
+    it('returns 400 on malformed failureId and 404 on unknown UUID without database errors', async () => {
       const badRes = await fetch(`http://127.0.0.1:${port}/api/failures/not-a-uuid`, {
         headers: { Authorization: `Bearer ${ownerToken}` },
       });
-      expect(badRes.status).toBe(404);
+      expect(badRes.status).toBe(400);
 
       const missingRes = await fetch(
         `http://127.0.0.1:${port}/api/failures/00000000-0000-0000-0000-000000000000`,

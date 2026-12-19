@@ -5,7 +5,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseExecutor, getDatabaseExecutor } from './client.js';
+import { DatabaseExecutor, getDatabaseExecutor, getDatabasePool } from './client.js';
+
+const MIGRATION_LOCK_NAME = 'hopper_schema_migrations';
 
 export interface MigrationResult {
   applied: boolean;
@@ -37,18 +39,56 @@ export async function runMigrations(
     throw new Error(`No .sql migration files found in: ${migrationsDir}`);
   }
 
-  // Each migration is idempotent (IF NOT EXISTS), so applying all files in order is safe.
-  for (const file of migrationFiles) {
-    const ddlSql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
-    await db.query(ddlSql);
+  // Hold one dedicated connection for the session-level advisory lock so parallel
+  // deploys serialize before reading or applying any migration.
+  let releaseClient: (() => void) | null = null;
+  let migrationDb: DatabaseExecutor = db;
+  if (!executor) {
+    const client = await getDatabasePool().connect();
+    migrationDb = client;
+    releaseClient = () => client.release();
   }
 
-  const credentialNote = await ensureRuntimeRoleCredential(db);
+  await migrationDb.query('SELECT pg_advisory_lock(hashtext($1))', [MIGRATION_LOCK_NAME]);
+  try {
+    for (const file of migrationFiles) {
+      const ddlSql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+      // CREATE INDEX CONCURRENTLY cannot run inside a transaction block.
+      const transactional = !/CREATE\s+INDEX\s+CONCURRENTLY/i.test(ddlSql);
+      if (!transactional) {
+        await migrationDb.query(ddlSql);
+        continue;
+      }
+      await migrationDb.query('BEGIN');
+      try {
+        await migrationDb.query(ddlSql);
+        await migrationDb.query('COMMIT');
+      } catch (migrationError) {
+        try {
+          await migrationDb.query('ROLLBACK');
+        } catch {
+          // Preserve the original migration error.
+        }
+        throw migrationError;
+      }
+    }
 
-  return {
-    applied: true,
-    details: `${migrationFiles.join(', ')} executed successfully (tables, indexes, HNSW vector index). ${credentialNote}.`,
-  };
+    const credentialNote = await ensureRuntimeRoleCredential(migrationDb);
+
+    return {
+      applied: true,
+      details: `${migrationFiles.join(', ')} executed successfully (tables, indexes, HNSW vector index). ${credentialNote}.`,
+    };
+  } finally {
+    try {
+      await migrationDb.query('SELECT pg_advisory_unlock(hashtext($1))', [MIGRATION_LOCK_NAME]);
+    } catch {
+      // The connection is released below; session lock ends with it.
+    }
+    if (releaseClient) {
+      releaseClient();
+    }
+  }
 }
 
 /**

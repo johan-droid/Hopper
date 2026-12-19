@@ -104,7 +104,7 @@ export function createTelemetryRouter(
            LEFT JOIN organizations o ON o.id = r.org_id
            LEFT JOIN workflow_failures wf ON wf.repo_id = r.id
            LEFT JOIN diagnostic_reports dr ON dr.failure_id = wf.id
-           WHERE r.workspace_id = $1 OR o.workspace_id = $1`,
+           WHERE COALESCE(r.workspace_id, o.workspace_id) = $1`,
           [workspaceId]
         ),
         db.query<{
@@ -195,8 +195,16 @@ export function createTelemetryRouter(
         throw ApiError.forbidden('Workspace owner or admin privileges are required to view audit logs');
       }
 
-      const limit = Math.min(100, Math.max(1, Number(req.query.limit || 25)));
-      const offset = Math.max(0, Number(req.query.offset || 0));
+      const rawLimit = req.query.limit === undefined ? 25 : Number(req.query.limit);
+      const rawOffset = req.query.offset === undefined ? 0 : Number(req.query.offset);
+      if (
+        !Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 100 ||
+        !Number.isInteger(rawOffset) || rawOffset < 0
+      ) {
+        throw ApiError.badRequest('Invalid pagination parameters');
+      }
+      const limit = rawLimit;
+      const offset = rawOffset;
 
       const db = getDatabaseExecutor();
       const [rowsRes, countRes] = await Promise.all([

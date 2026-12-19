@@ -34,7 +34,7 @@ export function createFailuresRouter(
     try {
       const failureId = String(req.params.failureId || '').trim();
       if (!UUID_REGEX.test(failureId)) {
-        throw ApiError.notFound(`Failure with ID ${failureId} not found`);
+        throw ApiError.badRequest('Invalid failure ID UUID');
       }
 
       const failure = await workflowFailureRepo.findById(failureId);

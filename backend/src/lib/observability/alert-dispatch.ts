@@ -20,6 +20,7 @@
 
 import { getDatabaseExecutor, DatabaseExecutor } from '../../db/client.js';
 import { assertSafeOutboundUrl } from '../security/ssrf-guard.js';
+import { scrubSecrets } from '../parser/secret-scrubber.js';
 import { buildMetricsSnapshot, OperationalAlert, AlertSeverity } from './metrics-snapshot.js';
 
 export interface DispatchOptions {
@@ -59,10 +60,12 @@ const RETRY_BACKOFF_MS = [250, 1000];
 
 /** Strip anything token-shaped from error text before persisting. */
 function sanitizeError(message: string): string {
-  return message
-    .replace(/Bearer\s+\S+/gi, 'Bearer <redacted>')
-    .replace(/\bsk[-_][A-Za-z0-9_-]{8,}/g, '<redacted>')
-    .replace(/\bgh[pousr]_[A-Za-z0-9]{8,}/g, '<redacted>')
+  return scrubSecrets(
+    message
+      .replace(/Bearer\s+\S+/gi, 'Bearer <redacted>')
+      .replace(/\bsk[-_][A-Za-z0-9_-]{8,}/g, '<redacted>')
+      .replace(/\bgh[pousr]_[A-Za-z0-9]{8,}/g, '<redacted>')
+  )
     .slice(0, 200);
 }
 
@@ -135,7 +138,7 @@ export async function dispatchOperationalAlerts(options: DispatchOptions = {}): 
       ? options.webhookUrl
       : process.env.ALERT_WEBHOOK_URL || process.env.DISCORD_WEBHOOK_URL || '';
   const environment = process.env.VERCEL_ENV || process.env.NODE_ENV || 'development';
-  const skipUrlValidation = options.skipUrlValidation ?? process.env.NODE_ENV === 'test';
+  const skipUrlValidation = options.skipUrlValidation ?? false;
 
   const alerts = options.alertsOverride ?? (await buildMetricsSnapshot()).alerts;
   const summary: DispatchSummary = {

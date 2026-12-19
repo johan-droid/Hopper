@@ -12,8 +12,9 @@ import { UserProfileRepository } from '../../db/repositories/user-profile.reposi
 import { OrganizationRepository } from '../../db/repositories/organization.repository.js';
 import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../middleware/error-handler.js';
-import { canAccessOrganization, canAccessRepository } from '../middleware/tenant-access.js';
+import { canAccessOrganization, canAccessRepository, UUID_REGEX } from '../middleware/tenant-access.js';
 import { recordWorkspaceAudit } from '../../lib/telemetry/event-recorder.js';
+import { scrubSecrets } from '../../lib/parser/secret-scrubber.js';
 
 export function createRepositoriesRouter(
   repoRepo: RepositoryRepository = new RepositoryRepository(),
@@ -28,10 +29,20 @@ export function createRepositoriesRouter(
   // List repositories (optionally filtered by workspaceId or orgId)
   router.get('/', auth, async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const workspaceId = (req.query.workspaceId as string) || (req.headers['x-workspace-id'] as string);
-      const orgId = req.query.orgId as string;
+      const rawWorkspaceId =
+        typeof req.query.workspaceId === 'string'
+          ? req.query.workspaceId.trim()
+          : typeof req.headers['x-workspace-id'] === 'string'
+          ? req.headers['x-workspace-id'].trim()
+          : '';
+      const rawOrgId = typeof req.query.orgId === 'string' ? req.query.orgId.trim() : '';
+      const workspaceId = rawWorkspaceId || undefined;
+      const orgId = rawOrgId || undefined;
 
       if (workspaceId) {
+        if (!UUID_REGEX.test(workspaceId)) {
+          throw ApiError.badRequest('Invalid workspaceId UUID');
+        }
         // Assert workspace authorization
         const ws = await workspaceRepo.findById(workspaceId);
         if (!ws) {
@@ -48,6 +59,9 @@ export function createRepositoriesRouter(
       }
 
       if (orgId) {
+        if (!UUID_REGEX.test(orgId)) {
+          throw ApiError.badRequest('Invalid orgId UUID');
+        }
         const org = await orgRepo.findById(orgId);
         if (!org) {
           throw ApiError.notFound(`Organization with ID ${orgId} not found`);
@@ -91,8 +105,14 @@ export function createRepositoriesRouter(
       const { repoId } = req.params as { repoId: string };
       const { workspaceId } = req.body;
 
+      if (!UUID_REGEX.test(repoId)) {
+        throw ApiError.badRequest('Invalid repository ID UUID');
+      }
       if (!workspaceId) {
         throw ApiError.badRequest('workspaceId is required in request body');
+      }
+      if (typeof workspaceId !== 'string' || !UUID_REGEX.test(workspaceId)) {
+        throw ApiError.badRequest('Invalid workspaceId UUID');
       }
 
       // Verify target workspace exists and user has owner/admin role
@@ -144,6 +164,9 @@ export function createRepositoriesRouter(
   router.get('/:repoId/failures', auth, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { repoId } = req.params as { repoId: string };
+      if (!UUID_REGEX.test(repoId)) {
+        throw ApiError.badRequest('Invalid repository ID UUID');
+      }
 
       const repo = await repoRepo.findById(repoId);
       if (!repo) {
@@ -179,7 +202,7 @@ export function createRepositoriesRouter(
           exitCode: failure.exit_code,
           durationMs: failure.duration_ms,
           failedAt: failure.failed_at,
-          sanitizedLogSnippet: failure.sanitized_log_snippet,
+          sanitizedLogSnippet: scrubSecrets(failure.sanitized_log_snippet || ''),
         })),
       });
     } catch (err) {

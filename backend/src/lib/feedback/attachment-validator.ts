@@ -82,6 +82,12 @@ const MIME_TO_EXT: Record<AllowedImageMime, string> = {
   'image/webp': 'webp',
 };
 
+const MIME_ALLOWED_EXTENSIONS: Record<AllowedImageMime, string[]> = {
+  'image/png': ['.png'],
+  'image/jpeg': ['.jpg', '.jpeg'],
+  'image/webp': ['.webp'],
+};
+
 export function validateBase64ImageAttachment(input: {
   filename: string;
   contentBase64: string;
@@ -110,6 +116,14 @@ export function validateBase64ImageAttachment(input: {
   if (!detectedContentType) {
     throw new AttachmentValidationError(
       'Unsupported file content. Only verified PNG, JPEG, and WEBP images are permitted.'
+    );
+  }
+
+  const lowerName = safeName.toLowerCase();
+  const allowedExtensions = MIME_ALLOWED_EXTENSIONS[detectedContentType];
+  if (!allowedExtensions.some((ext) => lowerName.endsWith(ext))) {
+    throw new AttachmentValidationError(
+      'Filename extension does not match verified image content type'
     );
   }
 

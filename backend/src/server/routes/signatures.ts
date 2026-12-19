@@ -13,6 +13,9 @@ import { OrganizationRepository } from '../../db/repositories/organization.repos
 import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../middleware/error-handler.js';
 import { canAccessRepository, UUID_REGEX } from '../middleware/tenant-access.js';
+import { scrubSecrets } from '../../lib/parser/secret-scrubber.js';
+
+const SIGNATURE_HASH_REGEX = /^[A-Za-z0-9:._-]{1,128}$/;
 
 export function createSignaturesRouter(
   failureSigRepo: FailureSignatureRepository = new FailureSignatureRepository(),
@@ -45,6 +48,9 @@ export function createSignaturesRouter(
           throw ApiError.forbidden('You do not have access to this signature');
         }
       } else {
+        if (!SIGNATURE_HASH_REGEX.test(rawId)) {
+          throw ApiError.notFound(`Failure signature ${rawId.slice(0, 64)} not found`);
+        }
         signature = await failureSigRepo.findAccessibleByHash(rawId, req.userProfileId);
         if (!signature) {
           const existsElsewhere = await failureSigRepo.existsByHash(rawId);
@@ -72,8 +78,12 @@ export function createSignaturesRouter(
         mainBranchOccurrences: signatureData.signature.main_branch_occurrences,
         uniquePrsAffected: signatureData.signature.unique_prs_affected,
         sameShaRetryPasses: signatureData.signature.same_sha_retry_passes,
-        cachedRootCause: signatureData.signature.cached_root_cause,
-        cachedNextCheck: signatureData.signature.cached_next_check,
+        cachedRootCause: signatureData.signature.cached_root_cause
+          ? scrubSecrets(signatureData.signature.cached_root_cause)
+          : null,
+        cachedNextCheck: signatureData.signature.cached_next_check
+          ? scrubSecrets(signatureData.signature.cached_next_check)
+          : null,
         firstSeenAt: signatureData.signature.first_seen_at,
         lastSeenAt: signatureData.signature.last_seen_at,
         occurrenceCount: signatureData.occurrenceCount,
@@ -90,7 +100,7 @@ export function createSignaturesRouter(
           exitCode: failure.exit_code,
           durationMs: failure.duration_ms,
           failedAt: failure.failed_at,
-          sanitizedLogSnippet: failure.sanitized_log_snippet,
+          sanitizedLogSnippet: scrubSecrets(failure.sanitized_log_snippet || ''),
         })),
       });
     } catch (err) {

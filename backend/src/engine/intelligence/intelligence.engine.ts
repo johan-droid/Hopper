@@ -10,7 +10,7 @@
 
 import { computeFailureSignature } from '../../lib/parser/fingerprinter.js';
 import { assessFlakinessHeuristic, calculateFlakinessScore } from '../../lib/moat/flakiness-engine.js';
-import { generateEmbedding } from '../../lib/ai/embeddings.js';
+import { generateEmbedding, isDeterministicFallbackEmbedding } from '../../lib/ai/embeddings.js';
 import { resolveDiagnosisCache } from '../../lib/ai/diagnosis/diagnosis-cache.js';
 import { FailureSignatureRepository } from '../../db/repositories/failure-signature.repository.js';
 import { WorkflowFailureRepository } from '../../db/repositories/workflow-failure.repository.js';
@@ -122,18 +122,21 @@ export class IntelligenceEngine {
       });
 
       const embedding = await generateEmbedding(signatureObj.normalizedTemplate);
+      const hasProviderEmbedding = !isDeterministicFallbackEmbedding(embedding);
       let semanticCachedCause: string | null = null;
       let semanticCachedCheck: string | null = null;
 
-      try {
-        const similarSigs = await this.failureSigRepo.findSimilarByEmbedding(repoId, embedding, 0.92, 1);
-        if (similarSigs.length > 0 && similarSigs[0].cached_root_cause) {
-          semanticCachedCause = similarSigs[0].cached_root_cause;
-          semanticCachedCheck = similarSigs[0].cached_next_check;
-          currentFlakinessScore = Math.max(currentFlakinessScore, similarSigs[0].flakiness_score);
+      if (hasProviderEmbedding) {
+        try {
+          const similarSigs = await this.failureSigRepo.findSimilarByEmbedding(repoId, embedding, 0.92, 1);
+          if (similarSigs.length > 0 && similarSigs[0].cached_root_cause) {
+            semanticCachedCause = similarSigs[0].cached_root_cause;
+            semanticCachedCheck = similarSigs[0].cached_next_check;
+            currentFlakinessScore = Math.max(currentFlakinessScore, similarSigs[0].flakiness_score);
+          }
+        } catch {
+          // Continue gracefully if vector extension is unavailable
         }
-      } catch {
-        // Continue gracefully if vector extension is unavailable
       }
 
       signatureRecord = await this.failureSigRepo.upsert({
@@ -142,7 +145,7 @@ export class IntelligenceEngine {
         normalizedTemplate: signatureObj.normalizedTemplate,
         testIdentifier: evidence.detectedTestIdentifier,
         errorCategory: 'test_assertion',
-        embedding,
+        embedding: hasProviderEmbedding ? embedding : undefined,
         flakinessScore: currentFlakinessScore,
         cachedRootCause: semanticCachedCause,
         cachedNextCheck: semanticCachedCheck,

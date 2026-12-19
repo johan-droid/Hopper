@@ -12,6 +12,7 @@ import { calculateFlakinessScore } from '../lib/moat/flakiness-engine.js';
 import { synthesizeDiagnosis } from '../lib/ai/diagnose.js';
 import { renderGitHubPrComment } from '../lib/github/pr-reporter.js';
 import { SAMPLE_RAW_LOGS } from '../lib/github/log-fetcher.js';
+import { scrubSecrets } from '../lib/parser/secret-scrubber.js';
 
 export interface LifecycleStageResult {
   stageNumber: number;
@@ -49,8 +50,9 @@ export async function runEntireLifecycle(rootDir: string = process.cwd()): Promi
     } catch (err: any) {
       const durationMs = Date.now() - stageStart;
       console.log(`\x1b[31m✖ FAILED\x1b[0m (${durationMs}ms)`);
-      console.log(`      └─ \x1b[31mError: ${err.message}\x1b[0m`);
-      results.push({ stageNumber, name, durationMs, status: 'FAILED', details: err.message });
+      const safeMessage = scrubSecrets(err?.message || String(err)).slice(0, 400);
+      console.log(`      └─ \x1b[31mError: ${safeMessage}\x1b[0m`);
+      results.push({ stageNumber, name, durationMs, status: 'FAILED', details: safeMessage });
       throw err;
     }
   }

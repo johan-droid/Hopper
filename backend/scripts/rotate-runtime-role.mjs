@@ -27,10 +27,6 @@ function validatePassword(password) {
   }
 }
 
-function escapeSqlLiteral(value) {
-  return `'${value.replace(/'/g, "''")}'`;
-}
-
 async function main() {
   const directUrl = process.env.DIRECT_URL;
   const newPassword = process.env.NEW_HOPPER_APP_PASSWORD;
@@ -54,8 +50,11 @@ async function main() {
       throw new Error('SECURITY VIOLATION: hopper_app has superuser or bypassrls privileges.');
     }
 
+    // Use the SECURITY DEFINER helper (0022) so the password travels as a bind
+    // parameter and never appears in SQL text, logs, or pg_stat_activity.
+    await adminClient.query('SELECT public.hopper_set_runtime_role_password($1)', [newPassword]);
     await adminClient.query(
-      `ALTER ROLE hopper_app WITH LOGIN PASSWORD ${escapeSqlLiteral(newPassword)} NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT`
+      'ALTER ROLE hopper_app WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT'
     );
     console.log('[SEC-003] Rotated hopper_app role password and verified least-privilege attributes.');
   } finally {
@@ -94,6 +93,9 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('[SEC-003] Rotation failed:', err.message);
+  const safeMessage = String(err?.message || err)
+    .replace(/postgres(?:ql)?:\/\/[^\s]+/gi, '[REDACTED_DB_URI]')
+    .slice(0, 300);
+  console.error('[SEC-003] Rotation failed:', safeMessage);
   process.exit(1);
 });

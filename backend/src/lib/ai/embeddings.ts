@@ -10,6 +10,14 @@ import { sanitizeSensitiveText } from './gateway/contracts.js';
 export const EMBEDDING_DIMENSION = 1536;
 const EMBEDDING_TIMEOUT_MS = 10_000;
 
+// Tracks vectors produced by the offline deterministic generator so callers
+// never persist them into pgvector or compare them with real provider vectors.
+const deterministicFallbackVectors = new WeakSet<number[]>();
+
+export function isDeterministicFallbackEmbedding(vector: unknown): boolean {
+  return Array.isArray(vector) && deterministicFallbackVectors.has(vector as number[]);
+}
+
 /**
  * Deterministically generates a 1536-dimensional unit vector from a text string.
  * Used for offline development, local tests, and mock environments.
@@ -40,7 +48,9 @@ export function generateDeterministicEmbedding(text: string): number[] {
 
   // Normalize to L2 unit length
   const magnitude = Math.sqrt(sumSquares) || 1;
-  return rawVector.map((v) => Number((v / magnitude).toFixed(6)));
+  const normalized = rawVector.map((v) => Number((v / magnitude).toFixed(6)));
+  deterministicFallbackVectors.add(normalized);
+  return normalized;
 }
 
 export interface EmbeddingOptions {

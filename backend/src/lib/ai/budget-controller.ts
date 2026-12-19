@@ -305,17 +305,46 @@ export class AiBudgetController {
           const initRes = await tx.query<any>(
             `INSERT INTO ai_budget_ledgers (organization_id, period_start, period_end, budget_limit_usd, nominal_cap_usd)
              VALUES ($1, date_trunc('month', NOW()), date_trunc('month', NOW()) + INTERVAL '1 month', $2, $3)
+             ON CONFLICT DO NOTHING
              RETURNING *`,
             [orgId, limitUsd, nominalCapUsd]
           );
           ledger = initRes.rows[0];
+          if (!ledger) {
+            const retryRes = await tx.query<any>(
+              `SELECT id, period_start, period_end, budget_limit_usd, nominal_cap_usd,
+                      settled_spend_usd, reserved_spend_usd, uncertain_spend_usd
+               FROM ai_budget_ledgers
+               WHERE organization_id = $1 AND period_start <= NOW() AND period_end > NOW() AND is_active = TRUE
+               FOR UPDATE`,
+              [orgId]
+            );
+            ledger = retryRes.rows[0];
+          }
+          if (!ledger) {
+            throw new Error(`Failed to initialize active AI budget ledger for organization ${orgId}`);
+          }
         } else {
           const initRes = await tx.query<any>(
             `INSERT INTO ai_budget_ledgers (period_start, period_end, budget_limit_usd, nominal_cap_usd)
              VALUES (date_trunc('month', NOW()), date_trunc('month', NOW()) + INTERVAL '1 month', 500.0000, 475.0000)
+             ON CONFLICT DO NOTHING
              RETURNING *`
           );
           ledger = initRes.rows[0];
+          if (!ledger) {
+            const retryRes = await tx.query<any>(
+              `SELECT id, period_start, period_end, budget_limit_usd, nominal_cap_usd,
+                      settled_spend_usd, reserved_spend_usd, uncertain_spend_usd
+               FROM ai_budget_ledgers
+               WHERE organization_id IS NULL AND period_start <= NOW() AND period_end > NOW() AND is_active = TRUE
+               FOR UPDATE`
+            );
+            ledger = retryRes.rows[0];
+          }
+          if (!ledger) {
+            throw new Error('Failed to initialize active global AI budget ledger');
+          }
         }
       }
 

@@ -1,5 +1,18 @@
 # Hopper — Known Issues & Technical Debt Register (KNOWN_ISSUES.md)
 
+## ISSUE-044: Wave 4 Remaining Routes, Uploads, DB/Migrator, Observability & CLI Hardening
+
+- **Status:** **RESOLVED** (2026-12-20).
+- **Scope:** core domain/onboarding routes, feedback/security repositories and attachment validator, telemetry/metrics/alert dispatch, DB client/migrator/rotation script, CLI, migration `0030_global_budget_ledger_unique.sql`, `budget-controller.ts`, `embeddings.ts`, `failure-signature.repository.ts`, `intelligence.engine.ts`.
+- **Resolution:**
+  1. **Tenant isolation & validation:** replaced mixed `OR` ownership checks with `COALESCE(r.workspace_id, o.workspace_id) = $1` in repository and telemetry queries; added UUID validation to repository list/link/failures and failure detail routes; bounded signature hash input; scrubbed cached diagnosis fields and log snippets in repository/signature responses; onboarding now requires verified membership even for public workspaces.
+  2. **Uploads & search:** attachment validation requires extension/MIME/magic-byte agreement and still rejects SVG/HTML/JS, traversal, and oversized files; admin feedback/security `ILIKE` searches escape `%`, `_`, and `\` with an explicit escape clause.
+  3. **Observability & CLI:** telemetry recorder enforces an event-name/category allowlist with bounded status/request/duration and 50-key payload cap; alert dispatch validates webhook SSRF by default (no test-mode bypass) and scrubs persisted errors; metrics errors are scrubbed; CLI/lifecycle errors scrub secrets, `serve` validates the port, and the runtime-role rotation script uses the parameterized helper instead of inline password SQL.
+  4. **DB, migrations & carryovers:** production pool sets bounded `statement_timeout`/`query_timeout` and validates pool/connection numbers; migrator holds a session advisory lock on one connection and wraps each migration in a transaction (except `CREATE INDEX CONCURRENTLY`); migration `0030` adds unique partial indexes for global and organization active budget periods, and the controller inserts with `ON CONFLICT DO NOTHING` plus row-locked retry; deterministic fallback embeddings are marked, excluded from pgvector writes, and refused by similarity search.
+- **Verification:** `npm run lint` clean; `npm test` 66 files / 476 tests passed; `npm run test:frontend` 9 files / 75 tests passed; `npm run build` clean; `npm --prefix backend run lifecycle` 8/8 passed; includes new `wave4-hardening.test.ts`.
+
+---
+
 ## ISSUE-043: Wave 3 Parser, AI Gateway, Cache Isolation & Contract Hardening
 
 - **Status:** **RESOLVED** (2026-12-20).

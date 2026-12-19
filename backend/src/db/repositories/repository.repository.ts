@@ -81,7 +81,7 @@ export class RepositoryRepository {
     const res = await this.db.query<Repository>(
       `SELECT r.* FROM repositories r
        LEFT JOIN organizations o ON r.org_id = o.id
-       WHERE r.workspace_id = $1 OR o.workspace_id = $1
+       WHERE COALESCE(r.workspace_id, o.workspace_id) = $1
        ORDER BY r.full_name ASC`,
       [workspaceId]
     );

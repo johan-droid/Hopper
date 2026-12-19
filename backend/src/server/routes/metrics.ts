@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import { Router, Request, Response } from 'express';
 import { buildMetricsSnapshot } from '../../lib/observability/metrics-snapshot.js';
 import { getAlertDeliveryHealth } from '../../lib/observability/alert-dispatch.js';
+import { scrubSecrets } from '../../lib/parser/secret-scrubber.js';
 
 function isValidBearerToken(headerValue: string, expectedSecret: string): boolean {
   const expectedHeader = `Bearer ${expectedSecret}`;
@@ -49,7 +50,9 @@ export function createMetricsRouter(): Router {
       try {
         alertDelivery = await getAlertDeliveryHealth();
       } catch (error: any) {
-        alertDelivery = { unavailable: error instanceof Error ? error.message : 'unavailable' };
+        alertDelivery = {
+          unavailable: scrubSecrets(error instanceof Error ? error.message : 'unavailable').slice(0, 200),
+        };
       }
 
       return res.status(200).json({
@@ -84,7 +87,10 @@ export function createMetricsRouter(): Router {
     } catch (error: any) {
       return res.status(500).json({
         success: false,
-        error: { code: 'METRICS_COLLECTION_FAILED', message: error instanceof Error ? error.message : 'metrics collection failed' },
+        error: {
+          code: 'METRICS_COLLECTION_FAILED',
+          message: scrubSecrets(error instanceof Error ? error.message : 'metrics collection failed').slice(0, 200),
+        },
       });
     }
   });

@@ -47,11 +47,11 @@ async function assertWorkspaceAccess(
   if (!ws) {
     throw ApiError.notFound(`Workspace with ID ${workspaceId} not found`);
   }
-  if (!ws.is_public) {
-    const role = await workspaceRepo.getUserRoleInWorkspace(workspaceId, userProfileId);
-    if (!role && ws.owner_id !== userProfileId) {
-      throw ApiError.forbidden('You do not have access to this workspace');
-    }
+  // Onboarding state is user-private. Require verified membership even for
+  // public workspaces so no authenticated caller can target foreign tenants.
+  const role = await workspaceRepo.getUserRoleInWorkspace(workspaceId, userProfileId);
+  if (!role && ws.owner_id !== userProfileId) {
+    throw ApiError.forbidden('You do not have access to this workspace');
   }
 }
 

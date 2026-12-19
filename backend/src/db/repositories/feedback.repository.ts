@@ -480,9 +480,10 @@ export class FeedbackRepository {
     const conditions: string[] = [];
 
     if (options.search?.trim()) {
-      params.push(`%${options.search.trim()}%`);
+      const term = `%${options.search.trim().replace(/[\\%_]/g, '\\$&')}%`;
+      params.push(term);
       conditions.push(
-        `(f.title ILIKE $${params.length} OR f.description ILIKE $${params.length} OR f.reference_id ILIKE $${params.length})`
+        `(f.title ILIKE $${params.length} ESCAPE '\\' OR f.description ILIKE $${params.length} ESCAPE '\\' OR f.reference_id ILIKE $${params.length} ESCAPE '\\')`
       );
     }
     if (options.category) {
