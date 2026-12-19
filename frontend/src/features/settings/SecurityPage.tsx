@@ -70,7 +70,7 @@ const SecurityPage: React.FC = () => {
               ['GitHub account', user?.login ? `@${user.login}` : (user?.name ?? '—')],
               ['Email', user?.email ?? '—'],
               ['User ID', user?.id ?? '—'],
-              ['Auth provider', 'GitHub (OAuth / Personal Access Token)'],
+              ['Auth provider', 'GitHub OAuth'],
               ['Token type', session?.access_token === 'cookie-session' ? 'HttpOnly cookie' : (session?.token_type ?? '—')],
               [
                 'Expires',
