@@ -118,10 +118,11 @@ export async function drainQueue(options: {
   deps?: ProcessorDependencies;
 }): Promise<{ claimed: number; completed: number; failed: number; deferred: number }> {
   const store = getJobStore();
+  const leaseSeconds = options.lockSeconds ?? 240;
   const jobs = await store.claim({
     workerId: options.workerId,
     limit: options.limit ?? 5,
-    lockSeconds: options.lockSeconds ?? 240,
+    lockSeconds: leaseSeconds,
   });
 
   let completed = 0;
@@ -129,6 +130,14 @@ export async function drainQueue(options: {
   let deferred = 0;
 
   for (const job of jobs) {
+    // Heartbeat: renew the processing lease while this worker is still alive
+    // so a slow healthy job is never reclaimed by another consumer.
+    const heartbeatIntervalMs = Math.max(1000, Math.floor((leaseSeconds * 1000) / 3));
+    const heartbeat = setInterval(() => {
+      void store.renewLease(job.id, options.workerId, leaseSeconds).catch(() => false);
+    }, heartbeatIntervalMs);
+    heartbeat.unref?.();
+
     try {
       const outcome = await handleQueueMessage(
         {
@@ -148,16 +157,20 @@ export async function drainQueue(options: {
         continue;
       }
 
-      await store.complete(job.id, outcome.result);
+      await store.complete(job.id, outcome.result, options.workerId);
       completed++;
     } catch (err: any) {
       const permanent = isPermanentJobFailure(err);
       const retryAfterSeconds = getRetryAfterSeconds(err);
-      const failOutcome = await store.fail(job.id, {
-        error: err?.message || String(err),
-        delaySeconds: permanent ? 0 : retryAfterSeconds,
-        maxAttempts: permanent ? job.attempts : undefined,
-      });
+      const failOutcome = await store.fail(
+        job.id,
+        {
+          error: err?.message || String(err),
+          delaySeconds: permanent ? 0 : retryAfterSeconds,
+          maxAttempts: permanent ? job.attempts : undefined,
+        },
+        options.workerId
+      );
       if (failOutcome.dead && job.jobType === 'process-github-sync') {
         const p = job.payload as { workspaceId?: string; syncRequestId?: string };
         if (p?.workspaceId) {
@@ -172,6 +185,8 @@ export async function drainQueue(options: {
         }
       }
       failed++;
+    } finally {
+      clearInterval(heartbeat);
     }
   }
 

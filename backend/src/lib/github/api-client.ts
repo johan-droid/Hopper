@@ -113,6 +113,7 @@ export class GitHubApiClient {
 
     let attempt = 0;
     let lastError: any = null;
+    let refreshedInstallationToken = false;
 
     while (attempt <= maxRetries) {
       try {
@@ -126,6 +127,30 @@ export class GitHubApiClient {
           requestBody,
           requestSignal
         );
+
+        // A 401 on an installation-authenticated request usually means the
+        // cached installation token was revoked or rotated. Force-refresh the
+        // token once and replay the request before failing.
+        if (
+          response.status === 401 &&
+          installationId !== undefined &&
+          !refreshedInstallationToken &&
+          typeof requestHeaders.Authorization === 'string' &&
+          /^Bearer\s+/i.test(requestHeaders.Authorization)
+        ) {
+          refreshedInstallationToken = true;
+          try {
+            await response.body?.cancel();
+          } catch {
+            // Body cancellation is best-effort.
+          }
+          const { getInstallationToken } = await import('./app-auth.js');
+          const freshToken = await getInstallationToken(installationId, {
+            forceRefresh: true,
+          });
+          requestHeaders.Authorization = `Bearer ${freshToken}`;
+          continue;
+        }
 
         // Record rate-limit headers
         if (installationId) {

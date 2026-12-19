@@ -202,6 +202,75 @@ describe('Phase 12: Authorization Matrix & Tenant Isolation (IDOR Defense)', () 
     expect(resDev.status).toBe(403);
   });
 
+  // 6. Role Escalation and Last-Owner Retention
+  it('6. Role Escalation: Admin cannot grant or modify owner role; last owner cannot self-demote or leave', async () => {
+    // Admin cannot grant owner on member creation
+    const resAdminGrant = await fetch(
+      `http://127.0.0.1:${port}/api/workspaces/${workspaceId}/members`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ userId: viewerProfileId, role: 'owner' }),
+      }
+    );
+    expect(resAdminGrant.status).toBe(403);
+
+    // Admin cannot promote existing member to owner
+    const resAdminPromote = await fetch(
+      `http://127.0.0.1:${port}/api/workspaces/${workspaceId}/members/${viewerProfileId}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ role: 'owner' }),
+      }
+    );
+    expect(resAdminPromote.status).toBe(403);
+
+    // Admin cannot demote the owner
+    const resAdminDemote = await fetch(
+      `http://127.0.0.1:${port}/api/workspaces/${workspaceId}/members/${ownerProfileId}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ role: 'admin' }),
+      }
+    );
+    expect(resAdminDemote.status).toBe(403);
+
+    // Owner cannot demote themselves when they are the last owner
+    const resLastOwnerDemote = await fetch(
+      `http://127.0.0.1:${port}/api/workspaces/${workspaceId}/members/${ownerProfileId}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${ownerToken}`,
+        },
+        body: JSON.stringify({ role: 'admin' }),
+      }
+    );
+    expect(resLastOwnerDemote.status).toBe(409);
+
+    // Owner cannot leave when they are the last owner
+    const resLastOwnerLeave = await fetch(
+      `http://127.0.0.1:${port}/api/workspaces/${workspaceId}/members/${ownerProfileId}`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${ownerToken}` },
+      }
+    );
+    expect(resLastOwnerLeave.status).toBe(409);
+  });
+
   // Helper
   function outsiderProfileIdMock() {
     return '00000000-0000-0000-0000-000000000099';

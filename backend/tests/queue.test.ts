@@ -3,6 +3,7 @@ import {
   InMemoryJobStore,
   setJobStore,
   computeBackoffSeconds,
+  computeBackoffWithJitter,
 } from '../src/queue/job-store.js';
 import {
   InMemoryCoordination,
@@ -77,6 +78,44 @@ describe('Durable queue (PostgreSQL outbox)', () => {
     expect(computeBackoffSeconds(2)).toBe(10);
     expect(computeBackoffSeconds(3)).toBe(20);
     expect(computeBackoffSeconds(50)).toBe(900);
+  });
+
+  it('adds bounded positive jitter without exceeding the backoff ceiling', () => {
+    expect(computeBackoffWithJitter(1, () => 0)).toBe(5);
+    expect(computeBackoffWithJitter(1, () => 0.999)).toBe(6);
+    expect(computeBackoffWithJitter(3, () => 0.999)).toBe(24);
+    expect(computeBackoffWithJitter(50, () => 0.999)).toBe(900);
+  });
+
+  it('renews the processing lease only for the owning worker', async () => {
+    await enqueueWorkflowJob(baseEvent);
+    const [job] = await store.claim({ workerId: 'w1', limit: 1, lockSeconds: 30 });
+    const internal = (store as any).jobs.get(job.id);
+    internal.lockExpiresAt = Date.now() + 1_000;
+    const before = internal.lockExpiresAt;
+
+    expect(await store.renewLease(job.id, 'other-worker', 30)).toBe(false);
+    expect(await store.renewLease(job.id, 'w1', 30)).toBe(true);
+    expect(internal.lockExpiresAt).toBeGreaterThan(before + 20_000);
+  });
+
+  it('fences a stale worker after its lease is reclaimed', async () => {
+    await enqueueWorkflowJob(baseEvent);
+    const [first] = await store.claim({ workerId: 'w1', limit: 1, lockSeconds: 30 });
+    (store as any).jobs.get(first.id).lockExpiresAt = Date.now() - 1000;
+    await store.reapExpired();
+    const [second] = await store.claim({ workerId: 'w2', limit: 1, lockSeconds: 30 });
+    expect(second.id).toBe(first.id);
+
+    await store.complete(first.id, { ok: true }, 'w1');
+    expect((store as any).jobs.get(first.id).status).toBe('processing');
+
+    const staleFail = await store.fail(first.id, { error: 'late failure' }, 'w1');
+    expect(staleFail.dead).toBe(false);
+    expect((store as any).jobs.get(first.id).status).toBe('processing');
+
+    await store.complete(first.id, { ok: true }, 'w2');
+    expect((store as any).jobs.get(first.id).status).toBe('completed');
   });
 
   it('moves a poison message to the dead-letter ledger after max attempts', async () => {

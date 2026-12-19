@@ -310,6 +310,30 @@ describe('Phase H Security Hardening: Tenant Isolation & Authentication', () => 
       });
       expect(res.status).toBe(403);
     });
+
+    it('blocks claiming an unlinked organization (no verified workspace owner) with 403', async () => {
+      const orgRepo = new OrganizationRepository();
+      const unlinkedOrg = await orgRepo.upsert({
+        githubInstallationId: parseInt(runSuffix, 10) + 1000000,
+        githubAccountLogin: `unlinked-org-${runSuffix}`,
+        githubAccountType: 'Organization',
+        plan: 'free',
+        workspaceId: null,
+      });
+      expect(unlinkedOrg.workspace_id).toBeNull();
+
+      const res = await fetch(`http://127.0.0.1:${port}/api/workspaces/${workspaceBId}/organizations/link`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tenantBToken}`,
+        },
+        body: JSON.stringify({ orgId: unlinkedOrg.id }),
+      });
+      expect(res.status).toBe(403);
+      const data = (await res.json()) as any;
+      expect(data.error.message).toContain('not linked to a workspace');
+    });
   });
 
   describe('6. Membership Revocation Access Termination', () => {

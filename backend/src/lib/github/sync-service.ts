@@ -220,6 +220,7 @@ export class GitHubSyncService {
     // 3. Sync Organizations to Hopper Database
     const syncedOrgs: SyncedOrgSummary[] = [];
     const orgMap = new Map<string, string>(); // login -> Hopper org.id
+    const orgWorkspaceMap = new Map<string, string | null>(); // login -> owning workspace
 
     // Always include user personal account as an organization tenant
     const userPersonalInstallationId = githubUser.id;
@@ -231,6 +232,7 @@ export class GitHubSyncService {
       workspaceId: activeWorkspaceId,
     });
     orgMap.set(githubUser.login.toLowerCase(), personalOrg.id);
+    orgWorkspaceMap.set(githubUser.login.toLowerCase(), personalOrg.workspace_id ?? null);
     syncedOrgs.push({
       id: personalOrg.id,
       login: personalOrg.github_account_login,
@@ -250,6 +252,7 @@ export class GitHubSyncService {
       });
 
       orgMap.set(org.login.toLowerCase(), synced.id);
+      orgWorkspaceMap.set(org.login.toLowerCase(), synced.workspace_id ?? null);
       syncedOrgs.push({
         id: synced.id,
         login: synced.github_account_login,
@@ -268,13 +271,15 @@ export class GitHubSyncService {
         batch.map(async (repo) => {
           const ownerLogin = repo.owner?.login?.toLowerCase() || githubUser.login.toLowerCase();
           const orgId = orgMap.get(ownerLogin) ?? personalOrg.id;
+          // Never move an existing repository into a different tenant workspace.
+          const repoWorkspaceId = orgWorkspaceMap.get(ownerLogin) ?? activeWorkspaceId;
 
           const synced = await this.repoRepo.upsert({
             orgId,
             githubRepoId: repo.id,
             fullName: repo.full_name,
             defaultBranch: repo.default_branch || 'main',
-            workspaceId: activeWorkspaceId,
+            workspaceId: repoWorkspaceId,
             isActive: true,
           });
 

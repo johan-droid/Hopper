@@ -15,8 +15,8 @@ describe('Database Migrations', () => {
     const result = await runMigrations(executor, process.cwd());
 
     expect(result.applied).toBe(true);
-    // 28 migration files + 1 post-pass runtime-role credential probe (M4-01).
-    expect(executed).toHaveLength(29);
+    // 29 migration files + 1 post-pass runtime-role credential probe (M4-01).
+    expect(executed).toHaveLength(30);
     expect(executed[9]).toContain('hopper_job_queue');
     expect(executed[9]).toContain('hopper_claim_jobs');
     expect(executed[10]).toContain('0011_denormalize_workspace_id_and_leaf_rls.sql');
@@ -64,6 +64,10 @@ describe('Database Migrations', () => {
     expect(executed[26]).toContain('dead_lettered');
     expect(executed[27]).toContain('0028_drop_commercial_quota_columns.sql');
     expect(executed[27]).toContain('DROP COLUMN IF EXISTS monthly_run_limit');
+    expect(executed[28]).toContain('0029_queue_lease_and_webhook_budget_hardening.sql');
+    expect(executed[28]).toContain('hopper_reap_expired_job_locks');
+    expect(executed[28]).toContain('hopper_job_dead_letters');
+    expect(executed[28]).toContain('hopper_begin_webhook_delivery');
     expect(executed[13]).toContain('ai_circuit_breakers');
     expect(executed[0]).toContain('CREATE TABLE IF NOT EXISTS organizations');
     expect(executed[1]).toContain('CREATE INDEX CONCURRENTLY IF NOT EXISTS');

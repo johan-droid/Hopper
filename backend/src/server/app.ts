@@ -27,7 +27,8 @@ import {
   sanitizePrototypeMiddleware,
   csrfOriginProtectionMiddleware,
 } from './middleware/request-hardening.js';
-import { errorHandlerMiddleware } from './middleware/error-handler.js';
+import { ApiError, errorHandlerMiddleware } from './middleware/error-handler.js';
+import { checkTenantRateLimit } from '../queue/coordination.js';
 import { createWebhooksRouter } from './routes/webhooks.js';
 import { createDiagnoseRouter } from './routes/diagnose.js';
 import { createDashboardRouter } from './routes/dashboard.js';
@@ -59,9 +60,20 @@ export interface RuntimeConfig {
   aiProvider: string;
   allowedOrigins: string[];
   warnings: string[];
+  requestBodyLimit: string;
 }
 
-const MANDATORY_PRODUCTION_ENV = ['DATABASE_URL', 'GITHUB_APP_WEBHOOK_SECRET'];
+const MANDATORY_PRODUCTION_ENV = [
+  'DATABASE_URL',
+  'GITHUB_APP_WEBHOOK_SECRET',
+  // Server-side envelope encryption for staged GitHub tokens. Without it the
+  // OAuth login would issue a session whose initial repository sync can never
+  // use a credential, so production refuses to boot instead of degrading.
+  'HOPPER_ENCRYPTION_KEY',
+  // The OAuth callback redirects browsers here; unset means a login dead-end on
+  // the API host instead of the product UI.
+  'FRONTEND_URL',
+];
 
 /**
  * Validate the runtime environment without terminating the process.
@@ -72,6 +84,17 @@ export function validateRuntimeConfig(): RuntimeConfig {
   const isProduction = process.env.NODE_ENV === 'production';
   const isTest = process.env.NODE_ENV === 'test';
   const warnings: string[] = [];
+  const requestBodyLimit = process.env.MAX_REQUEST_BODY?.trim() || '1mb';
+  const bodyLimitMatch = /^(\d+(?:\.\d+)?)(b|kb|mb)?$/i.exec(requestBodyLimit);
+  if (!bodyLimitMatch) {
+    throw new Error('[Hopper] MAX_REQUEST_BODY must be a byte size (for example 1mb)');
+  }
+  const bodyUnit = (bodyLimitMatch[2] || 'b').toLowerCase();
+  const bodyUnitMultiplier = bodyUnit === 'mb' ? 1024 * 1024 : bodyUnit === 'kb' ? 1024 : 1;
+  const bodyLimitBytes = Number(bodyLimitMatch[1]) * bodyUnitMultiplier;
+  if (!Number.isFinite(bodyLimitBytes) || bodyLimitBytes <= 0 || bodyLimitBytes > 10 * 1024 * 1024) {
+    throw new Error('[Hopper] MAX_REQUEST_BODY must be greater than 0 and no more than 10mb');
+  }
 
   if (isProduction) {
     for (const key of MANDATORY_PRODUCTION_ENV) {
@@ -159,7 +182,7 @@ export function validateRuntimeConfig(): RuntimeConfig {
     .map((origin) => origin.trim())
     .filter(Boolean);
 
-  return { isProduction, isTest, aiProvider, allowedOrigins, warnings };
+  return { isProduction, isTest, aiProvider, allowedOrigins, warnings, requestBodyLimit };
 }
 
 export interface CreateAppOptions {
@@ -192,9 +215,14 @@ export function createApp(options: CreateAppOptions = {}) {
 
   // CORS: strict allowlist in production, localhost-friendly elsewhere.
   app.use((req: Request, res: Response, next: NextFunction) => {
+    // Echoing a caller-supplied request id verbatim would let a client inject
+    // arbitrary correlation values (or a header-injection payload) into logs and
+    // responses, so only a bounded, structured value is honoured.
+    const incomingRequestId = req.headers['x-request-id'];
     const requestId =
-      (req.headers['x-request-id'] as string) ||
-      `hopper-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+      typeof incomingRequestId === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(incomingRequestId)
+        ? incomingRequestId
+        : `hopper-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
     res.setHeader('x-request-id', requestId);
 
     const origin = req.headers.origin as string | undefined;
@@ -261,7 +289,7 @@ export function createApp(options: CreateAppOptions = {}) {
   // Bounded request bodies; the raw buffer is retained for HMAC verification.
   // Attachment upload endpoints apply their own auth-gated 3 MB parser so 2 MB base64 images are accepted cleanly.
   const globalJsonParser = express.json({
-    limit: process.env.MAX_REQUEST_BODY || '1mb',
+    limit: config.requestBodyLimit,
     verify: (req: any, _res, buf) => {
       req.rawBody = buf;
     },
@@ -278,6 +306,30 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use(express.urlencoded({ extended: false, limit: '256kb' }));
   app.use(sanitizePrototypeMiddleware);
   app.use(csrfOriginProtectionMiddleware);
+
+  // Apply a shared per-client budget to every API mutation. Signed GitHub
+  // webhooks use their tenant-aware limiter; cron has its own shared secret.
+  app.use((req: Request, _res: Response, next: NextFunction) => {
+    if (
+      config.isTest && req.headers['x-enforce-rate-limit'] !== 'true'
+    ) return next();
+    if (
+      !req.path.startsWith('/api/') ||
+      !['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ||
+      req.path.startsWith('/api/webhooks/') ||
+      req.path.startsWith('/api/cron/')
+    ) return next();
+
+    void checkTenantRateLimit(`api-mutation:${req.ip || 'unknown'}`, 180, 60)
+      .then(({ allowed }) => {
+        if (!allowed) {
+          next(new ApiError(429, 'RATE_LIMIT_EXCEEDED', 'Too many changes in a short period. Please retry shortly.'));
+          return;
+        }
+        next();
+      })
+      .catch(() => next(new ApiError(503, 'RATE_LIMIT_UNAVAILABLE', 'Request protection is temporarily unavailable. Please retry shortly.')));
+  });
 
   // Repositories are stateless wrappers over the shared pool.
   const orgRepo = new OrganizationRepository();

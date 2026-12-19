@@ -8,6 +8,20 @@ describe('GitHub Authentication & Synchronization Engine', () => {
   let baseUrl: string;
   const repoRepo = new RepositoryRepository();
 
+  async function startOAuth(): Promise<{ state: string; cookie: string }> {
+    const res = await fetch(`${baseUrl}/api/auth/github?format=json`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as { state: string };
+    const setCookie = res.headers.get('set-cookie') || '';
+    expect(setCookie).toContain('hopper_oauth_state=');
+    expect(setCookie).toContain('HttpOnly');
+    expect(setCookie).toContain('SameSite=Lax');
+    return { state: data.state, cookie: setCookie.split(';')[0] };
+  }
+
   beforeAll(async () => {
     const app = createApp();
     server = app.listen(0, '127.0.0.1');
@@ -74,10 +88,14 @@ describe('GitHub Authentication & Synchronization Engine', () => {
   });
 
   it('handles GitHub OAuth callback with an HttpOnly session cookie and no token in JSON', async () => {
-    const res = await fetch(`${baseUrl}/api/auth/github/callback?code=mock_oauth_code_123&format=json`, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-    });
+    const { state, cookie } = await startOAuth();
+    const res = await fetch(
+      `${baseUrl}/api/auth/github/callback?code=mock_oauth_code_123&state=${encodeURIComponent(state)}&format=json`,
+      {
+        method: 'GET',
+        headers: { Accept: 'application/json', Cookie: cookie },
+      }
+    );
 
     expect(res.status).toBe(200);
     const data = (await res.json()) as any;
@@ -229,11 +247,15 @@ describe('GitHub Authentication & Synchronization Engine', () => {
     const { processGitHubSyncJob } = await import('../src/workers/processors/github-sync.processor.js');
     const pool = getDatabasePool();
 
+    const { state, cookie: oauthStateCookie } = await startOAuth();
     const t0 = performance.now();
-    const res = await fetch(`${baseUrl}/api/auth/github/callback?code=mock_oauth_fast_path&format=json`, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-    });
+    const res = await fetch(
+      `${baseUrl}/api/auth/github/callback?code=mock_oauth_fast_path&state=${encodeURIComponent(state)}&format=json`,
+      {
+        method: 'GET',
+        headers: { Accept: 'application/json', Cookie: oauthStateCookie },
+      }
+    );
     const callbackMs = performance.now() - t0;
 
     expect(res.status).toBe(200);
@@ -242,7 +264,12 @@ describe('GitHub Authentication & Synchronization Engine', () => {
     expect(data.sync?.status).toBe('queued');
     expect(callbackMs).toBeLessThan(1500);
 
-    const cookie = res.headers.get('set-cookie')?.split(';')[0] ?? '';
+    const cookie =
+      (res.headers.getSetCookie?.() ?? [res.headers.get('set-cookie') || ''])
+        .flatMap((header) => header.split(/,\s*(?=hopper_session=)/))
+        .find((header) => header.startsWith('hopper_session='))
+        ?.split(';')[0] ??
+      '';
     expect(cookie).toContain('hopper_session=');
 
     // Verify sync-status reports queued before worker runs

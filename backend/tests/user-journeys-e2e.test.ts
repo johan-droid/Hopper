@@ -353,11 +353,11 @@ AssertionError: expected status to equal 200, but got 401
 
     // 5. User B attempts to remove Owner: blocked (403 Forbidden)
     const memberARow = await pool.query(
-      'SELECT id FROM workspace_members WHERE workspace_id = $1 AND role = $2',
+      'SELECT user_id FROM workspace_members WHERE workspace_id = $1 AND role = $2',
       [workspaceId, 'owner']
     );
     const deleteOwnerRes = await fetch(
-      `http://127.0.0.1:${port}/api/workspaces/${workspaceId}/members/${memberARow.rows[0].id}`,
+      `http://127.0.0.1:${port}/api/workspaces/${workspaceId}/members/${memberARow.rows[0].user_id}`,
       {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${tokenUserB}` },

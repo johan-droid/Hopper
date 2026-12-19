@@ -39,17 +39,13 @@ export async function revokeJwtToken(
 
   cacheRevokedHash(hash, expMs);
 
-  try {
-    const db = getDatabaseExecutor();
-    await db.query(
-      `INSERT INTO hopper_revoked_tokens (token_hash, expires_at, revoked_by_profile_id)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (token_hash) DO NOTHING`,
-      [hash, new Date(expMs).toISOString(), revokedByProfileId || null]
-    );
-  } catch {
-    // Tolerates mocked/offline unit tests while still enforcing local instance revocation
-  }
+  const db = getDatabaseExecutor();
+  await db.query(
+    `INSERT INTO hopper_revoked_tokens (token_hash, expires_at, revoked_by_profile_id)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (token_hash) DO NOTHING`,
+    [hash, new Date(expMs).toISOString(), revokedByProfileId || null]
+  );
 }
 
 /**
@@ -67,21 +63,17 @@ export async function isJwtTokenRevoked(token: string): Promise<boolean> {
     localRevokedCache.delete(hash);
   }
 
-  try {
-    const db = getDatabaseExecutor();
-    const res = await db.query<{ token_hash: string; expires_at: string }>(
-      `SELECT token_hash, expires_at
-       FROM hopper_revoked_tokens
-       WHERE token_hash = $1 AND expires_at > NOW()
-       LIMIT 1`,
-      [hash]
-    );
-    if (res.rows.length > 0) {
-      cacheRevokedHash(hash, new Date(res.rows[0].expires_at).getTime());
-      return true;
-    }
-  } catch {
-    // Offline unit mocks without Postgres continue functioning cleanly
+  const db = getDatabaseExecutor();
+  const res = await db.query<{ token_hash: string; expires_at: string }>(
+    `SELECT token_hash, expires_at
+     FROM hopper_revoked_tokens
+     WHERE token_hash = $1 AND expires_at > NOW()
+     LIMIT 1`,
+    [hash]
+  );
+  if (res.rows.length > 0) {
+    cacheRevokedHash(hash, new Date(res.rows[0].expires_at).getTime());
+    return true;
   }
 
   return false;

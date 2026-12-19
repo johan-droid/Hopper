@@ -14,6 +14,7 @@ import {
   upsertPrStickyComment,
   STICKY_COMMENT_MARKER,
 } from '../src/lib/github/pr-reporter.js';
+import { GitHubApiClient } from '../src/lib/github/api-client.js';
 
 describe('GitHub App Authentication & RS256 JWT Engine', () => {
   let testPrivateKey: string;
@@ -73,6 +74,66 @@ describe('GitHub App Authentication & RS256 JWT Engine', () => {
     // Force refresh produces a new token
     const token3 = await getInstallationToken(12345, { forceRefresh: true });
     expect(token3).toContain('placeholder-github-installation-token:');
+  });
+
+  it('refreshes an installation token once on 401 and replays the request', async () => {
+    const seenAuthHeaders: string[] = [];
+    const fetchImpl = vi.fn(async (_url: any, init: any) => {
+      seenAuthHeaders.push(init?.headers?.Authorization ?? '');
+      if (seenAuthHeaders.length === 1) {
+        return new Response(JSON.stringify({ message: 'Bad credentials' }), {
+          status: 401,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+
+    const limiterStub = {
+      checkAdmission: async () => ({ allowed: true }),
+      recordResponse: async () => undefined,
+      recordSecondaryThrottle: async () => 0,
+    };
+    const client = new GitHubApiClient(limiterStub as any, { fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    const res = await client.request('https://api.github.com/repos/acme/service', {
+      headers: { Authorization: 'Bearer stale-installation-token' },
+      installationId: 424242,
+      skipRateLimit: true,
+    });
+
+    expect(res.status).toBe(200);
+    expect(seenAuthHeaders).toHaveLength(2);
+    expect(seenAuthHeaders[0]).toBe('Bearer stale-installation-token');
+    expect(seenAuthHeaders[1]).toMatch(/^Bearer\s+/);
+    expect(seenAuthHeaders[1]).not.toBe(seenAuthHeaders[0]);
+  });
+
+  it('does not loop when the refreshed token is still rejected with 401', async () => {
+    const fetchImpl = vi.fn(async () =>
+      new Response(JSON.stringify({ message: 'Bad credentials' }), {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      })
+    );
+    const limiterStub = {
+      checkAdmission: async () => ({ allowed: true }),
+      recordResponse: async () => undefined,
+      recordSecondaryThrottle: async () => 0,
+    };
+    const client = new GitHubApiClient(limiterStub as any, { fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    await expect(
+      client.request('https://api.github.com/repos/acme/service', {
+        headers: { Authorization: 'Bearer stale-installation-token' },
+        installationId: 424243,
+        skipRateLimit: true,
+      })
+    ).rejects.toMatchObject({ status: 401 });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
   it('streams job log text and bounds memory to O(1) buffer size', async () => {

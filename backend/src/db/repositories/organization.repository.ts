@@ -45,16 +45,16 @@ export class OrganizationRepository {
     return res.rows;
   }
 
-  async linkWorkspace(orgId: string, workspaceId: string): Promise<Organization> {
+  async linkWorkspace(orgId: string, workspaceId: string, expectedWorkspaceId: string | null): Promise<Organization> {
     const sql = `
       UPDATE organizations
       SET workspace_id = $2, updated_at = NOW()
-      WHERE id = $1
+      WHERE id = $1 AND workspace_id IS NOT DISTINCT FROM $3
       RETURNING *;
     `;
-    const res = await this.db.query<Organization>(sql, [orgId, workspaceId]);
+    const res = await this.db.query<Organization>(sql, [orgId, workspaceId, expectedWorkspaceId]);
     if (!res.rows[0]) {
-      throw new Error(`Organization with id ${orgId} not found`);
+      throw new Error(`Organization with id ${orgId} was removed or changed during workspace linking`);
     }
 
     // Also update all existing repositories for this organization to link to this workspace
@@ -87,7 +87,7 @@ export class OrganizationRepository {
         installation_status = EXCLUDED.installation_status,
         permissions = COALESCE(EXCLUDED.permissions, organizations.permissions),
         repository_selection = COALESCE(EXCLUDED.repository_selection, organizations.repository_selection),
-        workspace_id = COALESCE(EXCLUDED.workspace_id, organizations.workspace_id),
+        workspace_id = COALESCE(organizations.workspace_id, EXCLUDED.workspace_id),
         updated_at = NOW()
       RETURNING *;
     `;
@@ -122,7 +122,7 @@ export class OrganizationRepository {
           DO UPDATE SET
             github_account_login = EXCLUDED.github_account_login,
             github_account_type = EXCLUDED.github_account_type,
-            workspace_id = COALESCE(EXCLUDED.workspace_id, organizations.workspace_id),
+            workspace_id = COALESCE(organizations.workspace_id, EXCLUDED.workspace_id),
             updated_at = NOW()
           RETURNING *;
         `;

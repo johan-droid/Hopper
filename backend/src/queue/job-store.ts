@@ -74,9 +74,15 @@ export interface FailOptions {
 export interface JobStore {
   enqueue(input: EnqueueInput): Promise<EnqueueResult>;
   claim(options: ClaimOptions): Promise<QueuedJob[]>;
-  complete(id: string, result: unknown): Promise<void>;
-  fail(id: string, options: FailOptions): Promise<{ dead: boolean; attempts: number }>;
+  complete(id: string, result: unknown, workerId?: string): Promise<void>;
+  fail(
+    id: string,
+    options: FailOptions,
+    workerId?: string
+  ): Promise<{ dead: boolean; attempts: number }>;
   retry(id: string, delaySeconds: number, reason: string): Promise<void>;
+  /** Extends the processing lease of a job still owned by `workerId`. */
+  renewLease(id: string, workerId: string, lockSeconds: number): Promise<boolean>;
   reapExpired(): Promise<number>;
   metrics(): Promise<QueueMetrics>;
   deadLetterCount(): Promise<number>;
@@ -89,6 +95,20 @@ const MAX_BACKOFF_SECONDS = 900;
 export function computeBackoffSeconds(attempts: number): number {
   const exponential = BASE_BACKOFF_SECONDS * Math.pow(2, Math.max(0, attempts - 1));
   return Math.min(exponential, MAX_BACKOFF_SECONDS);
+}
+
+/**
+ * Exponential backoff plus bounded positive jitter so a burst of failed jobs
+ * does not retry in lockstep. The jitter stays within the hard ceiling.
+ */
+export function computeBackoffWithJitter(
+  attempts: number,
+  random: () => number = Math.random
+): number {
+  const base = computeBackoffSeconds(attempts);
+  const jitterSpan = Math.max(0, Math.floor(base * 0.2));
+  const jitter = jitterSpan > 0 ? Math.floor(random() * (jitterSpan + 1)) : 0;
+  return Math.min(MAX_BACKOFF_SECONDS, base + jitter);
 }
 
 /**
@@ -157,7 +177,13 @@ export class PostgresJobStore implements JobStore {
     return res.rows.map((row) => this.mapRow(row));
   }
 
-  async complete(id: string, result: unknown): Promise<void> {
+  async complete(id: string, result: unknown, workerId?: string): Promise<void> {
+    const params: unknown[] = [id, JSON.stringify(result ?? {})];
+    let ownershipClause = '';
+    if (workerId) {
+      params.push(workerId);
+      ownershipClause = ` AND status = 'processing' AND locked_by = $3`;
+    }
     await this.db.query(
       `UPDATE hopper_job_queue
        SET status = 'completed',
@@ -167,15 +193,19 @@ export class PostgresJobStore implements JobStore {
            locked_at = NULL,
            locked_by = NULL,
            lock_expires_at = NULL
-       WHERE id = $1`,
-      [id, JSON.stringify(result ?? {})]
+       WHERE id = $1${ownershipClause}`,
+      params
     );
   }
 
-  async fail(id: string, options: FailOptions): Promise<{ dead: boolean; attempts: number }> {
+  async fail(
+    id: string,
+    options: FailOptions,
+    workerId?: string
+  ): Promise<{ dead: boolean; attempts: number }> {
     const res = await this.db.query<any>(
       `SELECT attempts, max_attempts, queue_name, job_type, idempotency_key,
-              payload, org_login, repo_full_name
+              payload, org_login, repo_full_name, status, locked_by
        FROM hopper_job_queue WHERE id = $1`,
       [id]
     );
@@ -185,11 +215,20 @@ export class PostgresJobStore implements JobStore {
       return { dead: false, attempts: 0 };
     }
 
+    // Fencing: a worker whose lease expired and was reclaimed must not touch
+    // the row another worker now owns.
+    if (
+      workerId !== undefined &&
+      (row.status !== 'processing' || row.locked_by !== workerId)
+    ) {
+      return { dead: false, attempts: Number(row.attempts) };
+    }
+
     const attempts = Number(row.attempts);
     const maxAttempts = options.maxAttempts ?? Number(row.max_attempts) ?? DEFAULT_MAX_ATTEMPTS;
     const isDead = attempts >= maxAttempts;
     const delaySeconds =
-      options.delaySeconds ?? computeBackoffSeconds(attempts);
+      options.delaySeconds ?? computeBackoffWithJitter(attempts);
 
     if (options.delaySeconds !== undefined && attempts >= maxAttempts) {
       // Explicit retry requests still respect the attempt ceiling.
@@ -251,6 +290,19 @@ export class PostgresJobStore implements JobStore {
     );
   }
 
+  async renewLease(id: string, workerId: string, lockSeconds: number): Promise<boolean> {
+    const res = await this.db.query(
+      `UPDATE hopper_job_queue
+          SET lock_expires_at = NOW() + make_interval(secs => GREATEST(30, $3)),
+              updated_at = NOW()
+        WHERE id = $1
+          AND status = 'processing'
+          AND locked_by = $2`,
+      [id, workerId, lockSeconds]
+    );
+    return (res.rowCount ?? 0) > 0;
+  }
+
   async reapExpired(): Promise<number> {
     const res = await this.db.query<{ hopper_reap_expired_job_locks: number }>(
       `SELECT hopper_reap_expired_job_locks(200) AS hopper_reap_expired_job_locks`
@@ -303,6 +355,7 @@ interface MemoryJob extends QueuedJob {
   status: 'pending' | 'processing' | 'completed' | 'failed' | 'dead';
   availableAt: number;
   lockExpiresAt?: number;
+  lockedBy?: string;
   lastError?: string;
   result?: unknown;
 }
@@ -359,6 +412,7 @@ export class InMemoryJobStore implements JobStore {
 
       job.status = 'processing';
       job.attempts += 1;
+      job.lockedBy = options.workerId;
       job.lockExpiresAt = now + (options.lockSeconds ?? 240) * 1000;
       claimed.push({ ...job });
     }
@@ -366,23 +420,34 @@ export class InMemoryJobStore implements JobStore {
     return claimed;
   }
 
-  async complete(id: string, result: unknown): Promise<void> {
+  async complete(id: string, result: unknown, workerId?: string): Promise<void> {
     const job = this.jobs.get(id);
     if (!job) return;
+    if (workerId && (job.status !== 'processing' || job.lockedBy !== workerId)) return;
     job.status = 'completed';
     job.result = result;
     job.lockExpiresAt = undefined;
+    job.lockedBy = undefined;
   }
 
-  async fail(id: string, options: FailOptions): Promise<{ dead: boolean; attempts: number }> {
+  async fail(
+    id: string,
+    options: FailOptions,
+    workerId?: string
+  ): Promise<{ dead: boolean; attempts: number }> {
     const job = this.jobs.get(id);
     if (!job) return { dead: false, attempts: 0 };
+    if (workerId && (job.status !== 'processing' || job.lockedBy !== workerId)) {
+      return { dead: false, attempts: job.attempts };
+    }
 
     const dead = job.attempts >= (options.maxAttempts ?? job.maxAttempts);
     job.status = dead ? 'dead' : 'failed';
     job.lastError = options.error;
-    job.availableAt = Date.now() + (options.delaySeconds ?? computeBackoffSeconds(job.attempts)) * 1000;
+    job.availableAt =
+      Date.now() + (options.delaySeconds ?? computeBackoffWithJitter(job.attempts)) * 1000;
     job.lockExpiresAt = undefined;
+    job.lockedBy = undefined;
     return { dead, attempts: job.attempts };
   }
 
@@ -394,6 +459,14 @@ export class InMemoryJobStore implements JobStore {
     job.lastError = reason;
     job.availableAt = Date.now() + delaySeconds * 1000;
     job.lockExpiresAt = undefined;
+    job.lockedBy = undefined;
+  }
+
+  async renewLease(id: string, workerId: string, lockSeconds: number): Promise<boolean> {
+    const job = this.jobs.get(id);
+    if (!job || job.status !== 'processing' || job.lockedBy !== workerId) return false;
+    job.lockExpiresAt = Date.now() + Math.max(30, lockSeconds) * 1000;
+    return true;
   }
 
   async reapExpired(): Promise<number> {
@@ -405,6 +478,7 @@ export class InMemoryJobStore implements JobStore {
       job.status = job.attempts >= job.maxAttempts ? 'dead' : 'failed';
       job.availableAt = now;
       job.lockExpiresAt = undefined;
+      job.lockedBy = undefined;
       reaped++;
     }
     return reaped;

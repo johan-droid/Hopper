@@ -201,6 +201,28 @@ describe('Webhook delivery state machine (PostgreSQL)', () => {
     expect(await coordination.completeWebhookDelivery(id, crashed.leaseToken!)).toBe(false);
     expect(await coordination.completeWebhookDelivery(id, takeover.leaseToken!)).toBe(true);
   });
+
+  it('dead-letters an expired processing lease whose attempt budget is spent', async () => {
+    const id = `${PG_DELIVERY_PREFIX}expired-budget`;
+    const claim = await coordination.beginWebhookDelivery(id, { leaseSeconds: 60, maxAttempts: 1 });
+    expect(claim.accepted).toBe(true);
+
+    await query(
+      "UPDATE hopper_webhook_deliveries SET lease_expires_at = NOW() - INTERVAL '1 minute' WHERE delivery_id = $1",
+      [id]
+    );
+
+    const replay = await coordination.beginWebhookDelivery(id, { maxAttempts: 1 });
+    expect(replay.accepted).toBe(false);
+    expect(replay.state).toBe('dead_lettered');
+
+    const row = await query<{ state: string; lease_token: string | null }>(
+      'SELECT state, lease_token FROM hopper_webhook_deliveries WHERE delivery_id = $1',
+      [id]
+    );
+    expect(row.rows[0].state).toBe('dead_lettered');
+    expect(row.rows[0].lease_token).toBeNull();
+  });
 });
 
 describe('Webhook route replay safety', () => {

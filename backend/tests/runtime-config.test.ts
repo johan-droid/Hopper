@@ -8,6 +8,8 @@ const ENV_KEYS = [
   'GITHUB_APP_PRIVATE_KEY',
   'JWT_SECRET',
   'CORS_ALLOWED_ORIGINS',
+  'HOPPER_ENCRYPTION_KEY',
+  'FRONTEND_URL',
   'AI_PROVIDER',
   'GROQ_API_KEY',
   'NVIDIA_NIM_API_KEY',
@@ -25,6 +27,8 @@ function setProductionEnv(overrides: Partial<Record<(typeof ENV_KEYS)[number], s
   process.env.GITHUB_APP_PRIVATE_KEY = '-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----';
   process.env.JWT_SECRET = 'jwt-secret-value';
   process.env.CORS_ALLOWED_ORIGINS = 'https://app.hopper.example';
+  process.env.HOPPER_ENCRYPTION_KEY = 'fixture-encryption-key-32-bytes-minimum';
+  process.env.FRONTEND_URL = 'https://app.hopper.example';
   delete process.env.GROQ_API_KEY;
   delete process.env.NVIDIA_NIM_API_KEY;
   delete process.env.ANTHROPIC_API_KEY;

@@ -12,6 +12,7 @@ import { UserProfileRepository } from '../../db/repositories/user-profile.reposi
 import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../middleware/error-handler.js';
 import { checkTenantRateLimit } from '../../queue/coordination.js';
+import { ensureActiveWorkspace } from '../../lib/workspaces/active-workspace.js';
 import { recordTelemetryEvent } from '../../lib/telemetry/event-recorder.js';
 
 export function createDiagnoseRouter(
@@ -137,10 +138,17 @@ export function createDiagnoseRouter(
         slicedLogSnippet: sliced.cleanedSnippet,
       });
 
+      let telemetryWorkspaceId: string | null = null;
+      if (req.userProfileId) {
+        const profile = await userProfileRepo.findById(req.userProfileId);
+        if (profile) {
+          telemetryWorkspaceId = (
+            await ensureActiveWorkspace(workspaceRepo, userProfileRepo, profile)
+          ).currentWorkspace.id;
+        }
+      }
       await recordTelemetryEvent({
-        workspaceId: req.userProfileId
-          ? (await userProfileRepo.findById(req.userProfileId))?.current_workspace_id
-          : null,
+        workspaceId: telemetryWorkspaceId,
         eventName: 'diagnosis.adhoc_executed',
         category: 'ai',
         status: diagnosis.telemetry?.isFallback ? 'fallback' : 'ok',

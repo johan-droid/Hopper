@@ -5,7 +5,6 @@ import { createServer } from '../src/server/index.js';
 import { DEFAULT_DEV_JWT_SECRET } from '../src/server/middleware/auth.js';
 import { getDatabasePool } from '../src/db/client.js';
 import { errorHandlerMiddleware } from '../src/server/middleware/error-handler.js';
-import { generateSignedOAuthState } from '../src/lib/github/user-auth.js';
 import {
   assertSafeOutboundUrl,
   isPrivateOrReservedIp,
@@ -104,26 +103,39 @@ describe('OWASP ASVS 5.0.0 Level 2 Security Hardening Suite', () => {
     });
 
     it('rejects tampered OAuth state and blocks single-use state replay', async () => {
-      const validState = generateSignedOAuthState();
+      const startRes = await fetch(`${baseUrl}/api/auth/github?format=json`, {
+        headers: { Accept: 'application/json' },
+      });
+      expect(startRes.status).toBe(200);
+      const { state: validState } = (await startRes.json()) as { state: string };
+      const stateCookie = (startRes.headers.get('set-cookie') || '').split(';')[0];
+      expect(stateCookie).toContain('hopper_oauth_state=');
+
+      // Missing browser-bound state cookie rejected even with a valid signature
+      const noCookieRes = await fetch(
+        `${baseUrl}/api/auth/github/callback?code=mock_code_1&state=${encodeURIComponent(validState)}&format=json`,
+        { headers: { Accept: 'application/json' } }
+      );
+      expect(noCookieRes.status).toBe(401);
 
       // Tampered state rejected
       const tamperedRes = await fetch(
         `${baseUrl}/api/auth/github/callback?code=mock_code_1&state=${encodeURIComponent(validState + 'x')}&format=json`,
-        { headers: { Accept: 'application/json' } }
+        { headers: { Accept: 'application/json', Cookie: stateCookie } }
       );
       expect(tamperedRes.status).toBe(401);
 
       // First valid callback succeeds
       const firstRes = await fetch(
         `${baseUrl}/api/auth/github/callback?code=mock_code_1&state=${encodeURIComponent(validState)}&format=json`,
-        { headers: { Accept: 'application/json' } }
+        { headers: { Accept: 'application/json', Cookie: stateCookie } }
       );
       expect(firstRes.status).toBe(200);
 
       // Second replay of identical state rejected
       const replayRes = await fetch(
         `${baseUrl}/api/auth/github/callback?code=mock_code_2&state=${encodeURIComponent(validState)}&format=json`,
-        { headers: { Accept: 'application/json' } }
+        { headers: { Accept: 'application/json', Cookie: stateCookie } }
       );
       expect(replayRes.status).toBe(401);
       const replayJson = (await replayRes.json()) as any;

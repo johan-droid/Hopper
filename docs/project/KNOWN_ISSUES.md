@@ -1,5 +1,19 @@
 # Hopper — Known Issues & Technical Debt Register (KNOWN_ISSUES.md)
 
+## ISSUE-041: Wave 2 Queue, Ownership & GitHub Integration Hardening
+
+- **Status:** **RESOLVED** (2026-12-20).
+- **Scope:** `workspace.repository.ts`, `routes/workspaces.ts`, `queue/job-store.ts`, `queue/consumer.ts`, `lib/github/api-client.ts`, `lib/github/sync-service.ts`, migration `0029_queue_lease_and_webhook_budget_hardening.sql`.
+- **Resolution:**
+  1. **Atomic last-owner invariant:** owner demotion/removal runs in one transaction under a per-workspace advisory lock; when the explicit owner is demoted or removed, ownership transfers to a remaining owner, and concurrent demotion/removal of the last two owners returns `200` + `409` with one owner retained.
+  2. **Queue leases:** workers renew the processing lease while a job is in flight, `complete`/`fail` are fenced by `locked_by`, retry backoff adds bounded jitter, and reaped locks at max attempts are inserted into `hopper_job_dead_letters` (migration `0029`).
+  3. **Webhook delivery leases:** expired or retryable rows at the attempt budget now transition to `dead_lettered` instead of being re-claimed beyond budget (migration `0029`).
+  4. **GitHub installation tokens:** a `401` triggers one forced token refresh and replay; a second `401` fails fast.
+  5. **Tenant isolation on sync:** organization/repository upserts keep the first linked workspace (`COALESCE(existing, incoming)`) and sync assigns repositories to the owning organization's workspace, so one tenant's sync cannot reassign another tenant's GitHub resources.
+- **Verification:** `npm --prefix backend run lint`, `npm run build`, `npm run test:frontend` (9 files / 75 tests), full backend suite 64 files / 459 tests (0 failures/skips/unhandled), including `workspace-owner-invariant.test.ts`, `queue.test.ts`, `queue-job-store-postgres.test.ts`, `webhook-delivery-state.test.ts`, and `github-integration.test.ts`.
+
+---
+
 ## ISSUE-038: Flakiness Recency Is Limited by Aggregate Persistence
 
 - **Status:** Resolved with a documented data limitation (2026-12-17).
@@ -79,6 +93,7 @@
 | **ISSUE-039** | MEDIUM | CI Pipeline | Batch 2 regression hardening (rate limiter, redirect credentials/SSRF, log capture, PR escaping, permanent vs transient queue errors) | **RESOLVED** | Atomic limiter upsert, required delivery IDs, per-hop redirect validation + credential stripping, bounded head/tail log capture, escaped/bounded PR comments, permanent errors dead-lettered; see §ISSUE-039 |
 | **ISSUE-040** | HIGH | AI Gateway | Batch 3 AI gateway hardening (quota ownership, concurrent ledger integrity, retry/secret safety, breaker/bulkhead, explicit fallback telemetry, orchestration bounds) | **RESOLVED** | Typed `QuotaManager` boundary + row-locked `AiBudgetController` + `finally` reconciliation; strict retry classification; abort/bounded response/redaction; bounded half-open probes + bulkhead `finally`; explicit fallback metadata; shared grounding + registry prompt budgets + hard orchestration bounds; see §ISSUE-040 |
 | **ISSUE-041** | MEDIUM | Security / CI | Mock/dev credential literals in source, templates, workflows, and fixtures; stale landing Playwright snapshots failed CI E2E | **RESOLVED** | Replaced literals with explicit placeholders or runtime-constructed fixtures, centralized synthetic GitHub token helpers, synchronized dev JWT placeholder across CI/auth/tests, relaxed provider mock detection to reject `placeholder`, fixed secret-scanner undefined branch, and refreshed landing visual baselines. Verified lint, backend 63/444, frontend 9/75, build, Playwright 146 passed / 4 skipped, lifecycle 8/8, scanner + gitleaks clean |
+| **ISSUE-042** | HIGH | Security / API | Wave 1 hardening: middleware ordering, session revocation, tenant IDOR/RBAC escalation, unlinked-org linking, raw-body webhook HMAC/replay | **RESOLVED** | UUID `sub` enforcement, fail-closed revocation, cookie-bound single-use OAuth state, cookie-only callback, production-retired public token login, membership-checked workspace switching, unlinked-org 403, optimistic org-link 409, RBAC role-escalation 403 + last-owner 409, raw-body HMAC-before-lease with replay dedup for ignored events, structured scrubbed errors; verified lint + backend 63 files / 448 tests |
 | **LIMIT-009** | LOW | AI Gateway | Pre-registered non-diagnosis tasks and inert `organizations.plan` column | **ACTIVE** | `task-registry.ts` retains 8 pre-registered contract-taxonomy tasks not wired to services (`failure.diagnose` and `ai.repair_output` are wired); `organizations.plan` remains inert `'free'`. Quarantined with comments; wire or prune when consumers are added |
 | **LIMIT-001** | LOW | Deployment | Vercel Hobby cron jitter and 15-minute minimum cadence | **ACTIVE** | `schedules.queue-drain` runs `POST /api/cron/queue-drain` every 15 minutes (`*/15 * * * *`); no live production invocation is verified without credentials |
 | **LIMIT-002** | LOW | Queue | PostgreSQL Outbox Dead-Letter Inspection | **RESOLVED** | Dead-letter table `hopper_job_dead_letters` + retry/dead-letter transitions verified in `queue-lifecycle.test.ts` |

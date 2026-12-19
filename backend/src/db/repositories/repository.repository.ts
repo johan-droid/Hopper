@@ -53,7 +53,7 @@ export class RepositoryRepository {
         full_name = EXCLUDED.full_name,
         default_branch = EXCLUDED.default_branch,
         is_active = EXCLUDED.is_active,
-        workspace_id = COALESCE(EXCLUDED.workspace_id, repositories.workspace_id)
+        workspace_id = COALESCE(repositories.workspace_id, EXCLUDED.workspace_id)
       RETURNING *;
     `;
 

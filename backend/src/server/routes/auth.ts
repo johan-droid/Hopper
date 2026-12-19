@@ -25,8 +25,9 @@ import { WorkspaceRepository } from '../../db/repositories/workspace.repository.
 import { OrganizationRepository } from '../../db/repositories/organization.repository.js';
 import { RepositoryRepository } from '../../db/repositories/repository.repository.js';
 import { WorkspaceSyncRepository } from '../../db/repositories/workspace-sync.repository.js';
-import { extractAuthToken, optionalAuth, requireAuth, verifyJwtToken } from '../middleware/auth.js';
+import { extractAuthToken, optionalAuth, requireAuth, verifyJwtToken, UUID_SUBJECT_PATTERN } from '../middleware/auth.js';
 import { canAccessWorkspace, UUID_REGEX } from '../middleware/tenant-access.js';
+import { ensureActiveWorkspace } from '../../lib/workspaces/active-workspace.js';
 import { ApiError } from '../middleware/error-handler.js';
 import { checkTenantRateLimit, claimWebhookDelivery } from '../../queue/coordination.js';
 import { enqueueGitHubSyncJob } from '../../queue/ci-queue.js';
@@ -39,7 +40,12 @@ async function enforceAuthRateLimit(req: Request, bucket: string, maxRequests: n
   if (!enforce) return;
 
   const clientKey = `auth:${bucket}:${req.ip || 'unknown'}`;
-  const { allowed } = await checkTenantRateLimit(clientKey, maxRequests, 60);
+  let allowed: boolean;
+  try {
+    ({ allowed } = await checkTenantRateLimit(clientKey, maxRequests, 60));
+  } catch {
+    throw new ApiError(503, 'RATE_LIMIT_UNAVAILABLE', 'Request protection is temporarily unavailable. Please retry shortly.');
+  }
   if (!allowed) {
     await recordTelemetryEvent({
       eventName: 'security.auth_rate_limited',
@@ -52,8 +58,24 @@ async function enforceAuthRateLimit(req: Request, bucket: string, maxRequests: n
   }
 }
 
-// In-memory OAuth state cache (10 min expiry)
-const oauthStateCache = new Set<string>();
+const OAUTH_STATE_COOKIE = 'hopper_oauth_state';
+const OAUTH_STATE_COOKIE_MAX_AGE_MS = 10 * 60 * 1000;
+
+function constantTimeStringEqual(left: string, right: string): boolean {
+  const leftBuffer = Buffer.from(left);
+  const rightBuffer = Buffer.from(right);
+  return leftBuffer.length === rightBuffer.length && crypto.timingSafeEqual(leftBuffer, rightBuffer);
+}
+
+function readCookie(req: Request, name: string): string | null {
+  const match = req.headers.cookie?.match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`));
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+}
 
 export function createAuthRouter(
   userProfileRepo: UserProfileRepository = new UserProfileRepository(),
@@ -63,7 +85,8 @@ export function createAuthRouter(
   syncStateRepo: WorkspaceSyncRepository = new WorkspaceSyncRepository()
 ): Router {
   const router = Router();
-  const auth = requireAuth(userProfileRepo);
+  const auth = requireAuth(userProfileRepo, workspaceRepo);
+  const syncAuth = requireAuth(userProfileRepo, workspaceRepo, { autoProvisionProfile: false });
   const syncService = new GitHubSyncService(orgRepo, repoRepo, workspaceRepo, userProfileRepo);
 
   const stageAndEnqueueGitHubSync = async (params: {
@@ -117,20 +140,26 @@ export function createAuthRouter(
    * GET /api/auth/github
    * Initiates GitHub OAuth flow.
    */
-  router.get('/github', (req: Request, res: Response) => {
-    const state = generateSignedOAuthState();
-    oauthStateCache.add(state);
-    setTimeout(() => oauthStateCache.delete(state), 10 * 60 * 1000);
+  router.get('/github', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await enforceAuthRateLimit(req, 'oauth_start', 30);
+      const state = generateSignedOAuthState();
+      res.cookie(OAUTH_STATE_COOKIE, state, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/api/auth/github/callback',
+        maxAge: OAUTH_STATE_COOKIE_MAX_AGE_MS,
+      });
 
-    // redirect_uri is never accepted from the client: GitHub validates it against
-    // the registered callback URL for the OAuth app, and a client-supplied value
-    // opens a prefix-match open-redirect surface.
-    const authUrl = getGitHubOAuthUrl(state);
-
-    if (req.headers.accept?.includes('application/json') || req.query.format === 'json') {
-      res.json({ url: authUrl, state });
-    } else {
-      res.redirect(authUrl);
+      const authUrl = getGitHubOAuthUrl(state);
+      if (req.headers.accept?.includes('application/json') || req.query.format === 'json') {
+        res.json({ url: authUrl, state });
+      } else {
+        res.redirect(authUrl);
+      }
+    } catch (err) {
+      next(err);
     }
   });
 
@@ -158,42 +187,44 @@ export function createAuthRouter(
 
       const code = req.query.code as string;
       const state = req.query.state as string;
+      const stateCookie = readCookie(req, OAUTH_STATE_COOKIE);
+      res.clearCookie(OAUTH_STATE_COOKIE, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/api/auth/github/callback',
+      });
 
       if (!code) {
         throw ApiError.badRequest('Missing GitHub authorization code');
       }
 
-      // Verify signed state in all non-test environments OR whenever a state parameter is supplied
-      const requireState = process.env.NODE_ENV !== 'test' || Boolean(state);
-      if (requireState) {
-        const isStateValid = Boolean(
-          state && (verifySignedOAuthState(state) || oauthStateCache.has(state))
-        );
-        if (!isStateValid) {
-          await recordTelemetryEvent({
-            eventName: 'security.oauth_state_invalid',
-            category: 'security',
-            status: 'rejected',
-            requestId: req.headers['x-request-id'] as string | undefined,
-          });
-          throw ApiError.unauthorized('Invalid, expired, or tampered OAuth state parameter');
-        }
-
-        // Single-use claim prevents replaying a valid signed state within its 10m TTL
-        const stateHash = crypto.createHash('sha256').update(state).digest('hex');
-        const singleUseClaim = await claimWebhookDelivery(`oauth_state:${stateHash}`, 600);
-        if (!singleUseClaim) {
-          await recordTelemetryEvent({
-            eventName: 'security.oauth_state_replay',
-            category: 'security',
-            status: 'rejected',
-            requestId: req.headers['x-request-id'] as string | undefined,
-          });
-          throw ApiError.unauthorized('OAuth state parameter has already been consumed');
-        }
+      if (
+        !state ||
+        !stateCookie ||
+        !constantTimeStringEqual(state, stateCookie) ||
+        !verifySignedOAuthState(state)
+      ) {
+        await recordTelemetryEvent({
+          eventName: 'security.oauth_state_invalid',
+          category: 'security',
+          status: 'rejected',
+          requestId: req.headers['x-request-id'] as string | undefined,
+        });
+        throw ApiError.unauthorized('Invalid, expired, or browser-unbound OAuth state parameter');
       }
-      if (state && oauthStateCache.has(state)) {
-        oauthStateCache.delete(state);
+
+      // A durable single-use claim prevents replay across serverless instances.
+      const stateHash = crypto.createHash('sha256').update(state).digest('hex');
+      const singleUseClaim = await claimWebhookDelivery(`oauth_state:${stateHash}`, 600);
+      if (!singleUseClaim) {
+        await recordTelemetryEvent({
+          eventName: 'security.oauth_state_replay',
+          category: 'security',
+          status: 'rejected',
+          requestId: req.headers['x-request-id'] as string | undefined,
+        });
+        throw ApiError.unauthorized('OAuth state parameter has already been consumed');
       }
 
       // 1. Exchange code for access token
@@ -216,28 +247,12 @@ export function createAuthRouter(
         fullName: ghUser.name,
         avatarUrl: ghUser.avatarUrl,
         bio: ghUser.company || undefined,
-        role: 'developer',
       });
 
-      // 4. Resolve or create default personal workspace
-      const userWorkspaces = await workspaceRepo.listByUserId(profile.id);
-      let activeWorkspaceId = profile.current_workspace_id;
-
-      if (!activeWorkspaceId || !userWorkspaces.some((w) => w.id === activeWorkspaceId)) {
-        if (userWorkspaces.length > 0) {
-          activeWorkspaceId = userWorkspaces[0].id;
-        } else {
-          const newWs = await workspaceRepo.create({
-            name: `${ghUser.login}'s Workspace`,
-            type: 'personal',
-            ownerId: profile.id,
-            description: `Default personal workspace for @${ghUser.login}`,
-            isPublic: false,
-          });
-          activeWorkspaceId = newWs.id;
-        }
-        await userProfileRepo.updateCurrentWorkspace(profile.id, activeWorkspaceId);
-      }
+      // 4. Resolve or create the default personal workspace (idempotent; also
+      // repairs a stale active-workspace preference left by a deleted tenant)
+      const { currentWorkspace } = await ensureActiveWorkspace(workspaceRepo, userProfileRepo, profile);
+      const activeWorkspaceId = currentWorkspace.id;
 
       // 5. Mint Hopper Session Token encoding verified user identity (no leaked provider token)
       const token = createSessionToken(ghUser, userUuid, profile.id, activeWorkspaceId);
@@ -290,10 +305,9 @@ export function createAuthRouter(
       }
       const frontendUrl = (process.env.FRONTEND_URL || '').replace(/\/$/, '');
       const rawMessage = err instanceof Error ? err.message : 'GitHub authorization failed';
-      const safeDescription = rawMessage.slice(0, 200);
       const errorCode = err instanceof ApiError ? err.code : 'oauth_callback_failed';
       res.redirect(
-        `${frontendUrl}/login?error=${encodeURIComponent(errorCode)}&error_description=${encodeURIComponent(safeDescription)}`
+        `${frontendUrl}/login?error=${encodeURIComponent(errorCode)}&error_description=${encodeURIComponent(process.env.NODE_ENV === 'production' ? 'GitHub authorization failed. Please retry.' : rawMessage.slice(0, 200))}`
       );
     }
   });
@@ -305,14 +319,19 @@ export function createAuthRouter(
    */
   router.post('/github/token', async (req: Request, res: Response, next: NextFunction) => {
     try {
+      await enforceAuthRateLimit(req, 'token_login', 20);
       if (process.env.NODE_ENV === 'production') {
         const internalKey = process.env.INTERNAL_SERVICE_KEY;
-        const isInternal = Boolean(internalKey && req.headers['x-hopper-internal-auth'] === internalKey);
+        const providedKey = req.headers['x-hopper-internal-auth'];
+        const isInternal = Boolean(
+          internalKey &&
+            typeof providedKey === 'string' &&
+            constantTimeStringEqual(providedKey, internalKey)
+        );
         if (!isInternal) {
           throw ApiError.forbidden('Public Personal Access Token login is retired. Please authenticate via GitHub OAuth.');
         }
       }
-      await enforceAuthRateLimit(req, 'token_login', 20);
 
       const { token: ghToken } = req.body;
 
@@ -336,28 +355,11 @@ export function createAuthRouter(
         fullName: ghUser.name,
         avatarUrl: ghUser.avatarUrl,
         bio: ghUser.company || undefined,
-        role: 'developer',
       });
 
-      // 3. Resolve or create default personal workspace
-      const userWorkspaces = await workspaceRepo.listByUserId(profile.id);
-      let activeWorkspaceId = profile.current_workspace_id;
-
-      if (!activeWorkspaceId || !userWorkspaces.some((w) => w.id === activeWorkspaceId)) {
-        if (userWorkspaces.length > 0) {
-          activeWorkspaceId = userWorkspaces[0].id;
-        } else {
-          const newWs = await workspaceRepo.create({
-            name: `${ghUser.login}'s Workspace`,
-            type: 'personal',
-            ownerId: profile.id,
-            description: `Default personal workspace for @${ghUser.login}`,
-            isPublic: false,
-          });
-          activeWorkspaceId = newWs.id;
-        }
-        await userProfileRepo.updateCurrentWorkspace(profile.id, activeWorkspaceId);
-      }
+      // 3. Resolve or create the default personal workspace (idempotent)
+      const { currentWorkspace } = await ensureActiveWorkspace(workspaceRepo, userProfileRepo, profile);
+      const activeWorkspaceId = currentWorkspace.id;
 
       // 4. Mint Hopper Session JWT (no leaked provider credentials)
       const sessionToken = createSessionToken(ghUser, userUuid, profile.id, activeWorkspaceId);
@@ -395,38 +397,62 @@ export function createAuthRouter(
   /**
    * POST /api/auth/logout
    * Invalidates session cookie and revokes active JWT server-side.
+   *
+   * The cookie is always cleared — a client that asked to log out must never be
+   * left holding a session cookie — while the durable revocation record decides
+   * whether the token itself is dead. If the revocation store is unreachable the
+   * response is a retryable 503, never a false success.
    */
-  router.post('/logout', async (req: Request, res: Response) => {
-    const token = extractAuthToken(req);
-    if (token) {
-      let exp: number | undefined;
-      try {
-        const claims = verifyJwtToken(token);
-        exp = claims.exp;
-      } catch {
-        // Still record hash even if already near expiry
-      }
-      await revokeJwtToken(token, exp, req.userProfileId);
-    }
+  router.post('/logout', async (req: Request, res: Response, next: NextFunction) => {
+    const clearSessionCookie = () => {
+      res.clearCookie('hopper_session', {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/',
+      });
+    };
 
-    res.clearCookie('hopper_session', {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-    });
-    res.json({ success: true, message: 'Logged out successfully' });
+    try {
+      const token = extractAuthToken(req);
+      if (token) {
+        let exp: number | undefined;
+        let profileId: string | undefined = req.userProfileId;
+        try {
+          // Verified claims are the only trustworthy attribution for the
+          // revocation audit trail (this route is reachable without middleware).
+          const claims = verifyJwtToken(token);
+          exp = claims.exp;
+          profileId = typeof claims.profile_id === 'string' ? claims.profile_id : profileId;
+        } catch {
+          // Invalid or expired tokens still get a durable revocation record.
+        }
+        await revokeJwtToken(token, exp, profileId);
+      }
+
+      clearSessionCookie();
+      res.json({ success: true, message: 'Logged out successfully' });
+    } catch {
+      clearSessionCookie();
+      next(new ApiError(503, 'SESSION_REVOCATION_UNAVAILABLE', 'Session logout could not be completed. Please retry shortly.'));
+    }
   });
 
   /**
    * POST /api/auth/dev-login
    * One-click development authentication using the default GitHub profile.
    * Eliminates the need for manual API tokens during development.
+   *
+   * The synthetic identity is a development affordance, so it is refused on any
+   * hosted deployment (Vercel sets VERCEL_ENV for production *and* preview) as
+   * well as when NODE_ENV=production — a preview URL must never mint sessions
+   * for the shared placeholder account.
    */
   router.post('/dev-login', async (req: Request, res: Response, next: NextFunction) => {
     try {
+      const hostedEnv = process.env.VERCEL_ENV || process.env.CONTEXT;
       const isProduction = process.env.NODE_ENV === 'production';
-      if (isProduction) {
+      if (isProduction || hostedEnv === 'production' || hostedEnv === 'preview') {
         throw ApiError.forbidden('Development authentication is disabled in production environments');
       }
       await enforceAuthRateLimit(req, 'dev_login', 20);
@@ -446,27 +472,10 @@ export function createAuthRouter(
         fullName: ghUser.name,
         avatarUrl: ghUser.avatarUrl,
         bio: ghUser.company || undefined,
-        role: 'developer',
       });
 
-      const userWorkspaces = await workspaceRepo.listByUserId(profile.id);
-      let activeWorkspaceId = profile.current_workspace_id;
-
-      if (!activeWorkspaceId || !userWorkspaces.some((w) => w.id === activeWorkspaceId)) {
-        if (userWorkspaces.length > 0) {
-          activeWorkspaceId = userWorkspaces[0].id;
-        } else {
-          const newWs = await workspaceRepo.create({
-            name: `${ghUser.login}'s Workspace`,
-            type: 'personal',
-            ownerId: profile.id,
-            description: `Default personal workspace for @${ghUser.login}`,
-            isPublic: false,
-          });
-          activeWorkspaceId = newWs.id;
-        }
-        await userProfileRepo.updateCurrentWorkspace(profile.id, activeWorkspaceId);
-      }
+      const { currentWorkspace } = await ensureActiveWorkspace(workspaceRepo, userProfileRepo, profile);
+      const activeWorkspaceId = currentWorkspace.id;
 
       // Initial sync using authoritative session
       const syncResult = await syncService.syncUserGitHubResources({
@@ -503,28 +512,34 @@ export function createAuthRouter(
   });
 
   const buildSessionPayload = async (req: Request) => {
-    const [profile, workspaces] = req.userProfileId
-      ? await Promise.all([
-          userProfileRepo.findById(req.userProfileId),
-          workspaceRepo.listByUserId(req.userProfileId),
-        ])
-      : [null, []];
+    const profile = req.userProfileId ? await userProfileRepo.findById(req.userProfileId) : null;
 
-    const preferredWorkspaceId = profile?.current_workspace_id ?? null;
-    const currentWorkspace =
-      (preferredWorkspaceId
-        ? workspaces.find((w) => w.id === preferredWorkspaceId) ??
-          (await workspaceRepo.findById(preferredWorkspaceId))
-        : null) ||
-      workspaces[0] ||
-      null;
+    if (!profile) {
+      return {
+        success: true,
+        authenticated: true,
+        user: req.user,
+        profile: null,
+        currentWorkspaceId: null,
+        currentWorkspace: null,
+        workspaces: [],
+      };
+    }
+
+    // Single source of truth: the active workspace is always one the caller can
+    // access, and the profile always owns at least one workspace.
+    const { profile: currentProfile, workspaces, currentWorkspace } = await ensureActiveWorkspace(
+      workspaceRepo,
+      userProfileRepo,
+      profile
+    );
 
     return {
       success: true,
       authenticated: true,
       user: req.user,
-      profile,
-      currentWorkspaceId: currentWorkspace?.id ?? preferredWorkspaceId,
+      profile: currentProfile,
+      currentWorkspaceId: currentWorkspace.id,
       currentWorkspace,
       workspaces,
     };
@@ -589,7 +604,7 @@ export function createAuthRouter(
    * Associates or safely links an authenticated Supabase Auth user (GitHub OAuth or email/password)
    * with a Hopper profile and personal workspace. Never merges accounts on unverified email.
    */
-  router.post('/supabase/sync', auth, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/supabase/sync', syncAuth, async (req: Request, res: Response, next: NextFunction) => {
     try {
       await enforceAuthRateLimit(req, 'supabase_sync', 30);
       if (!req.user?.id) {
@@ -615,7 +630,15 @@ export function createAuthRouter(
         avatarUrl: req.user.avatar_url || null,
       });
 
-      if (resolved.status === 'link_blocked_unverified_email') {
+      if (resolved.status === 'link_blocked_identity_conflict') {
+        throw new ApiError(
+          409,
+          'ACCOUNT_IDENTITY_CONFLICT',
+          'This identity is already linked to another Hopper account. Sign in with the provider you originally used.'
+        );
+      }
+
+      if (resolved.status !== 'resolved') {
         await recordTelemetryEvent({
           eventName: 'security.account_link_blocked_unverified_email',
           category: 'security',
@@ -629,28 +652,16 @@ export function createAuthRouter(
         );
       }
 
-      const profile = resolved.profile;
-      const userWorkspaces = await workspaceRepo.listByUserId(profile.id);
-      let activeWorkspaceId = profile.current_workspace_id;
-      if (!activeWorkspaceId || !userWorkspaces.some((w) => w.id === activeWorkspaceId)) {
-        if (userWorkspaces.length > 0) {
-          activeWorkspaceId = userWorkspaces[0].id;
-        } else {
-          const ws = await workspaceRepo.create({
-            name: `${profile.username || 'Personal'}'s Workspace`,
-            type: 'personal',
-            ownerId: profile.id,
-            description: 'Default personal workspace',
-            isPublic: false,
-          });
-          activeWorkspaceId = ws.id;
-        }
-        await userProfileRepo.updateCurrentWorkspace(profile.id, activeWorkspaceId);
-      }
+      const { profile: syncedProfile, currentWorkspace } = await ensureActiveWorkspace(
+        workspaceRepo,
+        userProfileRepo,
+        resolved.profile
+      );
+      const activeWorkspaceId = currentWorkspace.id;
 
       res.json({
         success: true,
-        profile,
+        profile: syncedProfile,
         workspaceId: activeWorkspaceId,
         linkedExisting: resolved.linkedExisting,
       });
@@ -668,30 +679,18 @@ export function createAuthRouter(
       if (!req.userProfileId) {
         throw ApiError.unauthorized('Authenticated profile not resolved');
       }
-      const profile = await userProfileRepo.findById(req.userProfileId);
-      const requestedWorkspaceId =
+      let requestedWorkspaceId =
         typeof req.query.workspaceId === 'string' && req.query.workspaceId.trim()
           ? req.query.workspaceId.trim()
-          : profile?.current_workspace_id ?? null;
+          : null;
 
       if (!requestedWorkspaceId) {
-        return res.json({
-          success: true,
-          sync: {
-            workspaceId: null,
-            status: 'idle',
-            activeSyncRequestId: null,
-            attemptCount: 0,
-            retryable: true,
-            organizationsSynced: 0,
-            repositoriesSynced: 0,
-            lastError: null,
-            startedAt: null,
-            completedAt: null,
-            revokedAt: null,
-            updatedAt: new Date().toISOString(),
-          },
-        });
+        const profile = await userProfileRepo.findById(req.userProfileId);
+        if (!profile) {
+          throw ApiError.notFound('User profile not found');
+        }
+        const { currentWorkspace } = await ensureActiveWorkspace(workspaceRepo, userProfileRepo, profile);
+        requestedWorkspaceId = currentWorkspace.id;
       }
 
       if (!UUID_REGEX.test(requestedWorkspaceId)) {
@@ -745,13 +744,14 @@ export function createAuthRouter(
         throw ApiError.notFound('User profile not found');
       }
 
-      const requestedWorkspaceId =
+      let requestedWorkspaceId =
         typeof req.body?.workspaceId === 'string' && req.body.workspaceId.trim()
           ? req.body.workspaceId.trim()
-          : profile.current_workspace_id;
+          : null;
 
       if (!requestedWorkspaceId) {
-        throw ApiError.badRequest('No active workspace found for synchronization');
+        const { currentWorkspace } = await ensureActiveWorkspace(workspaceRepo, userProfileRepo, profile);
+        requestedWorkspaceId = currentWorkspace.id;
       }
       if (!UUID_REGEX.test(requestedWorkspaceId)) {
         throw ApiError.badRequest('Invalid workspaceId UUID');

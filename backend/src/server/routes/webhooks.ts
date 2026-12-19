@@ -70,7 +70,15 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
       return res.status(401).json({ error: 'Invalid HMAC-SHA256 signature' });
     }
 
-    // Delivery state machine: claim with a processing lease before any work.
+    const payload = req.body;
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return res.status(400).json({ error: 'Webhook payload must be a JSON object' });
+    }
+    if (!eventName) {
+      return res.status(400).json({ error: 'X-GitHub-Event header is required' });
+    }
+    // Delivery state machine: claim with a processing lease before any work,
+    // including ignored events, so replays of the same delivery are deduped.
     const deliveryId = req.headers['x-github-delivery'] as string | undefined;
     if (!deliveryId || deliveryId.length > 255 || deliveryId.trim() !== deliveryId) {
       return res.status(400).json({ error: 'A valid X-GitHub-Delivery header is required' });
@@ -124,7 +132,21 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
       }
     };
 
-    const payload = req.body;
+    const supportedEvents = new Set(['installation', 'installation_repositories', 'workflow_job', 'workflow_run']);
+    if (!supportedEvents.has(eventName)) {
+      await completeDelivery();
+      return res.status(200).json({ status: 'ignored', reason: 'Unsupported GitHub event' });
+    }
+    const validActions: Record<string, string[]> = {
+      installation: ['created', 'deleted', 'suspend', 'unsuspend'],
+      installation_repositories: ['added', 'removed'],
+      workflow_job: ['completed'],
+      workflow_run: ['completed'],
+    };
+    if (typeof payload.action !== 'string' || !validActions[eventName].includes(payload.action)) {
+      await completeDelivery();
+      return res.status(200).json({ status: 'ignored', reason: 'Unsupported GitHub event action' });
+    }
 
     // -------------------------------------------------------------------------
     // A. Lifecycle Webhook Events: Installation & Repositories
@@ -267,12 +289,22 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
             reason: 'Organization installation has been uninstalled/deleted',
           });
         }
-      } catch {
-        // Fall through if DB check is not available
+      } catch (err: any) {
+        await failDelivery(err.message);
+        return res.status(503).json({
+          error: 'GitHub installation status lookup unavailable',
+          retryable: true,
+        });
       }
     }
 
-    const rateCheck = await checkTenantRateLimit(orgLogin, 120, 60);
+    let rateCheck: { allowed: boolean; remaining: number };
+    try {
+      rateCheck = await checkTenantRateLimit(orgLogin, 120, 60);
+    } catch {
+      await failDelivery('rate_limit_unavailable', false);
+      return res.status(503).json({ error: 'Webhook rate protection unavailable', retryable: true });
+    }
     if (!rateCheck.allowed) {
       // Transient backpressure: release the lease without consuming an attempt
       // so GitHub's retry of this same delivery id is accepted again.

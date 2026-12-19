@@ -10,7 +10,8 @@ export type AuthIdentityProvider = 'github' | 'email' | 'supabase_github';
 
 export type ResolveIdentityResult =
   | { status: 'resolved'; profile: UserProfile; linkedExisting: boolean }
-  | { status: 'link_blocked_unverified_email'; existingProfileId: string };
+  | { status: 'link_blocked_unverified_email'; existingProfileId: string }
+  | { status: 'link_blocked_identity_conflict'; existingProfileId: string };
 
 export class UserProfileRepository {
   constructor(private executor?: DatabaseExecutor) {}
@@ -31,6 +32,26 @@ export class UserProfileRepository {
     const res = await this.db.query<UserProfile>(
       'SELECT * FROM user_profiles WHERE user_id = $1 LIMIT 1',
       [userId]
+    );
+    return res.rows[0] || null;
+  }
+
+  /**
+   * Resolves a profile through a previously verified account-link record.
+   * Used only after `resolveAndLinkIdentity` has proven ownership of both
+   * identities (e.g. verified email on both sides).
+   */
+  async findByLinkedIdentity(
+    provider: AuthIdentityProvider,
+    providerUserId: string
+  ): Promise<UserProfile | null> {
+    const res = await this.db.query<UserProfile>(
+      `SELECT up.*
+       FROM user_auth_identities uai
+       JOIN user_profiles up ON up.id = uai.user_profile_id
+       WHERE uai.provider = $1 AND uai.provider_user_id = $2
+       LIMIT 1`,
+      [provider, providerUserId]
     );
     return res.rows[0] || null;
   }
@@ -59,7 +80,7 @@ export class UserProfileRepository {
         user_id, username, email, email_verified, github_user_id, auth_provider,
         full_name, avatar_url, bio, role, current_workspace_id
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, 'developer'), $11)
       ON CONFLICT (user_id) DO UPDATE SET
         username = COALESCE(EXCLUDED.username, user_profiles.username),
         email = COALESCE(EXCLUDED.email, user_profiles.email),
@@ -68,7 +89,7 @@ export class UserProfileRepository {
         full_name = COALESCE(EXCLUDED.full_name, user_profiles.full_name),
         avatar_url = COALESCE(EXCLUDED.avatar_url, user_profiles.avatar_url),
         bio = COALESCE(EXCLUDED.bio, user_profiles.bio),
-        role = COALESCE(EXCLUDED.role, user_profiles.role),
+        role = CASE WHEN $10::text IS NULL THEN user_profiles.role ELSE EXCLUDED.role END,
         current_workspace_id = COALESCE(EXCLUDED.current_workspace_id, user_profiles.current_workspace_id),
         updated_at = NOW()
       RETURNING *
@@ -83,7 +104,9 @@ export class UserProfileRepository {
       input.fullName || null,
       input.avatarUrl || null,
       input.bio || null,
-      input.role || 'developer',
+      // Never coerce an unspecified role into the default: a login must not
+      // silently reset an existing privilege level.
+      input.role ?? null,
       input.currentWorkspaceId || null,
     ]);
     return res.rows[0];
@@ -184,6 +207,27 @@ export class UserProfileRepository {
             };
           }
 
+          // Link the provider identity only to the email-matched profile. If a
+          // concurrent request already bound this provider identity to another
+          // profile, the conditional upsert returns no row and we refuse the
+          // link instead of silently resolving to the wrong account.
+          const linkedIdentity = await tx.query<{ user_profile_id: string }>(
+            `INSERT INTO user_auth_identities (user_profile_id, provider, provider_user_id, email, email_verified)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (provider, provider_user_id) DO UPDATE SET
+               email = COALESCE(EXCLUDED.email, user_auth_identities.email),
+               email_verified = user_auth_identities.email_verified OR EXCLUDED.email_verified
+             WHERE user_auth_identities.user_profile_id = EXCLUDED.user_profile_id
+             RETURNING user_profile_id`,
+            [existing.id, input.provider, input.providerUserId, input.email, true]
+          );
+          if (!linkedIdentity.rows[0]) {
+            return {
+              status: 'link_blocked_identity_conflict',
+              existingProfileId: existing.id,
+            };
+          }
+
           const linked = await tx.query<UserProfile>(
             `UPDATE user_profiles
              SET github_user_id = COALESCE($2, github_user_id),
@@ -198,12 +242,6 @@ export class UserProfileRepository {
               input.avatarUrl || null,
               input.fullName || null,
             ]
-          );
-          await tx.query(
-            `INSERT INTO user_auth_identities (user_profile_id, provider, provider_user_id, email, email_verified)
-             VALUES ($1, $2, $3, $4, $5)
-             ON CONFLICT (provider, provider_user_id) DO NOTHING`,
-            [existing.id, input.provider, input.providerUserId, input.email, true]
           );
           return { status: 'resolved', profile: linked.rows[0], linkedExisting: true };
         }

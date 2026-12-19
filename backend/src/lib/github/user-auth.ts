@@ -82,17 +82,25 @@ export function getGitHubOAuthUrl(state: string, redirectUri?: string): string {
 }
 
 /**
+ * Synthetic identities and tokens exist for tests and local development only.
+ * Production must never accept them: a synthetic token would let any caller
+ * complete the OAuth callback as the shared placeholder GitHub account.
+ */
+export function syntheticIdentityAllowed(): boolean {
+  return process.env.NODE_ENV !== 'production';
+}
+
+/**
  * Exchanges a GitHub OAuth temporary code for an access token.
  */
 export async function exchangeCodeForToken(
   code: string,
   redirectUri?: string
 ): Promise<{ accessToken: string; scope: string }> {
-  // Test / mock mode support
+  // Test / local mock support (never in production).
   if (
-    code.startsWith('mock_') ||
-    code.startsWith('test_') ||
-    process.env.NODE_ENV === 'test'
+    syntheticIdentityAllowed() &&
+    (code.startsWith('mock_') || code.startsWith('test_') || process.env.NODE_ENV === 'test')
   ) {
     return {
       accessToken: createSyntheticGitHubToken(`oauth-${code}-${Date.now()}`),
@@ -147,8 +155,13 @@ export async function exchangeCodeForToken(
  * Fetches authoritative GitHub user identity and verified primary email.
  */
 export async function fetchGitHubUser(accessToken: string): Promise<GitHubUserProfile> {
-  // Deterministic mock / test profile
-  if (isSyntheticGitHubToken(accessToken) || process.env.AI_PROVIDER === 'mock') {
+  // Deterministic synthetic profile for tests / local development only. The AI
+  // provider configuration must never grant a placeholder identity: a user's
+  // identity is decided by the GitHub credential, nothing else.
+  if (isSyntheticGitHubToken(accessToken)) {
+    if (!syntheticIdentityAllowed()) {
+      throw new Error('Synthetic GitHub tokens are not permitted in production');
+    }
     return {
       id: SYNTHETIC_GITHUB_USER_ID,
       login: 'johan-droid',

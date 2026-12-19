@@ -77,7 +77,7 @@ describe('Phase C: Workspace-Organization Bridge & Decoupled Routers', () => {
     const repoRepo = new RepositoryRepository(mockExecutor);
 
     // 1. Link org to workspace
-    const linkedOrg = await orgRepo.linkWorkspace('org-1', 'ws-100');
+    const linkedOrg = await orgRepo.linkWorkspace('org-1', 'ws-100', null);
     expect(linkedOrg.workspace_id).toBe('ws-100');
 
     // 2. Query orgs by workspace

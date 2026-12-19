@@ -24,6 +24,7 @@ describe('GitHub Sync Credential Lifecycle & Durable Async Retry', () => {
   let server: any;
   let baseUrl: string;
   let ownerProfileId: string;
+  let ownerUserId: string;
   let ownerWorkspaceId: string;
   let otherProfileId: string;
   let otherWorkspaceId: string;
@@ -49,6 +50,7 @@ describe('GitHub Sync Credential Lifecycle & Durable Async Retry', () => {
       role: 'developer',
     });
     ownerProfileId = ownerProfile.id;
+    ownerUserId = ownerProfile.user_id;
     const ws1 = await workspaceRepo.create({
       name: 'Sync Lifecycle WS',
       type: 'personal',
@@ -289,7 +291,7 @@ describe('GitHub Sync Credential Lifecycle & Durable Async Retry', () => {
         avatarUrl: 'https://github.com/octocat.png',
         htmlUrl: 'https://github.com/octocat',
       },
-      crypto.randomUUID(),
+      ownerUserId,
       ownerProfileId,
       ownerWorkspaceId
     );

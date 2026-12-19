@@ -1,7 +1,12 @@
 import { Request, Response, NextFunction } from 'express';
 import crypto from 'node:crypto';
 import { ApiError } from './error-handler.js';
-import { UserProfileRepository } from '../../db/repositories/user-profile.repository.js';
+import {
+  AuthIdentityProvider,
+  UserProfileRepository,
+} from '../../db/repositories/user-profile.repository.js';
+import { WorkspaceRepository } from '../../db/repositories/workspace.repository.js';
+import { ensureActiveWorkspace } from '../../lib/workspaces/active-workspace.js';
 import { isJwtTokenRevoked } from '../../lib/security/session-revocation.js';
 import { recordTelemetryEvent } from '../../lib/telemetry/event-recorder.js';
 
@@ -22,6 +27,8 @@ declare global {
     interface Request {
       user?: AuthenticatedUser;
       userProfileId?: string;
+      /** Set when first-sign-in bootstrap created or repaired the active tenant. */
+      activeWorkspaceId?: string;
     }
   }
 }
@@ -35,6 +42,13 @@ export interface JwtVerificationOptions {
 }
 
 export const DEFAULT_DEV_JWT_SECRET = 'CHANGE_ME_LOCAL_DEV_JWT_SECRET_MIN_32_BYTES';
+
+/**
+ * Canonical UUID shape used by every identity and tenant primary key. A `sub`
+ * claim that does not match it can never resolve to a profile row.
+ */
+export const UUID_SUBJECT_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Validates and decodes a Supabase JWT token according to RFC 7519 / RFC 7515 standards.
@@ -127,10 +141,8 @@ export function verifyJwtToken(token: string, options: JwtVerificationOptions = 
   const tolerance = options.clockToleranceSeconds ?? 60;
 
   // 5. Expiration check (exp)
-  if (payload.exp !== undefined) {
-    if (typeof payload.exp !== 'number' || payload.exp + tolerance < nowSec) {
-      throw ApiError.unauthorized('JWT token has expired');
-    }
+  if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp + tolerance < nowSec) {
+    throw ApiError.unauthorized('JWT token has expired or is missing a valid expiry');
   }
 
   // 6. Not Before check (nbf)
@@ -173,7 +185,10 @@ export function verifyJwtToken(token: string, options: JwtVerificationOptions = 
   }
 
   // 9. Subject identity check (sub)
-  if (!payload.sub || typeof payload.sub !== 'string' || payload.sub.trim().length === 0) {
+  // `sub` must be an opaque-but-typed identity: every profile, workspace and
+  // tenant row is keyed by a UUID, so a non-UUID subject can only ever fail
+  // deep inside a repository (surfacing as a 5xx). Reject it at the boundary.
+  if (!payload.sub || typeof payload.sub !== 'string' || !UUID_SUBJECT_PATTERN.test(payload.sub)) {
     throw ApiError.unauthorized('JWT token does not contain a valid user identity (sub claim)');
   }
 
@@ -202,13 +217,51 @@ export function extractAuthToken(req: Request): string | null {
   return null;
 }
 
-async function authenticateRequest(req: Request, profileRepo: UserProfileRepository): Promise<boolean> {
+export interface AuthMiddlewareOptions {
+  /**
+   * When false, a valid JWT for a not-yet-known identity does not create a
+   * profile row. `/api/auth/supabase/sync` uses this so its verified-email
+   * linking flow can run before a duplicate profile is provisioned.
+   */
+  autoProvisionProfile?: boolean;
+}
+
+function resolveLinkedIdentity(user: AuthenticatedUser): {
+  provider: AuthIdentityProvider;
+  providerUserId: string;
+} {
+  if (user.app_metadata?.provider === 'github') {
+    return {
+      provider: 'supabase_github',
+      providerUserId: user.github_user_id !== undefined ? String(user.github_user_id) : user.id,
+    };
+  }
+  return { provider: 'email', providerUserId: user.id };
+}
+
+async function authenticateRequest(
+  req: Request,
+  profileRepo: UserProfileRepository,
+  workspaceRepo: WorkspaceRepository,
+  options: AuthMiddlewareOptions = {}
+): Promise<boolean> {
   const token = extractAuthToken(req);
   if (!token) return false;
 
   const payload = verifyJwtToken(token);
 
-  if (await isJwtTokenRevoked(token)) {
+  let revoked = false;
+  try {
+    revoked = await isJwtTokenRevoked(token);
+  } catch (revocationErr) {
+    if (revocationErr instanceof ApiError) throw revocationErr;
+    throw new ApiError(
+      503,
+      'SESSION_REVOCATION_UNAVAILABLE',
+      'Session revocation lookup is temporarily unavailable. Please retry shortly.'
+    );
+  }
+  if (revoked) {
     void recordTelemetryEvent({
       eventName: 'security.revoked_token_rejected',
       category: 'security',
@@ -232,29 +285,69 @@ async function authenticateRequest(req: Request, profileRepo: UserProfileReposit
     user_metadata: payload.user_metadata,
   };
 
-  // Resolve linked UserProfile ID strictly via authoritative IDs (never by username alone!)
+  // Resolve the linked UserProfile strictly from the authenticated `sub` claim.
+  // Never resolve by username, email, or unverified JWT metadata.
   try {
-    let profile = payload.profile_id ? await profileRepo.findById(payload.profile_id) : null;
+    let profile = await profileRepo.findByUserId(payload.sub);
+    let linkedViaVerifiedIdentity = false;
     if (!profile) {
-      profile = await profileRepo.findByUserId(payload.sub);
+      const identity = resolveLinkedIdentity(req.user!);
+      profile = await profileRepo.findByLinkedIdentity(identity.provider, identity.providerUserId);
+      linkedViaVerifiedIdentity = Boolean(profile);
     }
     if (!profile) {
+      if (options.autoProvisionProfile === false) {
+        return true;
+      }
+      // Auto-provision the profile row only. Identity attributes (GitHub id,
+      // provider) belong to the explicit OAuth / identity-linking flow, which
+      // can reconcile an existing account; writing them here would collide with
+      // an account already linked to the same GitHub user.
       profile = await profileRepo.upsert({
         userId: payload.sub,
         username: req.user.login,
         email: req.user.email || null,
         emailVerified: req.user.email_verified === true,
-        githubUserId: req.user.github_user_id ?? null,
-        authProvider: payload.app_metadata?.provider === 'github' ? 'supabase_github' : 'github',
         fullName: payload.name || payload.user_metadata?.full_name || req.user.login,
         avatarUrl: req.user.avatar_url,
+        authProvider: payload.app_metadata?.provider === 'github' ? 'supabase_github' : 'github',
       });
     }
-    if (profile) {
-      req.userProfileId = profile.id;
+    if (profile.user_id !== payload.sub && !linkedViaVerifiedIdentity) {
+      throw ApiError.forbidden('Authenticated profile does not match session identity');
     }
-  } catch (_dbErr) {
-    // Tolerant to offline/unseeded database
+    req.userProfileId = profile.id;
+
+    // First sign-in bootstrap (or recovery from a deleted workspace): a profile
+    // without an active workspace would dead-end every tenant route. Only the
+    // null case pays for the lookup, so onboarded users keep a single query.
+    if (!profile.current_workspace_id) {
+      try {
+        const context = await ensureActiveWorkspace(workspaceRepo, profileRepo, profile);
+        req.activeWorkspaceId = context.currentWorkspace.id;
+      } catch (bootstrapErr) {
+        if (bootstrapErr instanceof ApiError) throw bootstrapErr;
+        throw new ApiError(
+          503,
+          'WORKSPACE_BOOTSTRAP_UNAVAILABLE',
+          'Your default workspace could not be prepared. Please retry shortly.'
+        );
+      }
+    }
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    // A unique-violation here means another auth identity already claims an
+    // attribute of this profile (typically the same GitHub account reached
+    // through a second provider). That is a resolvable account state, not an
+    // outage, so it must not be reported as 5xx.
+    if ((err as { code?: string })?.code === '23505') {
+      throw new ApiError(
+        409,
+        'ACCOUNT_IDENTITY_CONFLICT',
+        'This identity is already linked to another Hopper account. Sign in with the provider you originally used.'
+      );
+    }
+    throw new ApiError(503, 'AUTH_PROFILE_UNAVAILABLE', 'Account profile could not be loaded. Please retry shortly.');
   }
 
   return true;
@@ -266,12 +359,17 @@ async function authenticateRequest(req: Request, profileRepo: UserProfileReposit
  * or secure same-origin HttpOnly `hopper_session` cookie.
  * Never accepts unverified payloads or spoofed headers.
  */
-export function requireAuth(userProfileRepo?: UserProfileRepository) {
+export function requireAuth(
+  userProfileRepo?: UserProfileRepository,
+  workspaceRepo?: WorkspaceRepository,
+  options: AuthMiddlewareOptions = {}
+) {
   const profileRepo = userProfileRepo || new UserProfileRepository();
+  const wsRepo = workspaceRepo || new WorkspaceRepository();
 
   return async (req: Request, _res: Response, next: NextFunction) => {
     try {
-      const authenticated = await authenticateRequest(req, profileRepo);
+      const authenticated = await authenticateRequest(req, profileRepo, wsRepo, options);
       if (!authenticated) {
         throw ApiError.unauthorized('Missing or malformed Authorization header');
       }
@@ -287,15 +385,20 @@ export function requireAuth(userProfileRepo?: UserProfileRepository) {
  * Verifies JWT signature, claims, revocation, and profile when present,
  * and clears identity cleanly when missing, invalid, expired, or revoked.
  */
-export function optionalAuth(userProfileRepo?: UserProfileRepository) {
+export function optionalAuth(
+  userProfileRepo?: UserProfileRepository,
+  workspaceRepo?: WorkspaceRepository
+) {
   const profileRepo = userProfileRepo || new UserProfileRepository();
+  const wsRepo = workspaceRepo || new WorkspaceRepository();
 
   return async (req: Request, _res: Response, next: NextFunction) => {
     try {
-      await authenticateRequest(req, profileRepo);
+      await authenticateRequest(req, profileRepo, wsRepo, { autoProvisionProfile: false });
     } catch {
       req.user = undefined;
       req.userProfileId = undefined;
+      req.activeWorkspaceId = undefined;
     }
     next();
   };

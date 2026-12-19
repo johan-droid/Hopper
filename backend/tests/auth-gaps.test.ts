@@ -32,7 +32,11 @@ const signHs256 = (header: object, payload: object | string, secret = DEFAULT_DE
 };
 
 describe('verifyJwtToken edge cases', () => {
-  const basePayload = { sub: `verify-${runSuffix}`, aud: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 };
+  const basePayload = {
+    sub: `00000000-0000-4000-8000-${runSuffix}000000`,
+    aud: 'authenticated',
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  };
 
   it('rejects a header without an alg parameter', () => {
     const token = `${b64url({ typ: 'JWT' })}.${b64url(basePayload)}.AAAA`;
@@ -125,12 +129,13 @@ describe('optionalAuth middleware', () => {
   };
 
   it('attaches the user for a valid token', async () => {
+    const optSub = `00000000-0000-4000-8000-${runSuffix}000090`;
     const token = signHs256(
       { alg: 'HS256', typ: 'JWT' },
-      { sub: `opt-${runSuffix}`, aud: 'authenticated', email: 'opt@example.com', exp: Math.floor(Date.now() / 1000) + 3600 }
+      { sub: optSub, aud: 'authenticated', email: 'opt@example.com', exp: Math.floor(Date.now() / 1000) + 3600 }
     );
     const req = await run({ headers: { authorization: `Bearer ${token}` } } as Partial<Request>);
-    expect(req.user?.id).toBe(`opt-${runSuffix}`);
+    expect(req.user?.id).toBe(optSub);
     expect(req.user?.login).toBe('opt');
   });
 
@@ -341,24 +346,18 @@ describe('Auth HTTP branches (/api/auth)', () => {
     expect(data.workspaceId).toBeTruthy();
   });
 
-  it('GET /me reports an empty profile when the identity cannot be resolved', async () => {
+  it('GET /me rejects a non-UUID subject at the JWT verification boundary', async () => {
     const badToken = signHs256(
       { alg: 'HS256', typ: 'JWT' },
       { sub: 'not-a-valid-uuid', aud: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 }
     );
     const res = await fetch(api('/me'), { headers: { Authorization: `Bearer ${badToken}` } });
-    expect(res.status).toBe(200);
-    const data = (await res.json()) as {
-      profile: unknown;
-      workspaces: unknown[];
-      currentWorkspace: unknown;
-    };
-    expect(data.profile).toBeNull();
-    expect(data.workspaces).toEqual([]);
-    expect(data.currentWorkspace).toBeNull();
+    expect(res.status).toBe(401);
+    const data = (await res.json()) as { error: { message: string } };
+    expect(data.error.message).toMatch(/valid user identity/i);
   });
 
-  it('POST /sync rejects when no profile was resolved for the identity', async () => {
+  it('POST /sync rejects a non-UUID subject at the JWT verification boundary', async () => {
     const badToken = signHs256(
       { alg: 'HS256', typ: 'JWT' },
       { sub: 'not-a-valid-uuid', aud: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 }
@@ -370,7 +369,7 @@ describe('Auth HTTP branches (/api/auth)', () => {
     });
     expect(res.status).toBe(401);
     const data = (await res.json()) as { error: { message: string } };
-    expect(data.error.message).toMatch(/profile not resolved/i);
+    expect(data.error.message).toMatch(/valid user identity/i);
   });
 
   it('POST /sync surfaces a sync failure through the error handler', async () => {
@@ -417,7 +416,7 @@ describe('Auth HTTP branches (/api/auth)', () => {
     expect(data.currentWorkspace?.id).toBe(data.workspaces[0].id);
   });
 
-  it('GET /me resolves a preferred workspace outside the membership list via findById', async () => {
+  it('GET /me repairs a preferred workspace outside the membership list', async () => {
     // A second identity creates its own workspace (foreign to the dev profile).
     const otherSub = `00000000-0000-4000-8000-${runSuffix}000098`;
     const otherToken = signHs256(
@@ -436,7 +435,8 @@ describe('Auth HTTP branches (/api/auth)', () => {
     const { workspace } = (await wsRes.json()) as { workspace: { id: string } };
 
     // Point the dev profile at that workspace: it exists (FK satisfied) but is
-    // not in the dev profile's membership list, so /me must findById it.
+    // not in the dev profile's membership list, so /me must repair the preference
+    // instead of exposing another tenant's workspace.
     await query('UPDATE user_profiles SET current_workspace_id = $1 WHERE user_id = $2', [
       workspace.id,
       devUserId,
@@ -460,13 +460,16 @@ describe('Auth HTTP branches (/api/auth)', () => {
       currentWorkspaceId: string | null;
       currentWorkspace: { id: string } | null;
       workspaces: { id: string }[];
+      profile: { current_workspace_id: string | null };
     };
     expect(data.workspaces.some((w) => w.id === workspace.id)).toBe(false);
-    expect(data.currentWorkspace?.id).toBe(workspace.id);
-    expect(data.currentWorkspaceId).toBe(workspace.id);
+    expect(data.currentWorkspace?.id).not.toBe(workspace.id);
+    expect(data.currentWorkspaceId).toBe(data.currentWorkspace?.id);
+    expect(data.workspaces.some((w) => w.id === data.currentWorkspaceId)).toBe(true);
+    expect(data.profile.current_workspace_id).toBe(data.currentWorkspaceId);
   });
 
-  it('GET /me returns a null workspace for an identity with no workspaces', async () => {
+  it('GET /me bootstraps an idempotent personal workspace for an identity with no workspaces', async () => {
     const freshSub = `00000000-0000-4000-8000-${runSuffix}000097`;
     const freshToken = signHs256(
       { alg: 'HS256', typ: 'JWT' },
@@ -477,13 +480,41 @@ describe('Auth HTTP branches (/api/auth)', () => {
     expect(res.status).toBe(200);
     const data = (await res.json()) as {
       currentWorkspaceId: string | null;
-      currentWorkspace: unknown;
-      workspaces: unknown[];
+      currentWorkspace: { id: string } | null;
+      workspaces: { id: string }[];
       profile: { current_workspace_id: string | null };
     };
-    expect(data.workspaces).toEqual([]);
-    expect(data.profile.current_workspace_id).toBeNull();
-    expect(data.currentWorkspace).toBeNull();
-    expect(data.currentWorkspaceId).toBeNull();
+    expect(data.workspaces).toHaveLength(1);
+    expect(data.profile.current_workspace_id).toBe(data.workspaces[0].id);
+    expect(data.currentWorkspace?.id).toBe(data.workspaces[0].id);
+    expect(data.currentWorkspaceId).toBe(data.workspaces[0].id);
+
+    const again = await fetch(api('/me'), { headers: { Authorization: `Bearer ${freshToken}` } });
+    expect(again.status).toBe(200);
+    const againData = (await again.json()) as { workspaces: { id: string }[]; currentWorkspaceId: string };
+    expect(againData.workspaces).toHaveLength(1);
+    expect(againData.currentWorkspaceId).toBe(data.currentWorkspaceId);
+  });
+
+  it('bootstraps exactly one personal workspace under concurrent first requests', async () => {
+    const freshSub = `00000000-0000-4000-8000-${runSuffix}000096`;
+    const freshToken = signHs256(
+      { alg: 'HS256', typ: 'JWT' },
+      { sub: freshSub, aud: 'authenticated', email: `concurrent_${runSuffix}@example.com`, exp: Math.floor(Date.now() / 1000) + 3600 }
+    );
+
+    const [first, second] = await Promise.all([
+      fetch(api('/me'), { headers: { Authorization: `Bearer ${freshToken}` } }),
+      fetch(api('/me'), { headers: { Authorization: `Bearer ${freshToken}` } }),
+    ]);
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    const [firstData, secondData] = (await Promise.all([first.json(), second.json()])) as Array<{
+      currentWorkspaceId: string;
+      workspaces: { id: string }[];
+    }>;
+    expect(firstData.workspaces).toHaveLength(1);
+    expect(secondData.workspaces).toHaveLength(1);
+    expect(firstData.currentWorkspaceId).toBe(secondData.currentWorkspaceId);
   });
 });

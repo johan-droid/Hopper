@@ -130,11 +130,11 @@ export class PostgresCoordination implements CoordinationBackend {
         allowed: row ? Boolean(row.allowed) : true,
         remaining: row ? Number(row.remaining) : maxRequests,
       };
-    } catch (err: any) {
-      // Fail open: a coordination outage must not drop authenticated CI webhooks.
-      // The durable queue insert (the real guarantee) still applies.
-      console.error(`[Coordination] rate limit unavailable: ${err.message}`);
-      return { allowed: true, remaining: maxRequests };
+    } catch (err) {
+      // Rate limiting is a security boundary for auth and mutation endpoints.
+      // Callers must return a retryable service error when the durable limiter is unavailable.
+      console.error('[Coordination] rate limit unavailable');
+      throw err;
     }
   }
 

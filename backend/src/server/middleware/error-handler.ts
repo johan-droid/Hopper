@@ -50,18 +50,51 @@ export function errorHandlerMiddleware(
   res: Response,
   _next: NextFunction
 ): void {
-  const statusCode = err.statusCode || err.status || 500;
-  const code = err.code || (statusCode === 404 ? 'NOT_FOUND' : statusCode >= 500 ? 'INTERNAL_ERROR' : 'BAD_REQUEST');
-  const isProduction = process.env.NODE_ENV === 'production';
-  const rawMessage =
-    isProduction && statusCode >= 500
-      ? 'An unexpected internal error occurred'
-      : err.message || 'An unexpected error occurred';
-  const message = scrubSecrets(String(rawMessage));
+  const candidateStatus = Number(err?.statusCode || err?.status);
+  const statusCode = Number.isInteger(candidateStatus) && candidateStatus >= 400 && candidateStatus <= 599
+    ? candidateStatus
+    : 500;
+  const apiError = err instanceof ApiError;
+  const knownMessages: Record<number, string> = {
+    400: 'Invalid request',
+    401: 'Authentication required',
+    403: 'Request is not permitted',
+    404: 'Resource not found',
+    409: 'Request conflicts with the current resource state',
+    413: 'Request body is too large',
+    415: 'Unsupported request content type',
+    429: 'Too many requests. Please retry shortly.',
+    503: 'Service temporarily unavailable. Please retry shortly.',
+  };
+  const message = scrubSecrets(
+    apiError ? err.message : statusCode >= 500 ? 'An unexpected internal error occurred' : knownMessages[statusCode] || 'Invalid request'
+  );
+  const code = apiError
+    ? err.code
+    : statusCode === 413
+      ? 'PAYLOAD_TOO_LARGE'
+      : statusCode === 429
+        ? 'RATE_LIMIT_EXCEEDED'
+        : statusCode === 503
+          ? 'SERVICE_UNAVAILABLE'
+          : statusCode === 404
+            ? 'NOT_FOUND'
+            : statusCode >= 500
+              ? 'INTERNAL_ERROR'
+              : 'BAD_REQUEST';
   const requestId = (res.getHeader('x-request-id') as string) || (req.headers['x-request-id'] as string) || 'unknown';
 
   if (statusCode >= 500) {
-    console.error(`[Hopper Error] [${requestId}] ${req.method} ${req.path}:`, scrubSecrets(String(err.stack || err.message || err)));
+    console.error(`[Hopper Error] [${requestId}] ${req.method} ${req.path}:`, scrubSecrets(String(err?.stack || err?.message || err)));
+  }
+
+  let safeDetails: unknown;
+  if (apiError && err.details !== undefined) {
+    try {
+      safeDetails = JSON.parse(scrubSecrets(JSON.stringify(err.details)));
+    } catch {
+      safeDetails = undefined;
+    }
   }
 
   res.status(statusCode).json({
@@ -74,8 +107,7 @@ export function errorHandlerMiddleware(
       path: req.path,
       method: req.method,
       requestId,
-      ...(err.details && !(isProduction && statusCode >= 500) ? { details: err.details } : {}),
-      ...(process.env.NODE_ENV === 'development' && statusCode >= 500 ? { stack: scrubSecrets(String(err.stack || '')) } : {}),
+      ...(safeDetails !== undefined ? { details: safeDetails } : {}),
     },
   });
 }

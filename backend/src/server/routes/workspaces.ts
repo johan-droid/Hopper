@@ -1,11 +1,16 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
-import { WorkspaceRepository } from '../../db/repositories/workspace.repository.js';
+import {
+  WorkspaceRepository,
+  LastOwnerConflictError,
+  WorkspaceMemberNotFoundError,
+} from '../../db/repositories/workspace.repository.js';
 import { UserProfileRepository } from '../../db/repositories/user-profile.repository.js';
 import { OrganizationRepository } from '../../db/repositories/organization.repository.js';
 import { RepositoryRepository } from '../../db/repositories/repository.repository.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requireWorkspaceRole } from '../middleware/rbac.js';
+import { UUID_REGEX } from '../middleware/tenant-access.js';
 import { ApiError } from '../middleware/error-handler.js';
 import { UserRole } from '../../db/types.js';
 import { recordWorkspaceAudit } from '../../lib/telemetry/event-recorder.js';
@@ -54,6 +59,25 @@ export function createWorkspaceRouter(
 ): Router {
   const router = Router();
   const auth = requireAuth(userProfileRepo);
+
+  const translateOwnerGuardError = (err: unknown): never => {
+    if (err instanceof LastOwnerConflictError) {
+      throw ApiError.conflict(err.message);
+    }
+    if (err instanceof WorkspaceMemberNotFoundError) {
+      throw ApiError.notFound(err.message);
+    }
+    throw err;
+  };
+
+  router.param('id', (req, _res, next, id) => {
+    if (!UUID_REGEX.test(id)) return next(ApiError.badRequest('Invalid workspace ID UUID'));
+    next();
+  });
+  router.param('userId', (req, _res, next, id) => {
+    if (!UUID_REGEX.test(id)) return next(ApiError.badRequest('Invalid member user ID UUID'));
+    next();
+  });
 
   // List all workspaces for the authenticated user
   router.get('/', auth, async (req: Request, res: Response, next) => {
@@ -158,11 +182,19 @@ export function createWorkspaceRouter(
         }
         const { name, description, isPublic } = parsed.data;
 
-        const updated = await workspaceRepo.update(id, {
-          name: name ? name.trim() : undefined,
-          description,
-          isPublic,
-        });
+        let updated;
+        try {
+          updated = await workspaceRepo.update(id, {
+            name: name ? name.trim() : undefined,
+            description,
+            isPublic,
+          });
+        } catch (err) {
+          if (err instanceof Error && /not found/i.test(err.message)) {
+            throw ApiError.notFound(`Workspace with ID ${id} not found`);
+          }
+          throw err;
+        }
         await recordWorkspaceAudit({
           workspaceId: id,
           actorProfileId: req.userProfileId,
@@ -227,11 +259,33 @@ export function createWorkspaceRouter(
         }
         const { userId, role } = parsed.data;
 
-        const member = await workspaceRepo.addMember({
-          workspaceId: id,
-          userId,
-          role,
-        });
+        const actorRole = await workspaceRepo.getUserRoleInWorkspace(id, req.userProfileId!);
+        if (role === 'owner' && actorRole !== 'owner') {
+          throw ApiError.forbidden('Only workspace owners can grant the owner role');
+        }
+        const targetProfile = await userProfileRepo.findById(userId);
+        if (!targetProfile) {
+          throw ApiError.notFound(`Member with user ID ${userId} not found`);
+        }
+        const targetRole = await workspaceRepo.getUserRoleInWorkspace(id, userId);
+        if (targetRole === 'owner' && actorRole !== 'owner') {
+          throw ApiError.forbidden('Only workspace owners can change an owner role');
+        }
+
+        let member;
+        if (targetRole === 'owner' && role !== 'owner') {
+          try {
+            member = await workspaceRepo.updateMemberRoleGuarded(id, userId, role);
+          } catch (err) {
+            translateOwnerGuardError(err);
+          }
+        } else {
+          member = await workspaceRepo.addMember({
+            workspaceId: id,
+            userId,
+            role,
+          });
+        }
         await recordWorkspaceAudit({
           workspaceId: id,
           actorProfileId: req.userProfileId,
@@ -265,7 +319,20 @@ export function createWorkspaceRouter(
         }
         const { role } = parsed.data;
 
-        const updated = await workspaceRepo.updateMemberRole(id, userId, role);
+        const actorRole = await workspaceRepo.getUserRoleInWorkspace(id, req.userProfileId!);
+        const targetRole = await workspaceRepo.getUserRoleInWorkspace(id, userId);
+        if (!targetRole) {
+          throw ApiError.notFound(`Member with user ID ${userId} not found in this workspace`);
+        }
+        if ((role === 'owner' || targetRole === 'owner') && actorRole !== 'owner') {
+          throw ApiError.forbidden('Only workspace owners can change an owner role');
+        }
+        let updated;
+        try {
+          updated = await workspaceRepo.updateMemberRoleGuarded(id, userId, role);
+        } catch (err) {
+          translateOwnerGuardError(err);
+        }
         await recordWorkspaceAudit({
           workspaceId: id,
           actorProfileId: req.userProfileId,
@@ -294,20 +361,29 @@ export function createWorkspaceRouter(
 
         // Allow user to leave themselves, or requires admin/owner
         const isSelf = req.userProfileId === userId;
+        const targetRole = await workspaceRepo.getUserRoleInWorkspace(id, userId);
+        if (!targetRole) {
+          throw ApiError.notFound(`Member with user ID ${userId} not found in this workspace`);
+        }
+        const userRole = req.userProfileId
+          ? await workspaceRepo.getUserRoleInWorkspace(id, req.userProfileId)
+          : null;
         if (!isSelf) {
-          const userRole = await workspaceRepo.getUserRoleInWorkspace(id, req.userProfileId!);
           if (!userRole || !['owner', 'admin'].includes(userRole)) {
             throw ApiError.forbidden('Only workspace owners or admins can remove other members');
           }
 
           // Owners cannot be removed by admins
-          const targetRole = await workspaceRepo.getUserRoleInWorkspace(id, userId);
           if (targetRole === 'owner' && userRole !== 'owner') {
             throw ApiError.forbidden('Only workspace owners can remove an owner');
           }
         }
 
-        await workspaceRepo.removeMember(id, userId);
+        try {
+          await workspaceRepo.removeMemberGuarded(id, userId);
+        } catch (err) {
+          translateOwnerGuardError(err);
+        }
         await recordWorkspaceAudit({
           workspaceId: id,
           actorProfileId: req.userProfileId,
@@ -371,9 +447,16 @@ export function createWorkspaceRouter(
           throw ApiError.notFound(`Organization with ID ${orgId} not found`);
         }
 
+        // Organization linking requires existing ownership proof. An unlinked
+        // organization has no verified workspace owner and must not be claimable
+        // by an arbitrary workspace admin (IDOR).
+        if (!org.workspace_id) {
+          throw ApiError.forbidden('Organization is not linked to a workspace and cannot be claimed');
+        }
+
         // IDOR Defense: If organization is already linked to another workspace,
         // user must have owner or admin rights on that existing workspace.
-        if (org.workspace_id && org.workspace_id !== id) {
+        if (org.workspace_id !== id) {
           const existingWs = await workspaceRepo.findById(org.workspace_id);
           const existingRole = req.userProfileId ? await workspaceRepo.getUserRoleInWorkspace(org.workspace_id, req.userProfileId) : null;
           if (existingRole !== 'owner' && existingRole !== 'admin' && existingWs?.owner_id !== req.userProfileId) {
@@ -381,7 +464,15 @@ export function createWorkspaceRouter(
           }
         }
 
-        const linkedOrg = await orgRepo.linkWorkspace(orgId, id);
+        let linkedOrg;
+        try {
+          linkedOrg = await orgRepo.linkWorkspace(orgId, id, org.workspace_id ?? null);
+        } catch (err) {
+          if (err instanceof Error && /removed or changed/i.test(err.message)) {
+            throw ApiError.conflict('Organization was updated concurrently. Please refresh and retry.');
+          }
+          throw err;
+        }
         await recordWorkspaceAudit({
           workspaceId: id,
           actorProfileId: req.userProfileId,
