@@ -27,6 +27,7 @@ import {
 import { LogViewer } from '../../components/ui/LogViewer';
 import { formatDate, formatRelativeTime, flakinessLabel } from '../../lib/format';
 import { ROUTES } from '../../lib/routes';
+import { describeApiFailure, describeRouteError } from '../../lib/api-errors';
 import { AlertTriangle, ArrowUpRight, FlaskConical, GitCommit, GitPullRequest, Sparkles } from 'lucide-react';
 
 /**
@@ -115,10 +116,35 @@ const InvestigationPage: React.FC = () => {
   const isDeterministicResult = Boolean(
     activeResult && (activeResult.isFallback || activeResult.provider === 'deterministic')
   );
-  const activeError = diagnoseMutation.error ? (diagnoseMutation.error as Error).message : null;
+  const activeError = diagnoseMutation.error
+    ? describeApiFailure(diagnoseMutation.error, 'Could not diagnose this log. Your input is preserved.')
+    : null;
+  const activeErrorTitle =
+    (diagnoseMutation.error as { status?: number } | null)?.status === 413
+      ? 'Log exceeds the 300 KB limit'
+      : (diagnoseMutation.error as { status?: number } | null)?.status === 429
+        ? 'Rate limit reached'
+        : 'Diagnosis failed';
   const isDiagnosing = diagnoseMutation.isPending;
+  const rootCauseText = activeResult
+    ? activeResult.rootCause ?? activeResult.diagnosis.root_cause_clues
+    : '';
+  const evidenceLines = activeResult
+    ? activeResult.evidence ?? activeResult.diagnosis.relevant_log_lines
+    : [];
 
   const signature = signatureQuery.data;
+  const signatureErrorCopy = describeRouteError(
+    signatureQuery.error,
+    'signature',
+    'investigations'
+  );
+  const signatureErrorMessage =
+    signatureQuery.error instanceof Error &&
+    (signatureQuery.error as { requestId?: string }).requestId &&
+    signatureErrorCopy.kind === 'unavailable'
+      ? `${signatureErrorCopy.message} Request ID: ${(signatureQuery.error as { requestId?: string }).requestId}`
+      : signatureErrorCopy.message;
 
   return (
     <>
@@ -152,14 +178,22 @@ const InvestigationPage: React.FC = () => {
             <Skeleton className="h-56 w-full" />
           </div>
         ) : signatureQuery.isError || !signature ? (
-          <ErrorState
-            title="Signature unavailable"
-            message={
-              (signatureQuery.error as Error)?.message ??
-              'This signature does not exist, or it belongs to a workspace you cannot access.'
-            }
-            onRetry={() => void signatureQuery.refetch()}
-          />
+          <>
+            <ErrorState
+              title={signatureErrorCopy.title}
+              message={signatureErrorMessage}
+              onRetry={
+                signatureErrorCopy.kind === 'invalid'
+                  ? undefined
+                  : () => void signatureQuery.refetch()
+              }
+            />
+            <div className="mt-4">
+              <Link to={ROUTES.investigations} className="text-xs text-accent hover:underline">
+                Back to investigations
+              </Link>
+            </div>
+          </>
         ) : (
           <div className="space-y-4">
             {/* 1. Failure identity */}
@@ -410,7 +444,7 @@ const InvestigationPage: React.FC = () => {
       {activeError ? (
         <div className="mt-4">
           <ErrorState
-            title="Diagnosis failed"
+            title={activeErrorTitle}
             message={activeError}
             onRetry={() => {
               diagnoseMutation.reset();
@@ -436,8 +470,8 @@ const InvestigationPage: React.FC = () => {
           <div className="space-y-5 px-5 pb-5">
             {isDeterministicResult ? (
               <InlineNotice tone="warning" title="Deterministic result">
-                No AI provider answered this request, so the diagnosis came from the deterministic
-                rule engine. Treat it as a structural reading of the log, not a model analysis.
+                {activeResult.fallbackReason ??
+                  'No AI provider answered this request, so the diagnosis came from the deterministic rule engine. Treat it as a structural reading of the log, not a model analysis.'}
               </InlineNotice>
             ) : (
               <div className="flex flex-wrap items-center gap-2 rounded-md border border-hairline bg-inset/60 px-3 py-2 text-xs text-ink-secondary">
@@ -453,11 +487,34 @@ const InvestigationPage: React.FC = () => {
                 Root cause clues
               </p>
               <p className="mt-1 text-sm leading-relaxed text-ink">
-                {activeResult.diagnosis.root_cause_clues}
+                {rootCauseText}
               </p>
+              {activeResult.suggestedFix ? (
+                <div className="mt-3 rounded-md border border-hairline bg-inset/60 px-3 py-2">
+                  <p className="text-xs font-medium text-ink-secondary">Suggested fix</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-ink">
+                    {activeResult.suggestedFix}
+                  </p>
+                </div>
+              ) : null}
             </div>
 
             <div className="flex flex-wrap gap-2 text-xs">
+              {activeResult.confidence ? (
+                <Badge tone="neutral">
+                  confidence {
+                    Math.round(
+                      activeResult.confidence.score <= 1
+                        ? activeResult.confidence.score * 100
+                        : activeResult.confidence.score
+                    )
+                  }
+                  %
+                </Badge>
+              ) : null}
+              {activeResult.source ? (
+                <Badge tone="neutral" mono>{activeResult.source}</Badge>
+              ) : null}
               {activeResult.detectedFramework ? (
                 <Badge tone="neutral" mono>{activeResult.detectedFramework}</Badge>
               ) : null}
@@ -475,7 +532,7 @@ const InvestigationPage: React.FC = () => {
                   Line-grounded evidence
                 </p>
                 <LogViewer
-                  content={activeResult.diagnosis.relevant_log_lines
+                  content={evidenceLines
                     .map((line) => `L${line.line_number}: ${line.content}`)
                     .join('\n')}
                   maxHeight="16rem"

@@ -1,18 +1,30 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { NAV_GROUPS, ROUTES } from '../../lib/routes';
+import { ALL_NAV_GROUPS, ROUTES } from '../../lib/routes';
 import { useUiStore } from '../../store/useAppStore';
 import { cn } from '../../lib/cn';
 import { MOTION_DURATION, useAnimatedPresence, useScrollLock } from './motion';
 import { signOut } from '../../features/auth/useSession';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
+import { useWorkspace } from '../../features/workspace/WorkspaceProvider';
 import { GUIDANCE_IDS } from '../../features/onboarding/tourDefinitions';
-import { Compass, CornerDownLeft, HelpCircle, LogOut, Monitor, Moon, Search, Sun } from 'lucide-react';
+import {
+  Compass,
+  CornerDownLeft,
+  HelpCircle,
+  Layers,
+  LogOut,
+  Monitor,
+  Moon,
+  Search,
+  Sun,
+  Terminal,
+} from 'lucide-react';
 
 interface Command {
   id: string;
   label: string;
-  section: 'Navigate' | 'Actions';
+  section: 'Navigate' | 'Workspaces' | 'Actions';
   keywords: string;
   run: () => void;
   icon: React.ComponentType<{ className?: string }>;
@@ -24,15 +36,17 @@ export const CommandPalette: React.FC = () => {
   const setOpen = useUiStore((state) => state.setCommandPaletteOpen);
   const setTheme = useUiStore((state) => state.setTheme);
   const { startTour, setHelpOpen } = useOnboarding();
+  const { workspaces, workspaceId, setWorkspaceId } = useWorkspace();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const { mounted, exiting: closing } = useAnimatedPresence(open, MOTION_DURATION.fast);
   useScrollLock(mounted);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
 
   const commands = useMemo<Command[]>(() => {
-    const navigation = NAV_GROUPS.flatMap((group) =>
+    const navigation = ALL_NAV_GROUPS.flatMap((group) =>
       group.items.map((item) => ({
         id: `nav-${item.to}`,
         label: item.label,
@@ -42,9 +56,29 @@ export const CommandPalette: React.FC = () => {
         icon: item.icon,
       }))
     );
+    const workspaceCommands = workspaces.map((ws) => ({
+      id: `workspace-${ws.id}`,
+      label: `Switch workspace: ${ws.name}`,
+      section: 'Workspaces' as const,
+      keywords: `workspace tenant switch ${ws.name} ${ws.type}`,
+      run: () => {
+        if (ws.id !== workspaceId) setWorkspaceId(ws.id);
+        navigate(ROUTES.overview);
+      },
+      icon: Layers,
+    }));
 
     return [
+      {
+        id: 'action-diagnose-log',
+        label: 'Paste CI log to diagnose',
+        section: 'Actions',
+        keywords: 'instant adhoc sample log investigate triage run diagnosis',
+        run: () => navigate(ROUTES.investigations),
+        icon: Terminal,
+      },
       ...navigation,
+      ...workspaceCommands,
       {
         id: 'action-theme-light',
         label: 'Theme: Light',
@@ -91,12 +125,14 @@ export const CommandPalette: React.FC = () => {
         section: 'Actions',
         keywords: 'logout session',
         run: () => {
-          void signOut().then(() => navigate(ROUTES.landing, { replace: true }));
+          void signOut().then((result) =>
+            navigate(result.serverRevoked ? ROUTES.landing : ROUTES.login, { replace: true })
+          );
         },
         icon: LogOut,
       },
     ];
-  }, [navigate, setHelpOpen, setTheme, startTour]);
+  }, [navigate, setHelpOpen, setTheme, startTour, workspaces, workspaceId, setWorkspaceId]);
 
   const results = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -149,6 +185,21 @@ export const CommandPalette: React.FC = () => {
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       setActiveIndex((index) => Math.max(index - 1, 0));
+    } else if (event.key === 'Tab') {
+      const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
+        'input, button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+      );
+      if (focusable && focusable.length > 0) {
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
     } else if (event.key === 'Enter') {
       event.preventDefault();
       const command = results[activeIndex];
@@ -168,6 +219,7 @@ export const CommandPalette: React.FC = () => {
     >
       <div className="absolute inset-0" aria-hidden onClick={() => setOpen(false)} />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
@@ -183,7 +235,7 @@ export const CommandPalette: React.FC = () => {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Search pages and actions…"
+            placeholder="Search pages, workspaces, and actions…"
             aria-label="Search commands"
             aria-controls="command-results"
             aria-activedescendant={results[activeIndex] ? `command-${results[activeIndex].id}` : undefined}

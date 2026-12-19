@@ -20,6 +20,7 @@ import { filterFailures, pageCount, paginate, type TimeRange } from '../../lib/f
 import { formatDuration, formatRelativeTime, shortSha } from '../../lib/format';
 import { parseEnumParam, parsePositivePage, patchSearchParams } from '../../lib/url-state';
 import { ROUTES } from '../../lib/routes';
+import { describeRouteError } from '../../lib/api-errors';
 import type { WorkflowFailure } from '../../api/schema';
 import { ArrowLeft, ExternalLink, GitCommit, GitPullRequest } from 'lucide-react';
 
@@ -63,11 +64,12 @@ const RepositoryDetailPage: React.FC = () => {
       : null;
 
   if (failuresQuery.isError) {
+    const copy = describeRouteError(failuresQuery.error, 'repository', 'repositories');
     return (
       <>
         <PageHeader
           eyebrow="Repository"
-          title="Repository"
+          title={copy.title}
           breadcrumbs={
             <Link to={ROUTES.repositories} className="hover:text-ink">
               Repositories
@@ -75,10 +77,15 @@ const RepositoryDetailPage: React.FC = () => {
           }
         />
         <ErrorState
-          title="Could not load this repository's failures"
-          message={(failuresQuery.error as Error).message}
-          onRetry={() => void failuresQuery.refetch()}
+          title={copy.title}
+          message={copy.message}
+          onRetry={copy.kind === 'invalid' ? undefined : () => void failuresQuery.refetch()}
         />
+        <div className="mt-4">
+          <Link to={ROUTES.repositories} className="text-xs text-accent hover:underline">
+            Back to repositories
+          </Link>
+        </div>
       </>
     );
   }

@@ -16,6 +16,7 @@ import {
 import { Breadcrumbs } from '../../components/ui/feedback';
 import { LogViewer } from '../../components/ui/LogViewer';
 import { ROUTES } from '../../lib/routes';
+import { describeRouteError } from '../../lib/api-errors';
 import { formatDuration, formatRelativeTime, shortSha } from '../../lib/format';
 import {
   Activity,
@@ -75,17 +76,24 @@ const FailureDetailPage: React.FC = () => {
   }
 
   if (failureQuery.isError || !failureQuery.data) {
+    const copy = describeRouteError(failureQuery.error, 'failure', 'pipeline activity');
+    const error = failureQuery.error as { requestId?: string; status?: number } | null;
+    const message =
+      copy.kind === 'not_found'
+        ? 'No failure matches this ID in your accessible workspaces. It may have been removed, or the link may be wrong.'
+        : copy.kind === 'invalid'
+          ? 'The failure ID in this URL is not valid. Return to pipeline activity to pick a recorded failure.'
+          : error?.status && error.status >= 500 && error.requestId
+            ? `${copy.message} Request ID: ${error.requestId}`
+            : copy.message;
     return (
       <>
         <Breadcrumbs items={[{ label: 'Pipeline Activity', to: ROUTES.activity }, { label: `Failure ${failureId!.slice(0, 8)}` }]} />
-        <PageHeader eyebrow="Pipeline activity" title="Failure unavailable" />
+        <PageHeader eyebrow="Pipeline activity" title={copy.title} />
         <ErrorState
-          title="Could not resolve this failure"
-          message={
-            (failureQuery.error as Error)?.message ??
-            'The failure does not exist or belongs to a workspace you do not have access to.'
-          }
-          onRetry={() => void failureQuery.refetch()}
+          title={copy.title}
+          message={message}
+          onRetry={copy.kind === 'invalid' ? undefined : () => void failureQuery.refetch()}
         />
         <div className="mt-4">
           <Link to={ROUTES.activity} className="inline-flex text-xs text-accent hover:underline">

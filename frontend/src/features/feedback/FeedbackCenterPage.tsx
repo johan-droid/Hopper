@@ -27,6 +27,7 @@ import { cn } from '../../lib/cn';
 import { useUiStore } from '../../store/useAppStore';
 import { PriorityBadge, StatusBadge, formatBytes, formatLabel } from './FeedbackStatusBadge';
 import { readImageAttachmentAsBase64 } from './diagnostics';
+import { describeApiFailure } from '../../lib/api-errors';
 import { Link } from 'react-router-dom';
 
 export const FeedbackCenterPage: React.FC = () => {
@@ -159,7 +160,7 @@ export const FeedbackCenterPage: React.FC = () => {
     } catch (err) {
       toast({
         title: 'Attachment rejected',
-        description: err instanceof Error ? err.message : undefined,
+        description: describeApiFailure(err, 'Could not upload the attachment.'),
         tone: 'danger',
       });
     } finally {
@@ -376,7 +377,7 @@ export const FeedbackCenterPage: React.FC = () => {
               ) : !fbDetailQuery.data ? (
                 <p className="text-xs text-ink-muted">Select a submission to inspect updates and history.</p>
               ) : (
-                <section aria-label="Security disclosure details" className="space-y-4">
+                <section aria-label="Feedback submission details" className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-2 border-b border-hairline pb-3">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -423,7 +424,7 @@ export const FeedbackCenterPage: React.FC = () => {
                         <span>{attachBusy ? 'Uploading...' : 'Add Screenshot'}</span>
                         <input
                           type="file"
-                          accept="image/png,image/jpeg,image/webp"
+                          accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
                           disabled={attachBusy}
                           onChange={handleUploadAttachment}
                           className="sr-only"
@@ -594,9 +595,7 @@ export const FeedbackCenterPage: React.FC = () => {
                 </div>
               ) : secDetailQuery.error ? (
                 <p className="text-xs text-danger">
-                  {secDetailQuery.error instanceof Error
-                    ? secDetailQuery.error.message
-                    : 'Could not decrypt confidential report.'}
+                  {describeApiFailure(secDetailQuery.error, 'Could not decrypt confidential report.')}
                 </p>
               ) : !secDetailQuery.data ? (
                 <p className="text-xs text-ink-muted">Select a security disclosure to view encrypted communication.</p>
@@ -653,7 +652,7 @@ export const FeedbackCenterPage: React.FC = () => {
                         <span>{attachBusy ? 'Encrypting...' : 'Add Evidence'}</span>
                         <input
                           type="file"
-                          accept="image/png,image/jpeg,image/webp"
+                          accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
                           disabled={attachBusy}
                           onChange={handleUploadAttachment}
                           className="sr-only"

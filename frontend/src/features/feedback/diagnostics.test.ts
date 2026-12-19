@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { collectSafeDiagnosticContext, readImageAttachmentAsBase64 } from './diagnostics';
+import {
+  collectSafeDiagnosticContext,
+  preserveFilenameExtension,
+  readImageAttachmentAsBase64,
+  validateImageAttachmentFile,
+} from './diagnostics';
 import {
   FeedbackAnalyticsResponseSchema,
   FeedbackCapabilitiesSchema,
@@ -37,6 +42,26 @@ describe('Feedback Diagnostics & Client Attachment Security', () => {
       type: 'image/png',
     });
     await expect(readImageAttachmentAsBase64(oversized)).rejects.toThrow(/2 MB/i);
+  });
+
+  it('requires the file extension to match the image MIME type and preserves the extension', () => {
+    const mismatch = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'screenshot.jpg', {
+      type: 'image/png',
+    });
+    expect(validateImageAttachmentFile(mismatch)).toMatch(/extension must match/i);
+
+    const missingExtension = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'screenshot', {
+      type: 'image/png',
+    });
+    expect(validateImageAttachmentFile(missingExtension)).toMatch(/\.png, \.jpg/i);
+
+    const valid = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'Screen Shot.PNG', {
+      type: 'image/png',
+    });
+    expect(validateImageAttachmentFile(valid)).toBeNull();
+    expect(preserveFilenameExtension('Screen Shot.PNG')).toBe('Screen Shot.PNG');
+    expect(preserveFilenameExtension(`${'a'.repeat(200)}.webp`)).toMatch(/\.webp$/);
+    expect(preserveFilenameExtension(`${'a'.repeat(200)}.webp`).length).toBe(160);
   });
 
   it('validates Zod response contracts for capabilities, analytics, and notifications', () => {

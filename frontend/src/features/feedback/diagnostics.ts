@@ -7,6 +7,27 @@
 
 export const MAX_CLIENT_ATTACHMENT_BYTES = 2 * 1024 * 1024;
 export const ALLOWED_CLIENT_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+export const ALLOWED_IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+const MIME_ALLOWED_EXTENSIONS: Record<string, string[]> = {
+  'image/png': ['.png'],
+  'image/jpeg': ['.jpg', '.jpeg'],
+  'image/webp': ['.webp'],
+};
+
+export function getFileExtension(filename: string): string {
+  const dot = filename.lastIndexOf('.');
+  return dot > 0 ? filename.slice(dot).toLowerCase() : '';
+}
+
+/** Keeps the original extension while bounding long filenames to 160 chars. */
+export function preserveFilenameExtension(filename: string, maxLength = 160): string {
+  if (filename.length <= maxLength) return filename;
+  const dot = filename.lastIndexOf('.');
+  if (dot <= 0) return filename.slice(0, maxLength);
+  const extension = filename.slice(dot);
+  const baseBudget = Math.max(1, maxLength - extension.length);
+  return `${filename.slice(0, baseBudget)}${extension}`;
+}
 
 export interface SafeDiagnosticContext {
   appVersion: string;
@@ -63,20 +84,36 @@ export function collectSafeDiagnosticContext(workspaceId?: string | null): SafeD
   };
 }
 
+/** Returns a user-facing error, or null when the attachment passes client checks. */
+export function validateImageAttachmentFile(file: File): string | null {
+  if (!ALLOWED_CLIENT_MIME_TYPES.has(file.type)) {
+    return 'Only PNG, JPEG, and WEBP image screenshots are supported.';
+  }
+  const extension = getFileExtension(file.name);
+  if (!ALLOWED_IMAGE_EXTENSIONS.has(extension)) {
+    return 'File extension must be .png, .jpg, .jpeg, or .webp.';
+  }
+  if (!MIME_ALLOWED_EXTENSIONS[file.type]?.includes(extension)) {
+    return 'File extension must match the image type (PNG, JPEG, or WEBP).';
+  }
+  if (file.size <= 0 || file.size > MAX_CLIENT_ATTACHMENT_BYTES) {
+    return 'Screenshot must be between 1 byte and 2 MB.';
+  }
+  if (file.name.includes('/') || file.name.includes('\\') || file.name.includes('..')) {
+    return 'Filename contains invalid path characters.';
+  }
+  return null;
+}
+
 export async function readImageAttachmentAsBase64(file: File): Promise<{
   filename: string;
   contentBase64: string;
   fileSize: number;
   mimeType: string;
 }> {
-  if (!ALLOWED_CLIENT_MIME_TYPES.has(file.type)) {
-    throw new Error('Only PNG, JPEG, and WEBP image screenshots are supported.');
-  }
-  if (file.size <= 0 || file.size > MAX_CLIENT_ATTACHMENT_BYTES) {
-    throw new Error('Screenshot must be between 1 byte and 2 MB.');
-  }
-  if (file.name.includes('/') || file.name.includes('\\') || file.name.includes('..')) {
-    throw new Error('Filename contains invalid path characters.');
+  const validationError = validateImageAttachmentFile(file);
+  if (validationError) {
+    throw new Error(validationError);
   }
 
   const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -88,7 +125,7 @@ export async function readImageAttachmentAsBase64(file: File): Promise<{
 
   const base64 = dataUrl.replace(/^data:[^;]+;base64,/, '');
   return {
-    filename: file.name.slice(0, 160),
+    filename: preserveFilenameExtension(file.name),
     contentBase64: base64,
     fileSize: file.size,
     mimeType: file.type,

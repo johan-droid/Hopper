@@ -6,6 +6,7 @@ import { Github, Loader2 } from 'lucide-react';
 import { HopperBadge, HopperMark } from '../marketing/brand';
 import { ThemeToggle } from '../marketing/ThemeToggle';
 import { initiateGitHubOAuth } from './useSession';
+import { describeAuthError, describeOAuthCallbackError } from './auth-errors';
 import { useResolvedTheme } from '../../lib/theme';
 
 /** Only allow same-site relative redirect targets. */
@@ -68,11 +69,7 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
     const oauthError = params.get('error');
     if (oauthError) {
       setPhase('error');
-      setError(
-        oauthError === 'access_denied'
-          ? 'GitHub authorization was cancelled. Press the button to retry.'
-          : params.get('error_description') || `GitHub authorization failed (${oauthError}).`,
-      );
+      setError(describeOAuthCallbackError(oauthError, params.get('error_description')));
       return;
     }
 
@@ -90,7 +87,11 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
           throw new Error(
-            data.error?.message || data.message || `GitHub authorization failed (HTTP ${res.status}).`,
+            describeAuthError({
+              status: res.status,
+              code: data.error?.code,
+              message: data.error?.message || data.message,
+            }),
           );
         }
         return res.json();

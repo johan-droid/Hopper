@@ -165,8 +165,8 @@ const SecurityPage: React.FC = () => {
 
       <div className="mt-4">
         <InlineNotice tone="neutral" title="Verified GitHub Authentication">
-          Hopper authenticates using GitHub OAuth and Personal Access Tokens, validating numerical user IDs and
-          organization permissions directly against GitHub’s authoritative API before issuing scoped JWT sessions.
+          Hopper uses GitHub OAuth for browser sign-in and validates user identity and workspace permissions against
+          GitHub’s authoritative API. Browser sessions use an HttpOnly cookie, never a token in localStorage.
         </InlineNotice>
       </div>
     </>

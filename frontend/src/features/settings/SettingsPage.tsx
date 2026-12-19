@@ -1,6 +1,9 @@
 import React, { useEffect, useId, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useSession } from '../auth/useSession';
+import { ApiError } from '../../api/client';
+import { describeApiFailure } from '../../lib/api-errors';
 import {
   useUpdateUserProfileMutation,
   useUpdateWorkspaceMutation,
@@ -26,6 +29,7 @@ import { Compass, HelpCircle, Monitor, Moon, Sun } from 'lucide-react';
 const SettingsPage: React.FC = () => {
   const { profile, workspace, workspaceId, loading } = useWorkspace();
   const { user } = useSession();
+  const queryClient = useQueryClient();
   const { startTour, setHelpOpen, getRecord, autoTipsDisabled, toggleAutoTips } = useOnboarding();
   const theme = useUiStore((state) => state.theme);
   const setTheme = useUiStore((state) => state.setTheme);
@@ -91,7 +95,7 @@ const SettingsPage: React.FC = () => {
       });
       setProfileMessage('Profile saved to database.');
     } catch (caught) {
-      setProfileError(caught instanceof Error ? caught.message : 'Could not save profile.');
+      setProfileError(describeApiFailure(caught, 'Could not save profile.'));
     }
   };
 
@@ -116,7 +120,18 @@ const SettingsPage: React.FC = () => {
       });
       setWsMessage('Workspace settings updated.');
     } catch (caught) {
-      setWsError(caught instanceof Error ? caught.message : 'Could not update workspace.');
+      if (caught instanceof ApiError && caught.status === 409) {
+        setWsError(
+          'Workspace settings changed concurrently. Settings refreshed; review the latest values and save again.'
+        );
+        void queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+        void queryClient.invalidateQueries({ queryKey: ['profile'] });
+      } else if (caught instanceof ApiError && caught.status === 403) {
+        setWsError('Only workspace owners or admins can update workspace settings.');
+        void queryClient.invalidateQueries({ queryKey: ['members'] });
+      } else {
+        setWsError(describeApiFailure(caught, 'Could not update workspace.'));
+      }
     }
   };
 

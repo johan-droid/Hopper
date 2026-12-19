@@ -1,11 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   completeCookieSession,
   initiateGitHubOAuth,
+  retrySignOut,
   sanitizeRedirectPath,
   useSession,
+  useSessionStore,
 } from './useSession';
+import { describeAuthError, describeOAuthCallbackError } from './auth-errors';
 import { ROUTES } from '../../lib/routes';
 import {
   Button,
@@ -21,14 +25,18 @@ import {
   AlertCircle,
   Loader2,
   CheckCircle2,
+  RefreshCw,
 } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
   const { isAuthenticated } = useSession();
+  const pendingSignOutRetry = useSessionStore((state) => state.pendingSignOutRetry);
   const navigate = useNavigate();
   const location = useLocation();
+  const queryClient = useQueryClient();
 
   const [busy, setBusy] = useState(false);
+  const [retryBusy, setRetryBusy] = useState(false);
   const [authStep, setAuthStep] = useState<'idle' | 'redirecting' | 'exchanging' | 'success'>('idle');
   const [error, setError] = useState<string | null>(null);
 
@@ -50,11 +58,7 @@ export const LoginPage: React.FC = () => {
     if (oauthError) {
       setBusy(false);
       setAuthStep('idle');
-      if (oauthError === 'access_denied') {
-        setError('GitHub authorization was cancelled. Click "Continue with GitHub" to retry.');
-      } else {
-        setError(oauthErrorDescription || `GitHub authorization failed (${oauthError}).`);
-      }
+      setError(describeOAuthCallbackError(oauthError, oauthErrorDescription));
       return;
     }
 
@@ -74,9 +78,11 @@ export const LoginPage: React.FC = () => {
           if (!res.ok) {
             const errData = await res.json().catch(() => ({}));
             throw new Error(
-              errData.error?.message ||
-                errData.message ||
-                `GitHub authorization exchange failed (HTTP ${res.status})`
+              describeAuthError({
+                status: res.status,
+                code: errData.error?.code,
+                message: errData.error?.message || errData.message,
+              })
             );
           }
           return res.json();
@@ -104,6 +110,24 @@ export const LoginPage: React.FC = () => {
   if (isAuthenticated && authStep !== 'exchanging') {
     return <Navigate to={from} replace />;
   }
+
+  const handleRetrySignOut = async () => {
+    if (retryBusy) return;
+    setRetryBusy(true);
+    try {
+      const result = await retrySignOut(queryClient);
+      if (!result.serverRevoked) {
+        setError(
+          result.message ??
+            'Server-side session revocation still could not be confirmed. Retry again.'
+        );
+      } else {
+        setError(null);
+      }
+    } finally {
+      setRetryBusy(false);
+    }
+  };
 
   const handleGitHubOAuth = async () => {
     if (busy) return;
@@ -170,6 +194,28 @@ export const LoginPage: React.FC = () => {
             </div>
 
             {/* Status Notifications */}
+            {pendingSignOutRetry ? (
+              <div className="mt-6" role="status" aria-live="polite">
+                <InlineNotice tone="warning" title="Finish signing out">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      Your local session is cleared. Hopper could not confirm that the server
+                      session was revoked, so it may still be active until it expires.
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      loading={retryBusy}
+                      onClick={() => void handleRetrySignOut()}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+                      Retry Sign Out
+                    </Button>
+                  </div>
+                </InlineNotice>
+              </div>
+            ) : null}
             {error ? (
               <div className="mt-6" role="alert" aria-live="assertive">
                 <InlineNotice tone="danger" title="Authentication Notice">

@@ -30,6 +30,12 @@ const SettingsLayout = lazy(() => import('../features/settings/SettingsLayout'))
 const SettingsPage = lazy(() => import('../features/settings/SettingsPage'));
 const MembersPage = lazy(() => import('../features/settings/MembersPage'));
 const SecurityPage = lazy(() => import('../features/settings/SecurityPage'));
+const FeedbackCenterPage = lazy(() =>
+  import('../features/feedback/FeedbackCenterPage').then((m) => ({ default: m.FeedbackCenterPage }))
+);
+const FeedbackAdminPage = lazy(() =>
+  import('../features/feedback/FeedbackAdminPage').then((m) => ({ default: m.FeedbackAdminPage }))
+);
 const NotFoundPage = lazy(() => import('../features/NotFoundPage'));
 
 const RouteFallback: React.FC = () => (
@@ -49,8 +55,8 @@ const queryClient = new QueryClient({
       refetchOnWindowFocus: false,
       retry: (failureCount, error) => {
         const status = (error as { status?: number })?.status ?? 0;
-        // Never retry auth/permission failures; retry transient errors twice.
-        if (status === 401 || status === 403 || status === 404) return false;
+        // Never retry client/contract/limit failures; retry transient errors twice.
+        if ([400, 401, 403, 404, 409, 413, 429].includes(status)) return false;
         return failureCount < 2;
       },
       staleTime: 15_000,
@@ -73,6 +79,18 @@ const router = createBrowserRouter([
   { path: '/login/callback', element: withSuspense(<LoginPage />), errorElement: <RouteErrorBoundary /> },
   { path: '/auth', element: withSuspense(<LoginPage />), errorElement: <RouteErrorBoundary /> },
   { path: ROUTES.signup, element: withSuspense(<LoginPage />), errorElement: <RouteErrorBoundary /> },
+  {
+    path: ROUTES.feedback,
+    element: <Shell />,
+    errorElement: <RouteErrorBoundary />,
+    children: [{ index: true, element: withSuspense(<FeedbackCenterPage />) }],
+  },
+  {
+    path: ROUTES.adminFeedback,
+    element: <Shell />,
+    errorElement: <RouteErrorBoundary />,
+    children: [{ index: true, element: withSuspense(<FeedbackAdminPage />) }],
+  },
   {
     path: '/app',
     element: <Shell />,

@@ -8,7 +8,7 @@ import { useWorkspace } from '../../features/workspace/WorkspaceProvider';
 import { Button, IconButton, Kbd, StatusDot, GithubIcon } from '../ui/primitives';
 import { Tooltip, useToast } from '../ui/feedback';
 import { MotionDropdown } from '../ui/motion';
-import { NAV_GROUPS, ROUTES, SETTINGS_TABS } from '../../lib/routes';
+import { ALL_NAV_GROUPS, ROUTES, SETTINGS_TABS } from '../../lib/routes';
 import { Check, Command, Compass, HelpCircle, LogOut, Menu, MessageSquarePlus, Monitor, Moon, Search, Sun, User, RefreshCw } from 'lucide-react';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
 import { GUIDANCE_IDS } from '../../features/onboarding/tourDefinitions';
@@ -20,7 +20,7 @@ function resolveSectionLabel(pathname: string): string {
   if (pathname.startsWith('/app/repositories/')) return 'Repositories';
   if (pathname.startsWith('/app/failures/')) return 'Pipeline Activity';
   if (pathname.startsWith('/app/investigations/')) return 'Investigations';
-  const match = NAV_GROUPS.flatMap((group) => group.items).find((item) =>
+  const match = ALL_NAV_GROUPS.flatMap((group) => group.items).find((item) =>
     pathname === item.to || (item.to !== ROUTES.overview && pathname.startsWith(`${item.to}/`))
   );
   return match?.label ?? 'Console';
@@ -82,10 +82,13 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
       });
     } catch (err: any) {
       await queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
+      const needsReauth = err?.code === 'SYNC_REAUTH_REQUIRED' || err?.status === 401;
       toast.push({
         tone: 'danger',
-        title: 'GitHub Sync Failed',
-        description: err.message || 'Could not queue GitHub synchronization.',
+        title: needsReauth ? 'Reconnect GitHub to sync' : 'GitHub Sync Failed',
+        description: needsReauth
+          ? 'Your GitHub authorization expired or was revoked. Reconnect GitHub from the Quick Start strip or sign in again.'
+          : err?.message || 'Could not queue GitHub synchronization.',
       });
     } finally {
       setSyncing(false);
@@ -94,8 +97,8 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
 
   const handleSignOut = async () => {
     setUserMenuOpen(false);
-    await signOut();
-    navigate(ROUTES.landing, { replace: true });
+    const result = await signOut();
+    navigate(result.serverRevoked ? ROUTES.landing : ROUTES.login, { replace: true });
   };
 
   const currentNavLabel = resolveSectionLabel(location.pathname);

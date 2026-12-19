@@ -1,9 +1,13 @@
 import React, { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
+  queryKeys,
   useRemoveMemberMutation,
   useUpdateMemberRoleMutation,
   useWorkspaceMembersQuery,
 } from '../../api/hooks';
+import { ApiError } from '../../api/client';
+import { describeApiFailure } from '../../lib/api-errors';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import {
   Badge,
@@ -31,6 +35,7 @@ const ROLE_TONE: Record<string, 'accent' | 'info' | 'neutral'> = {
 
 const MembersPage: React.FC = () => {
   const { workspaceId, workspace, profile } = useWorkspace();
+  const queryClient = useQueryClient();
   const membersQuery = useWorkspaceMembersQuery(workspaceId);
   const updateRoleMutation = useUpdateMemberRoleMutation();
   const removeMemberMutation = useRemoveMemberMutation();
@@ -60,7 +65,20 @@ const MembersPage: React.FC = () => {
       });
       setActionSuccess(`Updated ${member.username ?? member.user_id} to ${targetRole}.`);
     } catch (caught) {
-      setActionError(caught instanceof Error ? caught.message : 'Failed to update member role.');
+      if (caught instanceof ApiError && (caught.status === 409 || caught.status === 403)) {
+        // Role state changed concurrently (for example last-owner conflict) or
+        // permission was revoked. Refresh member/workspace state immediately.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.members(workspaceId) });
+        void queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+        void queryClient.invalidateQueries({ queryKey: ['profile'] });
+        setActionError(
+          caught.status === 409
+            ? 'That change conflicts with the current workspace owners. Refresh complete: at least one owner must remain.'
+            : 'Only workspace owners or admins can change roles. Member state refreshed.'
+        );
+      } else {
+        setActionError(describeApiFailure(caught, 'Failed to update member role.'));
+      }
     }
   };
 
@@ -76,7 +94,18 @@ const MembersPage: React.FC = () => {
       setActionSuccess(`Removed ${confirmRemove.username ?? confirmRemove.user_id} from workspace.`);
       setConfirmRemove(null);
     } catch (caught) {
-      setActionError(caught instanceof Error ? caught.message : 'Failed to remove member.');
+      if (caught instanceof ApiError && (caught.status === 409 || caught.status === 403)) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.members(workspaceId) });
+        void queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+        void queryClient.invalidateQueries({ queryKey: ['profile'] });
+        setActionError(
+          caught.status === 409
+            ? 'This member cannot leave or be removed because the workspace needs at least one owner. Member state refreshed.'
+            : 'Only workspace owners or admins can remove members. Member state refreshed.'
+        );
+      } else {
+        setActionError(describeApiFailure(caught, 'Failed to remove member.'));
+      }
       setConfirmRemove(null);
     }
   };
@@ -94,7 +123,7 @@ const MembersPage: React.FC = () => {
       />
 
       {actionError ? (
-        <div className="mb-4">
+        <div className="mb-4" role="alert" aria-live="assertive">
           <InlineNotice tone="danger" title="Action blocked">
             {actionError}
           </InlineNotice>

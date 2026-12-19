@@ -9,6 +9,7 @@ import { WelcomeModal } from '../../features/onboarding/WelcomeModal';
 import { TourSpotlightOverlay } from '../../features/onboarding/TourSpotlightOverlay';
 import { HelpHubModal } from '../../features/onboarding/HelpHubModal';
 import { FeedbackWidget } from '../../features/feedback/FeedbackWidget';
+import { QuickStartStrip } from './QuickStartStrip';
 
 export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -43,6 +44,7 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
             id="main-content"
             className="mx-auto w-full max-w-[1560px] flex-1 px-4 py-7 md:px-7 lg:px-9 lg:py-9"
           >
+            <QuickStartStrip />
             <MotionPage routeKey={location.pathname}>
               {children ?? <Outlet />}
             </MotionPage>

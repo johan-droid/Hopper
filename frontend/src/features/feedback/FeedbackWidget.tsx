@@ -33,6 +33,7 @@ import { cn } from '../../lib/cn';
 import { FeedbackModalCategory, useUiStore } from '../../store/useAppStore';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { collectSafeDiagnosticContext, readImageAttachmentAsBase64 } from './diagnostics';
+import { describeApiFailure } from '../../lib/api-errors';
 
 const CATEGORY_OPTIONS: Array<{
   id: FeedbackModalCategory;
@@ -159,7 +160,7 @@ export const FeedbackWidget: React.FC = () => {
         fileSize: prepared.fileSize,
       });
     } catch (err) {
-      setAttachmentError(err instanceof Error ? err.message : 'Invalid file attachment.');
+      setAttachmentError(describeApiFailure(err, 'Invalid file attachment.'));
       setAttachment(null);
     }
   };
@@ -231,7 +232,7 @@ export const FeedbackWidget: React.FC = () => {
         });
       } catch (err) {
         setSubmitError(
-          err instanceof Error ? err.message : 'Unable to submit confidential security report.'
+          describeApiFailure(err, 'Unable to submit confidential security report.')
         );
       }
       return;
@@ -262,6 +263,7 @@ export const FeedbackWidget: React.FC = () => {
         idempotencyKey: idemKeyRef.current,
       });
 
+      let attachmentWarning: string | null = null;
       if (attachment && res.submission?.id) {
         setUploadingAttachment(true);
         try {
@@ -269,6 +271,11 @@ export const FeedbackWidget: React.FC = () => {
             filename: attachment.filename,
             contentBase64: attachment.contentBase64,
           });
+        } catch (uploadError) {
+          attachmentWarning =
+            uploadError instanceof Error
+              ? uploadError.message
+              : 'The screenshot could not be uploaded.';
         } finally {
           setUploadingAttachment(false);
         }
@@ -282,11 +289,13 @@ export const FeedbackWidget: React.FC = () => {
       resetForm();
       toast({
         title: 'Feedback submitted',
-        description: `Reference ${res.submission.reference_id}`,
-        tone: 'success',
+        description: attachmentWarning
+          ? `Reference ${res.submission.reference_id}. Screenshot not uploaded: ${attachmentWarning} Add it from the Feedback Center.`
+          : `Reference ${res.submission.reference_id}`,
+        tone: attachmentWarning ? 'warning' : 'success',
       });
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Unable to submit feedback.');
+      setSubmitError(describeApiFailure(err, 'Unable to submit feedback.'));
     }
   };
 
@@ -718,7 +727,7 @@ export const FeedbackWidget: React.FC = () => {
                 <input
                   id="fb-attachment-input"
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
+                  accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
                   onChange={handleFileChange}
                   className="sr-only"
                 />

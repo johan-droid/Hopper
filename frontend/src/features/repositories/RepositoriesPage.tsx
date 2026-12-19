@@ -25,6 +25,7 @@ import { DataTable, Pagination, SortHeader } from '../../components/ui/DataTable
 import { useToast } from '../../components/ui/feedback';
 import { pageCount, paginate } from '../../lib/filters';
 import { ROUTES } from '../../lib/routes';
+import { describeApiFailure } from '../../lib/api-errors';
 import { formatDate } from '../../lib/format';
 import type { Repository } from '../../api/schema';
 import { GitBranch, GitFork, Link2, RefreshCw } from 'lucide-react';
@@ -195,7 +196,7 @@ const RepositoriesPage: React.FC = () => {
         <PageHeader eyebrow="GitHub sync" title="Repositories" />
         <ErrorState
           title={unauthorized ? 'Access denied' : 'Could not load repositories'}
-          message={errorMessage ?? (repositoriesQuery.error as Error).message}
+          message={errorMessage ?? describeApiFailure(repositoriesQuery.error, 'Could not load repositories.')}
           onRetry={refetch}
         />
       </>

@@ -24,6 +24,7 @@ import { bucketByDay } from '../../lib/filters';
 import { flakinessLabel, formatNumber, formatRelativeTime, shortSha } from '../../lib/format';
 import { parseEnumParam, patchSearchParams } from '../../lib/url-state';
 import { ROUTES } from '../../lib/routes';
+import { describeApiFailure } from '../../lib/api-errors';
 import type { Tone } from '../../components/ui/primitives';
 import { computeHealthSummary, splitByWindow } from './health';
 import type { WorkflowFailure } from '../../api/schema';
@@ -250,7 +251,7 @@ const OverviewPage: React.FC = () => {
         />
         <ErrorState
           title={unauthorized ? 'You do not have access to this workspace' : 'Could not load your workspace'}
-          message={errorMessage ?? (error as Error)?.message ?? 'The repositories request failed.'}
+          message={errorMessage ?? describeApiFailure(error, 'The repositories request failed.')}
           onRetry={refetch}
         />
       </>

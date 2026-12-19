@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { create } from 'zustand';
-import { api } from '../../api/client';
+import { api, ApiError, setUnauthorizedHandler } from '../../api/client';
 import { queryKeys } from '../../api/hooks';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { ROUTES } from '../../lib/routes';
@@ -47,14 +47,17 @@ interface SessionState {
   status: SessionStatus;
   session: HopperSession | null;
   user: HopperUser | null;
+  pendingSignOutRetry: boolean;
   setSession: (session: HopperSession | null) => void;
   setStatus: (status: SessionStatus) => void;
+  setPendingSignOutRetry: (pending: boolean) => void;
 }
 
 export const useSessionStore = create<SessionState>((set) => ({
   status: 'loading',
   session: null,
   user: null,
+  pendingSignOutRetry: false,
   setSession: (session) =>
     set({
       session,
@@ -62,6 +65,7 @@ export const useSessionStore = create<SessionState>((set) => ({
       status: session ? 'authenticated' : 'anonymous',
     }),
   setStatus: (status) => set({ status }),
+  setPendingSignOutRetry: (pendingSignOutRetry) => set({ pendingSignOutRetry }),
 }));
 
 /**
@@ -205,6 +209,18 @@ export async function completeCookieSession(): Promise<HopperSession | null> {
 export function useSessionBootstrap(): void {
   const queryClient = useQueryClient();
   const setSession = useSessionStore((s) => s.setSession);
+
+  useEffect(() => {
+    // A 401 on any authenticated request transitions cleanly to signed-out
+    // state once. The guard prevents redirect or retry loops.
+    return setUnauthorizedHandler((error) => {
+      const state = useSessionStore.getState();
+      if (state.status !== 'authenticated') return;
+      if (error.status !== 401) return;
+      clearSessionScopedState(queryClient);
+      useSessionStore.getState().setSession(null);
+    });
+  }, [queryClient]);
 
   useEffect(() => {
     let active = true;
@@ -386,24 +402,26 @@ export async function initiateGitHubOAuth(redirectNext?: string): Promise<void> 
 }
 
 /**
- * Direct development sign-in without requiring manual tokens.
- * Provided for development environments, local debugging, and backwards compatibility.
+ * Development-only sign-in. Retired token/PAT login endpoints are not exposed
+ * to production users.
  */
 export async function signInWithDevAccount(login?: string): Promise<HopperSession> {
-  const result = await api.loginDev(login);
-  setMemoryAuthToken(result.token);
-  purgeLegacyStoredAuthToken();
-  const session = buildHopperSession(result.token, result.user);
-  useSessionStore.getState().setSession(session);
-  return session;
-}
-
-/**
- * Direct token authentication (PAT / OAuth token).
- * Provided for CLI / programmatic / test authentication.
- */
-export async function signInWithGitHubToken(token: string): Promise<HopperSession> {
-  const result = await api.loginWithGitHubToken(token);
+  if (process.env.NODE_ENV !== 'development') {
+    throw new Error('Development sign-in is only available in local development.');
+  }
+  const response = await fetch('/api/auth/dev-login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({ login: login || 'johan-droid' }),
+  });
+  if (!response.ok) {
+    throw new ApiError('Development sign-in failed.', response.status, 'dev_login_failed');
+  }
+  const result = (await response.json()) as {
+    token: string;
+    user: Record<string, any>;
+  };
   setMemoryAuthToken(result.token);
   purgeLegacyStoredAuthToken();
   const session = buildHopperSession(result.token, result.user);
@@ -418,15 +436,51 @@ export async function syncGitHub(payload?: { workspaceId?: string }) {
   return api.syncGitHub(payload);
 }
 
-export async function signOut(queryClient?: QueryClient): Promise<void> {
+export interface SignOutResult {
+  /** False when the server could not confirm revocation (e.g. 503). */
+  serverRevoked: boolean;
+  pendingRetry: boolean;
+  message?: string;
+}
+
+/**
+ * Clears local session state immediately and reports whether server-side
+ * revocation succeeded. On 503 SESSION_REVOCATION_UNAVAILABLE the login screen
+ * shows a one-click Retry Sign Out action.
+ */
+export async function signOut(queryClient?: QueryClient): Promise<SignOutResult> {
+  let serverRevoked = true;
+  let message: string | undefined;
+
   try {
     if (isSupabaseConfigured) {
       await supabase.auth.signOut().catch(() => undefined);
     }
-    await api.logout().catch(() => undefined);
+    await api.logout();
+  } catch (caught) {
+    if (caught instanceof ApiError && caught.status === 401) {
+      // The server already considers the session gone.
+      serverRevoked = true;
+    } else if (caught instanceof ApiError) {
+      serverRevoked = false;
+      message =
+        caught.code === 'SESSION_REVOCATION_UNAVAILABLE'
+          ? 'Local sign-out is complete, but Hopper could not confirm server-side session revocation.'
+          : caught.message;
+    } else {
+      serverRevoked = false;
+      message = 'Local sign-out is complete, but server-side session revocation could not be confirmed.';
+    }
   } finally {
     // Always clear every session-scoped client artifact, even if logout fails.
     clearSessionScopedState(queryClient);
     useSessionStore.getState().setSession(null);
+    useSessionStore.getState().setPendingSignOutRetry(!serverRevoked);
   }
+
+  return { serverRevoked, pendingRetry: !serverRevoked, message };
+}
+
+export async function retrySignOut(queryClient?: QueryClient): Promise<SignOutResult> {
+  return signOut(queryClient);
 }

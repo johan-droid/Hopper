@@ -6,9 +6,13 @@ import {
   useUserProfileQuery,
   useWorkspacesQuery,
 } from '../../api/hooks';
-import { api } from '../../api/client';
+import { api, ApiError } from '../../api/client';
 import { useUiStore } from '../../store/useAppStore';
 import type { UserProfile, Workspace } from '../../api/schema';
+import {
+  isVerifiedWorkspaceId,
+  recoverWorkspaceAfterSwitchFailure,
+} from './workspace-switch';
 
 interface WorkspaceContextValue {
   workspaces: Workspace[];
@@ -19,6 +23,7 @@ interface WorkspaceContextValue {
   userId: string | null;
   loading: boolean;
   errorMessage: string | null;
+  switchError: string | null;
   refetch: () => void;
 }
 
@@ -34,24 +39,57 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const { userId } = useSession();
   const selectedWorkspaceId = useUiStore((state) => state.selectedWorkspaceId);
   const setSelectedWorkspaceId = useUiStore((state) => state.setSelectedWorkspaceId);
-
-  const persistWorkspaceSelection = useCallback(
-    (id: string) => {
-      setSelectedWorkspaceId(id);
-      if (userId) {
-        api
-          .switchActiveWorkspace(id)
-          .then(() => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.profile(userId) });
-          })
-          .catch(() => undefined);
-      }
-    },
-    [setSelectedWorkspaceId, userId, queryClient]
-  );
+  const [switchError, setSwitchError] = React.useState<string | null>(null);
 
   const workspacesQuery = useWorkspacesQuery(userId);
   const profileQuery = useUserProfileQuery(userId);
+
+  const persistWorkspaceSelection = useCallback(
+    (id: string) => {
+      const available = workspacesQuery.data?.workspaces ?? [];
+      if (!isVerifiedWorkspaceId(id, available)) {
+        setSwitchError('That workspace is not available to your account.');
+        return;
+      }
+      const previous = useUiStore.getState().selectedWorkspaceId;
+      setSelectedWorkspaceId(id);
+      setSwitchError(null);
+      if (userId) {
+        api
+          .switchActiveWorkspace(id)
+          .then((response) => {
+            queryClient.setQueryData(queryKeys.profile(userId), response);
+            void queryClient.invalidateQueries({ queryKey: queryKeys.profile(userId) });
+          })
+          .catch((error) => {
+            // A 403/404/409 rejection means the optimistic selection is not
+            // canonical. Recover to the server-confirmed workspace so stale
+            // requests cannot overwrite the new workspace's data.
+            const canonical = recoverWorkspaceAfterSwitchFailure({
+              workspaces: available,
+              profileWorkspaceId: profileQuery.data?.profile.current_workspace_id,
+              previousWorkspaceId: previous,
+              attemptedWorkspaceId: id,
+            });
+            setSelectedWorkspaceId(canonical);
+            if (error instanceof ApiError) {
+              setSwitchError(
+                error.status === 403
+                  ? 'You are not a member of that workspace, so Hopper kept your current workspace.'
+                  : error.status === 409
+                    ? 'That workspace changed concurrently. Hopper kept your current workspace and refreshed state.'
+                    : error.message
+              );
+              if (error.status === 409 || error.status === 403) {
+                void queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+                void queryClient.invalidateQueries({ queryKey: ['profile'] });
+              }
+            }
+          });
+      }
+    },
+    [setSelectedWorkspaceId, userId, queryClient, workspacesQuery.data, profileQuery.data]
+  );
 
   const workspaces = useMemo(
     () => workspacesQuery.data?.workspaces ?? [],
@@ -87,7 +125,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     errorMessage:
       workspacesQuery.isError
         ? 'Could not load workspaces. Check that your account has a workspace and that the API is reachable.'
-        : null,
+        : switchError,
+    switchError,
     refetch: () => {
       void workspacesQuery.refetch();
       void profileQuery.refetch();

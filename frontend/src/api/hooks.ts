@@ -47,7 +47,7 @@ export const queryKeys = {
 export function useHealthQuery() {
   return useQuery({
     queryKey: queryKeys.health,
-    queryFn: () => api.getHealth(),
+    queryFn: ({ signal }) => api.getHealth(signal),
     // Health is cheap and drives the global status indicator.
     refetchInterval: 30_000,
     retry: 1,
@@ -58,7 +58,7 @@ export function useHealthQuery() {
 export function useWorkspacesQuery(userId: string | null, enabled = true) {
   return useQuery({
     queryKey: queryKeys.workspaces(userId),
-    queryFn: () => api.listWorkspaces(),
+    queryFn: ({ signal }) => api.listWorkspaces(signal),
     enabled: enabled && Boolean(userId),
     staleTime: 60_000,
   });
@@ -67,7 +67,7 @@ export function useWorkspacesQuery(userId: string | null, enabled = true) {
 export function useUserProfileQuery(userId: string | null, enabled = true) {
   return useQuery({
     queryKey: queryKeys.profile(userId),
-    queryFn: () => api.getUserProfile(),
+    queryFn: ({ signal }) => api.getUserProfile(signal),
     enabled: enabled && Boolean(userId),
     staleTime: 60_000,
     retry: false,
@@ -77,7 +77,7 @@ export function useUserProfileQuery(userId: string | null, enabled = true) {
 export function useDashboardQuery(orgSlug: string | null) {
   return useQuery({
     queryKey: queryKeys.dashboard(orgSlug ?? ''),
-    queryFn: () => api.getDashboard(orgSlug!),
+    queryFn: ({ signal }) => api.getDashboard(orgSlug!, signal),
     enabled: Boolean(orgSlug),
     staleTime: 30_000,
     retry: 1,
@@ -87,7 +87,7 @@ export function useDashboardQuery(orgSlug: string | null) {
 export function useRepositoriesQuery(workspaceId: string | null) {
   return useQuery({
     queryKey: queryKeys.repositories(workspaceId),
-    queryFn: () => api.listRepositories(workspaceId ?? undefined),
+    queryFn: ({ signal }) => api.listRepositories(workspaceId ?? undefined, signal),
     enabled: Boolean(workspaceId),
     staleTime: 30_000,
   });
@@ -96,7 +96,7 @@ export function useRepositoriesQuery(workspaceId: string | null) {
 export function useGitHubSyncStatusQuery(workspaceId: string | null) {
   return useQuery({
     queryKey: queryKeys.githubSyncStatus(workspaceId),
-    queryFn: () => api.getGitHubSyncStatus(workspaceId),
+    queryFn: ({ signal }) => api.getGitHubSyncStatus(workspaceId, signal),
     enabled: Boolean(workspaceId),
     staleTime: 5_000,
     retry: 1,
@@ -110,7 +110,7 @@ export function useGitHubSyncStatusQuery(workspaceId: string | null) {
 export function useRepoFailuresQuery(repoId: string | null) {
   return useQuery({
     queryKey: queryKeys.repoFailures(repoId ?? ''),
-    queryFn: () => api.getRepositoryFailures(repoId!),
+    queryFn: ({ signal }) => api.getRepositoryFailures(repoId!, signal),
     enabled: Boolean(repoId),
     staleTime: 20_000,
   });
@@ -119,7 +119,7 @@ export function useRepoFailuresQuery(repoId: string | null) {
 export function useSignatureQuery(signatureId: string | null) {
   return useQuery({
     queryKey: queryKeys.signature(signatureId ?? ''),
-    queryFn: () => api.getSignature(signatureId!),
+    queryFn: ({ signal }) => api.getSignature(signatureId!, signal),
     enabled: Boolean(signatureId),
     staleTime: 60_000,
   });
@@ -128,7 +128,7 @@ export function useSignatureQuery(signatureId: string | null) {
 export function useDiagnosisHistoryQuery(workspaceId: string | null) {
   return useQuery({
     queryKey: queryKeys.diagnoses(workspaceId),
-    queryFn: () => api.listDiagnosisHistory(workspaceId ?? undefined),
+    queryFn: ({ signal }) => api.listDiagnosisHistory(workspaceId ?? undefined, signal),
     enabled: Boolean(workspaceId),
     staleTime: 30_000,
   });
@@ -137,7 +137,7 @@ export function useDiagnosisHistoryQuery(workspaceId: string | null) {
 export function useWorkspaceMembersQuery(workspaceId: string | null) {
   return useQuery({
     queryKey: queryKeys.members(workspaceId),
-    queryFn: () => api.getWorkspaceMembers(workspaceId!),
+    queryFn: ({ signal }) => api.getWorkspaceMembers(workspaceId!, signal),
     enabled: Boolean(workspaceId),
     staleTime: 60_000,
   });
@@ -152,7 +152,7 @@ export function useAdhocDiagnoseMutation() {
 export function useFailureQuery(failureId: string | null) {
   return useQuery({
     queryKey: queryKeys.failure(failureId ?? ''),
-    queryFn: () => api.getFailure(failureId!),
+    queryFn: ({ signal }) => api.getFailure(failureId!, signal),
     enabled: Boolean(failureId),
     staleTime: 60_000,
     retry: 1,
@@ -162,7 +162,7 @@ export function useFailureQuery(failureId: string | null) {
 export function useOrganizationsQuery(workspaceId: string | null) {
   return useQuery({
     queryKey: queryKeys.organizations(workspaceId),
-    queryFn: () => api.listOrganizations(workspaceId ?? undefined),
+    queryFn: ({ signal }) => api.listOrganizations(workspaceId ?? undefined, signal),
     enabled: Boolean(workspaceId),
     staleTime: 30_000,
   });
@@ -171,7 +171,7 @@ export function useOrganizationsQuery(workspaceId: string | null) {
 export function useTelemetryOverviewQuery(workspaceId: string | null) {
   return useQuery({
     queryKey: queryKeys.telemetryOverview(workspaceId),
-    queryFn: () => api.getTelemetryOverview(workspaceId!),
+    queryFn: ({ signal }) => api.getTelemetryOverview(workspaceId!, signal),
     enabled: Boolean(workspaceId),
     staleTime: 20_000,
     retry: 1,
@@ -186,7 +186,7 @@ export function useWorkspaceAuditLogsQuery(
 ) {
   return useQuery({
     queryKey: queryKeys.auditLogs(workspaceId, limit, offset),
-    queryFn: () => api.getWorkspaceAuditLogs(workspaceId!, limit, offset),
+    queryFn: ({ signal }) => api.getWorkspaceAuditLogs(workspaceId!, limit, offset, signal),
     enabled: enabled && Boolean(workspaceId),
     staleTime: 20_000,
     retry: false,
@@ -268,7 +268,7 @@ export function useRemoveMemberMutation() {
 export function useFeedbackCapabilitiesQuery(enabled = true) {
   return useQuery({
     queryKey: queryKeys.feedbackCapabilities,
-    queryFn: () => api.getFeedbackCapabilities(),
+    queryFn: ({ signal }) => api.getFeedbackCapabilities(signal),
     enabled,
     staleTime: 60_000,
     retry: false,
@@ -281,7 +281,7 @@ export function useFeedbackListQuery(
 ) {
   return useQuery({
     queryKey: queryKeys.feedbackList(params),
-    queryFn: () => api.listFeedback(params),
+    queryFn: ({ signal }) => api.listFeedback(params, signal),
     enabled,
     staleTime: 15_000,
     retry: false,
@@ -291,7 +291,7 @@ export function useFeedbackListQuery(
 export function useFeedbackDetailQuery(id: string | null, enabled = true) {
   return useQuery({
     queryKey: queryKeys.feedbackDetail(id || ''),
-    queryFn: () => api.getFeedbackDetail(id!),
+    queryFn: ({ signal }) => api.getFeedbackDetail(id!, signal),
     enabled: enabled && Boolean(id),
     staleTime: 10_000,
     retry: false,
@@ -301,7 +301,7 @@ export function useFeedbackDetailQuery(id: string | null, enabled = true) {
 export function useSecurityReportsQuery(params: { limit?: number; offset?: number } = {}, enabled = true) {
   return useQuery({
     queryKey: queryKeys.securityReportsList(params),
-    queryFn: () => api.listSecurityReports(params),
+    queryFn: ({ signal }) => api.listSecurityReports(params, signal),
     enabled,
     staleTime: 15_000,
     retry: false,
@@ -311,7 +311,7 @@ export function useSecurityReportsQuery(params: { limit?: number; offset?: numbe
 export function useSecurityReportDetailQuery(id: string | null, enabled = true) {
   return useQuery({
     queryKey: queryKeys.securityReportDetail(id || ''),
-    queryFn: () => api.getSecurityReportDetail(id!),
+    queryFn: ({ signal }) => api.getSecurityReportDetail(id!, signal),
     enabled: enabled && Boolean(id),
     staleTime: 10_000,
     retry: false,
@@ -391,7 +391,7 @@ export function useAdminSecurityDetailQuery(id: string | null, enabled = true) {
 export function useNotificationsQuery(enabled = true) {
   return useQuery({
     queryKey: queryKeys.notifications,
-    queryFn: () => api.listNotifications(25),
+    queryFn: ({ signal }) => api.listNotifications(25, signal),
     enabled,
     staleTime: 15_000,
     retry: false,

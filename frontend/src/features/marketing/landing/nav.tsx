@@ -134,7 +134,7 @@ export function LandingNav() {
           <a
             href={REPO_URL}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="hidden items-center gap-1.5 text-sm whitespace-nowrap text-lh-ink-2 transition-colors duration-fast hover:text-lh-ink lg:flex"
           >
             <Github className="h-4 w-4" aria-hidden="true" />

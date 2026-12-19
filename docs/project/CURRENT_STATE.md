@@ -2,8 +2,10 @@
 
 > **Document Status:** Authoritative System Baseline  
 > **Repository Branch:** `main`  
-> **Last Verified:** December 17, 2026  
+> **Last Verified:** December 20, 2026
 > **Auditor / Architect:** Principal Software Engineer & Repository Maintainer  
+
+> **Wave 5 frontend hardening & shell upgrade (2026-12-20):** Completed the first frontend pass. The API client now parses the unified `{ success: false, error: { code, message, details? }, requestId }` envelope into one `ApiError` with status helpers and request IDs, honours caller `AbortSignal` cancellation alongside timeouts, registers a single 401 sign-out handler, and no longer exposes retired PAT/dev token login methods to the UI (dev sign-in is local-development only). Query hooks pass TanStack Query signals to requests; workspace switching validates membership, rolls back/recoveries to the canonical workspace on 403/404/409, and onboarding fetches only for verified joined workspaces. Logout 503 `SESSION_REVOCATION_UNAVAILABLE` clears local state immediately and surfaces a one-click Retry Sign Out banner; OAuth 409 identity-conflict/unverified-email errors render recovery guidance. Route failures distinguish 400 invalid IDs from 404 missing records, 5xx errors surface request IDs, and 413/429 preserve pasted logs. Feedback/security attachments validate extension-to-MIME agreement and preserve original extensions. The App Shell now focuses primary navigation on Overview, Investigations, Repositories, and Reliability; secondary/admin surfaces sit in a compact utility group; `Cmd/Ctrl + K` switches joined workspaces and opens instant log diagnosis; a dismissible real-progress Quick Start strip offers side-by-side GitHub connect/reconnect and instant diagnosis paths; workspace chrome shows role and sync health. Verified: root lint clean; frontend 12 files / 99 tests passed; backend 66 files / 476 tests passed; build clean.
 
 > **Wave 4 backend hardening (2026-12-20):** Completed the remaining API, upload, DB/migrator, observability, and CLI pass. Mixed repository/telemetry ownership checks now use `COALESCE(r.workspace_id, o.workspace_id) = $1`; repository, failure, signature, onboarding, and audit routes validate identifiers and bounds; signature/repository log and cached diagnosis fields are scrubbed. Onboarding requires verified workspace membership even for public workspaces. Attachment validation requires extension/MIME/magic-byte agreement, and admin feedback/security `ILIKE` searches escape wildcards. Telemetry enforces an event-name/category allowlist and bounded metadata; alert dispatch SSRF validation is fail-closed by default and errors are scrubbed; metrics errors are scrubbed. The DB pool sets bounded statement/query timeouts; the migrator serializes on a session advisory lock and wraps migrations in transactions except `CREATE INDEX CONCURRENTLY`; migration `0030` adds unique active-period indexes for global/organization budget ledgers with atomic `ON CONFLICT` handling in the controller. Deterministic fallback embeddings are never persisted into pgvector or compared with provider vectors; callers degrade to exact fingerprint lookup. CLI/rotation scripts scrub errors and avoid inline password SQL. Verified: lint clean; backend 66 files / 476 tests passed; frontend 9 files / 75 tests passed; build clean; lifecycle 8/8.
 
@@ -161,9 +163,9 @@ The local development environment is 100% self-contained (requiring only Postgre
   - Batch 3 targeted AI suites: 4 files / 49 tests passed (`ai-budget-controller`, `ai-gateway`, `ai-provider-reliability`, `ai-gateway-hardening`)
 - **Frontend Test Suite (`npm run test:frontend`):**
   - Test runner: Vitest v5.1.2
-  - Result: **9 passed (9 test files)**
-  - Test count: **75 passed (75 tests)**
-  - Duration: ~1.4s
+  - Result: **12 passed (12 test files)**, 0 failed, 0 skipped (Wave 5 frontend hardening verified 2026-12-20)
+  - Test count: **99 passed (99 tests)**
+  - Duration: <1s
 - **End-to-End Suite (`npm --prefix frontend run test:e2e`):**
   - Runner: Playwright (desktop 1440×900 + mobile 390×844 projects, production build via `next start`)
   - Scope: public routes, auth (including legacy-token purge), marketing motion, app shell, 7-chapter/26-step onboarding tours, multi-viewport dashboard sweep, feedback/admin/notifications, free-product settings/members/failure/telemetry (`full-stack-flows.spec.ts`), route-level populated/empty/error/sign-out coverage (`route-coverage.spec.ts`), URL-backed state & motion (`url-state-and-motion.spec.ts`), Light/Dark/System theme & async sync (`experience-acceptance.spec.ts`), axe WCAG A/AA scans (`a11y.spec.ts`), motion suite, visual baselines

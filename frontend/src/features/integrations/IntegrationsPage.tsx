@@ -48,13 +48,13 @@ const IntegrationsPage: React.FC = () => {
   }> = [
     {
       name: 'GitHub Authentication',
-      purpose: 'OAuth 2.0 Web Application Flow & Personal Access Token verification',
+      purpose: 'GitHub OAuth 2.0 Web Application Flow',
       icon: GithubIcon,
       state: status === 'authenticated' ? 'verified' : 'unverified',
       detail:
         status === 'authenticated'
           ? 'A live verified GitHub session is active in this browser.'
-          : 'Sign in with GitHub or a Personal Access Token to complete authentication.',
+          : 'Sign in with GitHub to complete authentication.',
     },
     {
       name: 'Supabase PostgreSQL',

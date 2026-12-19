@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../../api/client';
 import type { GuidanceLifecycleStatus, OnboardingStateRecord } from '../../api/schema';
+import { shouldFetchWorkspaceOnboarding } from './quickStart';
 import { useSession } from '../auth/useSession';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import {
@@ -103,7 +104,7 @@ function incrementSessionPromptCount(userId?: string | null): number {
 
 export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isAuthenticated, status: sessionStatus } = useSession();
-  const { workspaceId, loading: workspaceLoading } = useWorkspace();
+  const { workspaceId, workspaces, loading: workspaceLoading } = useWorkspace();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -122,6 +123,11 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [sessionPrompts, setSessionPrompts] = useState<number>(() => readSessionPromptCount());
 
   const userId = user?.id ?? null;
+  const isVerifiedMember = shouldFetchWorkspaceOnboarding({
+    isAuthenticated: isAuthenticated && sessionStatus === 'authenticated',
+    workspaceId,
+    joinedWorkspaceIds: workspaces.map((workspace) => workspace.id),
+  });
 
   useEffect(() => {
     setSessionPrompts(readSessionPromptCount(userId));
@@ -130,16 +136,19 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   // Load persisted onboarding records (API first, versioned localStorage fallback)
   useEffect(() => {
     let cancelled = false;
-    if (!isAuthenticated || sessionStatus !== 'authenticated') {
+    if (!isVerifiedMember) {
       setLoading(false);
+      setRecords([]);
       return;
     }
 
+    const controller = new AbortController();
     const local = loadLocalOnboardingRecords(userId, workspaceId);
     setRecords(local);
+    setLoading(true);
 
     api
-      .getOnboardingState(workspaceId)
+      .getOnboardingState(workspaceId, controller.signal)
       .then((res) => {
         if (cancelled) return;
         const map = new Map<string, OnboardingStateRecord>();
@@ -151,7 +160,7 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         setRecords([...map.values()]);
       })
       .catch(() => {
-        // Offline or stubbed API: gracefully retain local fallback records
+        // Offline, 403, or stubbed API: gracefully retain local fallback records
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -159,8 +168,9 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [isAuthenticated, sessionStatus, userId, workspaceId]);
+  }, [isVerifiedMember, sessionStatus, userId, workspaceId]);
 
   const persistTransition = useCallback(
     (params: {
@@ -186,7 +196,7 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         return [...filtered, nextRecord];
       });
 
-      if (isAuthenticated) {
+      if (isAuthenticated && isVerifiedMember) {
         const existing = records.find((r) => r.guidance_id === params.guidanceId);
         const nextRecord = buildTransitionRecord({
           guidanceId: params.guidanceId,
@@ -213,12 +223,12 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           });
       }
     },
-    [isAuthenticated, records, userId, workspaceId]
+    [isAuthenticated, isVerifiedMember, records, userId, workspaceId]
   );
 
   // Automatic Welcome Eligibility Check (respects session cap, completion, dismissal)
   useEffect(() => {
-    if (loading || workspaceLoading || !isAuthenticated) return;
+    if (loading || workspaceLoading || !isAuthenticated || !isVerifiedMember) return;
     if (activeTourId || welcomeOpen || helpOpen) return;
 
     const result = evaluateGuidanceEligibility({
@@ -249,6 +259,7 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     loading,
     workspaceLoading,
     isAuthenticated,
+    isVerifiedMember,
     records,
     activeTourId,
     welcomeOpen,
@@ -277,7 +288,7 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   // record shows the tour was already completed, skipped, or dismissed.
   useEffect(() => {
     if (checkpointRestoredRef.current) return;
-    if (loading || workspaceLoading || !isAuthenticated || sessionStatus !== 'authenticated') return;
+    if (loading || workspaceLoading || !isAuthenticated || sessionStatus !== 'authenticated' || !isVerifiedMember) return;
     checkpointRestoredRef.current = true;
     const saved = loadTourCheckpoint(userId);
     if (!saved) return;
@@ -301,7 +312,7 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setActiveTourId(saved.tourId);
     setActiveStepIndex(saved.stepIndex);
     setCheckpoint(saved);
-  }, [loading, workspaceLoading, isAuthenticated, sessionStatus, records, userId]);
+  }, [loading, workspaceLoading, isAuthenticated, isVerifiedMember, sessionStatus, records, userId]);
 
   const startTour = useCallback(
     (
@@ -341,7 +352,7 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   // step) exactly once per version, without replaying the entire tour.
   useEffect(() => {
     if (versionUpgradeRef.current) return;
-    if (loading || workspaceLoading || !isAuthenticated || sessionStatus !== 'authenticated') return;
+    if (loading || workspaceLoading || !isAuthenticated || sessionStatus !== 'authenticated' || !isVerifiedMember) return;
     if (activeTourId || welcomeOpen || helpOpen) return;
 
     versionUpgradeRef.current = true;
@@ -358,6 +369,7 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     loading,
     workspaceLoading,
     isAuthenticated,
+    isVerifiedMember,
     sessionStatus,
     records,
     activeTourId,
@@ -581,10 +593,10 @@ export const OnboardingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
     }
     setSessionPrompts(0);
-    if (isAuthenticated) {
+    if (isAuthenticated && isVerifiedMember) {
       await api.resetOnboardingState(workspaceId).catch(() => {});
     }
-  }, [isAuthenticated, userId, workspaceId]);
+  }, [isAuthenticated, isVerifiedMember, userId, workspaceId]);
 
   const getRecord = useCallback(
     (guidanceId: string) => records.find((r) => r.guidance_id === guidanceId),

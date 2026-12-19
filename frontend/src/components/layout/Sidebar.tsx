@@ -1,11 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { cn } from '../../lib/cn';
-import { NAV_GROUPS, ROUTES } from '../../lib/routes';
+import { NAV_GROUPS, UTILITY_NAV_GROUPS, ROUTES } from '../../lib/routes';
 import { useUiStore } from '../../store/useAppStore';
 import { useWorkspace } from '../../features/workspace/WorkspaceProvider';
-import { useCreateWorkspaceMutation, useFeedbackCapabilitiesQuery } from '../../api/hooks';
-import { Button, IconButton, Input, Spinner } from '../ui/primitives';
+import {
+  useCreateWorkspaceMutation,
+  useFeedbackCapabilitiesQuery,
+  useGitHubSyncStatusQuery,
+  useWorkspaceMembersQuery,
+} from '../../api/hooks';
+import { Button, IconButton, Input, Spinner, StatusDot } from '../ui/primitives';
 import { NativeModal } from '../ui/NativeModal';
 import { MotionDropdown } from '../ui/motion';
 import { HopperBadge } from '../../features/marketing/brand';
@@ -32,8 +37,35 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
   const toggleSidebar = useUiStore((state) => state.toggleSidebar);
   const openFeedbackModal = useUiStore((state) => state.openFeedbackModal);
   const { startTour } = useOnboarding();
-  const { workspace, workspaces, setWorkspaceId, loading } = useWorkspace();
+  const { workspace, workspaces, setWorkspaceId, loading, profile, switchError } = useWorkspace();
   const capabilitiesQuery = useFeedbackCapabilitiesQuery(true);
+  const membersQuery = useWorkspaceMembersQuery(workspace?.id ?? null);
+  const syncStatusQuery = useGitHubSyncStatusQuery(workspace?.id ?? null);
+  const currentMember = membersQuery.data?.members.find(
+    (member) => member.user_id === profile?.id
+  );
+  const currentRole =
+    currentMember?.role ??
+    (workspace?.owner_id && profile?.id && workspace.owner_id === profile.id ? 'owner' : null);
+  const syncStatus = syncStatusQuery.data?.sync.status;
+  const syncLabel =
+    syncStatus === 'completed'
+      ? 'GitHub synced'
+      : syncStatus === 'queued' || syncStatus === 'syncing'
+        ? 'GitHub syncing'
+        : syncStatus === 'reauth_required'
+          ? 'GitHub reconnect needed'
+          : syncStatus === 'failed'
+            ? 'GitHub sync failed'
+            : null;
+  const syncTone =
+    syncStatus === 'completed'
+      ? 'success'
+      : syncStatus === 'reauth_required' || syncStatus === 'failed'
+        ? 'danger'
+        : syncStatus === 'queued' || syncStatus === 'syncing'
+          ? 'warning'
+          : 'neutral';
   const showAdminTriage =
     capabilitiesQuery.data?.capabilities?.isFeedbackAdmin ||
     capabilitiesQuery.data?.capabilities?.isSecurityReviewer;
@@ -210,7 +242,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                 type="button"
                 aria-haspopup="listbox"
                 aria-expanded={workspaceMenuOpen}
-                aria-label={`Active workspace: ${workspace?.name ?? 'none selected'}`}
+                aria-label={`Active workspace: ${workspace?.name ?? 'none selected'}${currentRole ? `, role ${currentRole}` : ''}`}
                 title={collapsed ? workspace?.name ?? 'Select workspace' : undefined}
                 onClick={() => setWorkspaceMenuOpen((open) => !open)}
                 className={cn(
@@ -230,6 +262,22 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                   >
                     {workspace?.name ?? 'No workspace'}
                   </span>
+                  {currentRole ? (
+                    <span
+                      className={cn(
+                        'shrink-0 rounded-sm border border-hairline bg-overlay px-1 py-0.5 text-[10px] font-medium capitalize text-ink-muted',
+                        collapsed && 'md:hidden'
+                      )}
+                    >
+                      {currentRole}
+                    </span>
+                  ) : null}
+                  {syncLabel ? (
+                    <StatusDot
+                      tone={syncTone}
+                      pulse={syncStatus === 'queued' || syncStatus === 'syncing'}
+                    />
+                  ) : null}
                 </span>
                 <ChevronDown
                   className={cn(
@@ -395,14 +443,34 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                 collapsed && 'md:mt-0 md:h-0 md:overflow-hidden md:opacity-0'
               )}
             >
-              {workspace.type}
+              {[workspace.type, currentRole, syncLabel].filter(Boolean).join(' · ')}
+            </p>
+          ) : null}
+          {switchError ? (
+            <p
+              role="status"
+              aria-live="polite"
+              className={cn(
+                'mt-1 px-1 text-[11px] leading-snug text-danger',
+                collapsed && 'md:hidden'
+              )}
+            >
+              {switchError}
             </p>
           ) : null}
         </div>
 
         <nav aria-label="Primary" data-tour="sidebar-nav" className="flex-1 overflow-y-auto px-2 py-3">
-          {NAV_GROUPS.map((group) => (
-            <div key={group.label} className="mb-5">
+          {[...NAV_GROUPS, ...UTILITY_NAV_GROUPS].map((group) => {
+            const isUtilityGroup = group.label === 'Manage';
+            return (
+            <div
+              key={group.label}
+              className={cn(
+                isUtilityGroup ? 'mt-4 border-t border-hairline pt-3' : 'mb-5'
+              )}
+              data-nav-group={isUtilityGroup ? 'utility' : 'primary'}
+            >
               {/* Section label doubles as a rule so groups separate structurally. */}
               <div
                 className={cn(
@@ -429,7 +497,8 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                         title={collapsed ? item.label : undefined}
                         className={({ isActive }) =>
                           cn(
-                            'group relative flex items-center gap-2.5 rounded-md px-2.5 py-2 text-xs transition-[color,background-color] duration-fast ease-standard',
+                            'group relative flex items-center gap-2.5 rounded-md px-2.5 text-xs transition-[color,background-color] duration-fast ease-standard',
+                            isUtilityGroup ? 'py-1.5' : 'py-2',
                             'focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
                             isActive
                               ? 'hop-nav-active font-semibold text-ink'
@@ -472,7 +541,8 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                 })}
               </ul>
             </div>
-          ))}
+            );
+          })}
         </nav>
 
         <div className="space-y-1 border-t border-hairline px-2 py-2">

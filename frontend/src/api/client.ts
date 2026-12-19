@@ -91,18 +91,73 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
   readonly details?: unknown;
+  readonly requestId?: string;
 
-  constructor(message: string, status: number, code?: string, details?: unknown) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    details?: unknown,
+    requestId?: string
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.details = details;
+    this.requestId = requestId;
   }
 
   get isUnauthorized(): boolean {
-    return this.status === 401 || this.status === 403;
+    return this.status === 401;
   }
+
+  get isForbidden(): boolean {
+    return this.status === 403;
+  }
+
+  get isNotFound(): boolean {
+    return this.status === 404;
+  }
+
+  get isBadRequest(): boolean {
+    return this.status === 400;
+  }
+
+  get isConflict(): boolean {
+    return this.status === 409;
+  }
+
+  get isPayloadTooLarge(): boolean {
+    return this.status === 413;
+  }
+
+  get isRateLimited(): boolean {
+    return this.status === 429;
+  }
+
+  get isServiceUnavailable(): boolean {
+    return this.status === 503;
+  }
+
+  get isServerError(): boolean {
+    return this.status >= 500;
+  }
+}
+
+type UnauthorizedHandler = (error: ApiError) => void;
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+
+/** Registers a single global 401 handler so expired sessions clear cleanly. */
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): () => void {
+  unauthorizedHandler = handler;
+  return () => {
+    if (unauthorizedHandler === handler) unauthorizedHandler = null;
+  };
+}
+
+export function isApiError(error: unknown): error is ApiError {
+  return error instanceof ApiError;
 }
 
 /**
@@ -152,7 +207,17 @@ export async function request<S extends z.ZodType>(
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, REQUEST_TIMEOUT_MS);
+  const externalSignal = options.signal ?? undefined;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
 
   let response: Response;
   try {
@@ -164,12 +229,17 @@ export async function request<S extends z.ZodType>(
     });
   } catch (error) {
     clearTimeout(timeout);
-    if ((error as Error)?.name === 'AbortError') {
-      throw new ApiError('The request timed out. Check your connection and retry.', 408);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+    if (externalSignal?.aborted) {
+      throw new ApiError('The request was cancelled.', 0, 'aborted');
+    }
+    if (timedOut || (error as Error)?.name === 'AbortError') {
+      throw new ApiError('The request timed out. Check your connection and retry.', 408, 'timeout');
     }
     throw new ApiError('Could not reach the Hopper API.', 0, 'network_error', error);
   }
   clearTimeout(timeout);
+  externalSignal?.removeEventListener('abort', onExternalAbort);
 
   if (!response.ok) {
     let payload: any = null;
@@ -185,8 +255,17 @@ export async function request<S extends z.ZodType>(
       typeof rawMessage === 'string' && rawMessage.length <= 200
         ? rawMessage
         : (SAFE_STATUS_MESSAGES[response.status] ?? SERVER_MESSAGE);
+    const requestId =
+      (typeof payload?.requestId === 'string' && payload.requestId) ||
+      response.headers.get('x-request-id') ||
+      undefined;
+    const details = payload?.error?.details ?? payload;
 
-    throw new ApiError(message, response.status, code, payload);
+    const apiError = new ApiError(message, response.status, code, details, requestId);
+    if (response.status === 401 && endpoint !== '/api/auth/session') {
+      unauthorizedHandler?.(apiError);
+    }
+    throw apiError;
   }
 
   if (response.status === 204) {
@@ -219,15 +298,16 @@ export interface RepositoryListResponse {
 }
 
 export const api = {
-  getHealth: (): Promise<HealthData> => request('/api/health', { method: 'GET' }, HealthSchema),
+  getHealth: (signal?: AbortSignal): Promise<HealthData> =>
+    request('/api/health', { method: 'GET', signal }, HealthSchema),
 
-  getDashboard: (orgSlug: string): Promise<DashboardData> =>
-    request(`/api/dashboard/${encodeURIComponent(orgSlug)}`, { method: 'GET' }, DashboardSchema),
+  getDashboard: (orgSlug: string, signal?: AbortSignal): Promise<DashboardData> =>
+    request(`/api/dashboard/${encodeURIComponent(orgSlug)}`, { method: 'GET', signal }, DashboardSchema),
 
-  getSignature: (signatureId: string): Promise<SignatureDetail> =>
+  getSignature: (signatureId: string, signal?: AbortSignal): Promise<SignatureDetail> =>
     request(
       `/api/signatures/${encodeURIComponent(signatureId)}`,
-      { method: 'GET' },
+      { method: 'GET', signal },
       SignatureDetailSchema
     ),
 
@@ -238,10 +318,10 @@ export const api = {
       AdhocDiagnoseResponseSchema
     ),
 
-  listWorkspaces: (): Promise<{ success: boolean; count: number; workspaces: Workspace[] }> =>
+  listWorkspaces: (signal?: AbortSignal): Promise<{ success: boolean; count: number; workspaces: Workspace[] }> =>
     request(
       '/api/workspaces',
-      { method: 'GET' },
+      { method: 'GET', signal },
       z.object({
         success: z.boolean(),
         count: z.number(),
@@ -262,11 +342,12 @@ export const api = {
     ),
 
   getWorkspaceMembers: (
-    workspaceId: string
+    workspaceId: string,
+    signal?: AbortSignal
   ): Promise<{ success: boolean; count: number; members: WorkspaceMember[] }> =>
     request(
       `/api/workspaces/${encodeURIComponent(workspaceId)}/members`,
-      { method: 'GET' },
+      { method: 'GET', signal },
       z.object({
         success: z.boolean(),
         count: z.number(),
@@ -274,18 +355,18 @@ export const api = {
       })
     ),
 
-  getUserProfile: (): Promise<{ success: boolean; profile: UserProfile }> =>
+  getUserProfile: (signal?: AbortSignal): Promise<{ success: boolean; profile: UserProfile }> =>
     request(
       '/api/user/profile',
-      { method: 'GET' },
+      { method: 'GET', signal },
       z.object({ success: z.boolean(), profile: UserProfileSchema })
     ),
 
-  listRepositories: (workspaceId?: string): Promise<RepositoryListResponse> => {
+  listRepositories: (workspaceId?: string, signal?: AbortSignal): Promise<RepositoryListResponse> => {
     const query = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
     return request(
       `/api/repositories${query}`,
-      { method: 'GET' },
+      { method: 'GET', signal },
       z.object({
         success: z.boolean(),
         count: z.number(),
@@ -295,11 +376,12 @@ export const api = {
   },
 
   getRepositoryFailures: (
-    repoId: string
+    repoId: string,
+    signal?: AbortSignal
   ): Promise<{ repoId: string; failureCount: number; failures: WorkflowFailure[] }> =>
     request(
       `/api/repositories/${encodeURIComponent(repoId)}/failures`,
-      { method: 'GET' },
+      { method: 'GET', signal },
       z.object({
         repoId: z.string(),
         failureCount: z.number(),
@@ -318,12 +400,13 @@ export const api = {
     ),
 
   listDiagnosisHistory: (
-    workspaceId?: string
+    workspaceId?: string,
+    signal?: AbortSignal
   ): Promise<{ success: boolean; count: number; diagnoses: DiagnosisHistoryItem[] }> => {
     const query = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
     return request(
       `/api/diagnose/history${query}`,
-      { method: 'GET' },
+      { method: 'GET', signal },
       z.object({
         success: z.boolean(),
         count: z.number(),
@@ -378,74 +461,13 @@ export const api = {
       })
     ),
 
-  loginWithGitHubToken: (token: string): Promise<{
-    success: boolean;
-    token: string;
-    user: Record<string, any>;
-    profile: UserProfile;
-    workspaceId: string;
-    sync?: {
-      organizationsSynced: number;
-      repositoriesSynced: number;
-    };
-  }> =>
-    request(
-      '/api/auth/github/token',
-      {
-        method: 'POST',
-        body: JSON.stringify({ token }),
-      },
-      z.object({
-        success: z.boolean(),
-        token: z.string(),
-        user: z.record(z.string(), z.any()),
-        profile: UserProfileSchema,
-        workspaceId: z.string(),
-        sync: z
-          .object({
-            organizationsSynced: z.number(),
-            repositoriesSynced: z.number(),
-          })
-          .optional(),
-      })
-    ),
-
-  loginDev: (login?: string): Promise<{
-    success: boolean;
-    token: string;
-    user: Record<string, any>;
-    profile: UserProfile;
-    workspaceId: string;
-    sync?: {
-      organizationsSynced: number;
-      repositoriesSynced: number;
-    };
-  }> =>
-    request(
-      '/api/auth/dev-login',
-      {
-        method: 'POST',
-        body: JSON.stringify({ login: login || 'johan-droid' }),
-      },
-      z.object({
-        success: z.boolean(),
-        token: z.string(),
-        user: z.record(z.string(), z.any()),
-        profile: UserProfileSchema,
-        workspaceId: z.string(),
-        sync: z
-          .object({
-            organizationsSynced: z.number(),
-            repositoriesSynced: z.number(),
-          })
-          .optional(),
-      })
-    ),
-
-  getGitHubSyncStatus: (workspaceId?: string | null): Promise<WorkspaceSyncStatusResponse> =>
+  getGitHubSyncStatus: (
+    workspaceId?: string | null,
+    signal?: AbortSignal
+  ): Promise<WorkspaceSyncStatusResponse> =>
     request(
       workspaceId ? `/api/auth/sync-status?workspaceId=${encodeURIComponent(workspaceId)}` : '/api/auth/sync-status',
-      undefined,
+      { method: 'GET', signal },
       WorkspaceSyncStatusResponseSchema
     ),
 
@@ -466,14 +488,17 @@ export const api = {
       z.object({ success: z.boolean(), message: z.string().optional() })
     ),
 
-  getOnboardingState: (workspaceId?: string | null): Promise<{
+  getOnboardingState: (
+    workspaceId?: string | null,
+    signal?: AbortSignal
+  ): Promise<{
     success: boolean;
     records: OnboardingStateRecord[];
   }> => {
     const query = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
     return request(
       `/api/onboarding${query}`,
-      {},
+      { method: 'GET', signal },
       z.object({
         success: z.boolean(),
         records: z.array(OnboardingStateRecordSchema),
@@ -520,14 +545,14 @@ export const api = {
       })
     ),
 
-  getFailure: (failureId: string): Promise<FailureDetailResponse> =>
+  getFailure: (failureId: string, signal?: AbortSignal): Promise<FailureDetailResponse> =>
     request(
       `/api/failures/${encodeURIComponent(failureId)}`,
-      { method: 'GET' },
+      { method: 'GET', signal },
       FailureDetailResponseSchema
     ),
 
-  listOrganizations: (workspaceId?: string): Promise<{
+  listOrganizations: (workspaceId?: string, signal?: AbortSignal): Promise<{
     success: boolean;
     count: number;
     organizations: OrganizationSummary[];
@@ -535,7 +560,7 @@ export const api = {
     const query = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
     return request(
       `/api/organizations${query}`,
-      { method: 'GET' },
+      { method: 'GET', signal },
       z.object({
         success: z.boolean(),
         count: z.number(),
@@ -596,28 +621,29 @@ export const api = {
       z.object({ success: z.boolean(), message: z.string().optional() })
     ),
 
-  getTelemetryOverview: (workspaceId: string): Promise<TelemetryOverview> =>
+  getTelemetryOverview: (workspaceId: string, signal?: AbortSignal): Promise<TelemetryOverview> =>
     request(
       `/api/telemetry/overview?workspaceId=${encodeURIComponent(workspaceId)}`,
-      { method: 'GET' },
+      { method: 'GET', signal },
       TelemetryOverviewSchema
     ),
 
   getWorkspaceAuditLogs: (
     workspaceId: string,
     limit = 25,
-    offset = 0
+    offset = 0,
+    signal?: AbortSignal
   ): Promise<WorkspaceAuditLogsResponse> =>
     request(
       `/api/telemetry/audit-logs?workspaceId=${encodeURIComponent(workspaceId)}&limit=${limit}&offset=${offset}`,
-      { method: 'GET' },
+      { method: 'GET', signal },
       WorkspaceAuditLogsResponseSchema
     ),
 
   // --- Feedback, Security Disclosures & In-App Notifications ---
 
-  getFeedbackCapabilities: (): Promise<FeedbackCapabilities> =>
-    request('/api/feedback/capabilities', { method: 'GET' }, FeedbackCapabilitiesSchema),
+  getFeedbackCapabilities: (signal?: AbortSignal): Promise<FeedbackCapabilities> =>
+    request('/api/feedback/capabilities', { method: 'GET', signal }, FeedbackCapabilitiesSchema),
 
   submitFeedback: (payload: {
     category: FeedbackCategory;
@@ -639,7 +665,10 @@ export const api = {
       z.object({ success: z.boolean(), duplicate: z.boolean().optional(), submission: FeedbackSubmissionSchema })
     ),
 
-  listFeedback: (params: { status?: FeedbackStatus; category?: FeedbackCategory; limit?: number; offset?: number } = {}): Promise<{
+  listFeedback: (
+    params: { status?: FeedbackStatus; category?: FeedbackCategory; limit?: number; offset?: number } = {},
+    signal?: AbortSignal
+  ): Promise<{
     success: boolean;
     submissions: FeedbackSubmission[];
     total: number;
@@ -652,13 +681,13 @@ export const api = {
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return request(
       `/api/feedback${suffix}`,
-      { method: 'GET' },
+      { method: 'GET', signal },
       z.object({ success: z.boolean(), submissions: z.array(FeedbackSubmissionSchema), total: z.number() })
     );
   },
 
-  getFeedbackDetail: (id: string): Promise<FeedbackDetailResponse> =>
-    request(`/api/feedback/${encodeURIComponent(id)}`, { method: 'GET' }, FeedbackDetailResponseSchema),
+  getFeedbackDetail: (id: string, signal?: AbortSignal): Promise<FeedbackDetailResponse> =>
+    request(`/api/feedback/${encodeURIComponent(id)}`, { method: 'GET', signal }, FeedbackDetailResponseSchema),
 
   addFeedbackMessage: (id: string, message: string): Promise<{ success: boolean; message: FeedbackMessage }> =>
     request(
@@ -717,7 +746,10 @@ export const api = {
       z.object({ success: z.boolean(), duplicate: z.boolean().optional(), report: SecurityReportSummarySchema })
     ),
 
-  listSecurityReports: (params: { limit?: number; offset?: number } = {}): Promise<{
+  listSecurityReports: (
+    params: { limit?: number; offset?: number } = {},
+    signal?: AbortSignal
+  ): Promise<{
     success: boolean;
     reports: SecurityReportSummary[];
     total: number;
@@ -728,13 +760,17 @@ export const api = {
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return request(
       `/api/security-reports${suffix}`,
-      { method: 'GET' },
+      { method: 'GET', signal },
       z.object({ success: z.boolean(), reports: z.array(SecurityReportSummarySchema), total: z.number() })
     );
   },
 
-  getSecurityReportDetail: (id: string): Promise<SecurityReportDetailResponse> =>
-    request(`/api/security-reports/${encodeURIComponent(id)}`, { method: 'GET' }, SecurityReportDetailResponseSchema),
+  getSecurityReportDetail: (id: string, signal?: AbortSignal): Promise<SecurityReportDetailResponse> =>
+    request(
+      `/api/security-reports/${encodeURIComponent(id)}`,
+      { method: 'GET', signal },
+      SecurityReportDetailResponseSchema
+    ),
 
   addSecurityReportMessage: (id: string, message: string): Promise<{ success: boolean; message: SecurityReportMessage }> =>
     request(
@@ -858,8 +894,8 @@ export const api = {
       z.object({ success: z.boolean(), message: SecurityReportMessageSchema })
     ),
 
-  listNotifications: (limit = 20): Promise<NotificationsListResponse> =>
-    request(`/api/notifications?limit=${limit}`, { method: 'GET' }, NotificationsListResponseSchema),
+  listNotifications: (limit = 20, signal?: AbortSignal): Promise<NotificationsListResponse> =>
+    request(`/api/notifications?limit=${limit}`, { method: 'GET', signal }, NotificationsListResponseSchema),
 
   markNotificationRead: (id: string): Promise<{ success: boolean; notification: NotificationRecord }> =>
     request(
