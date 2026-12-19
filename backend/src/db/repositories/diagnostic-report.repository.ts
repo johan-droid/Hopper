@@ -119,7 +119,7 @@ export class DiagnosticReportRepository {
       JOIN repositories r ON wf.repo_id = r.id
       LEFT JOIN failure_signatures fs ON wf.signature_id = fs.id
       LEFT JOIN organizations o ON r.org_id = o.id
-      WHERE r.workspace_id = $1 OR o.workspace_id = $1
+      WHERE COALESCE(r.workspace_id, o.workspace_id) = $1
       ORDER BY dr.created_at DESC
       LIMIT $2
     `;

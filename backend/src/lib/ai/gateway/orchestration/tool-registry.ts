@@ -277,6 +277,12 @@ export class ToolRegistry {
 
     let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
     try {
+      if (context.signal?.aborted) {
+        return { success: false, result: null, error: `Tool "${name}" skipped: workflow aborted` };
+      }
+      if (typeof rawArguments === 'string' && rawArguments.length > 10_000) {
+        return { success: false, result: null, error: `Tool "${name}" arguments exceed 10KB limit` };
+      }
       let parsedArgs: unknown = {};
       if (rawArguments && rawArguments.trim().length > 0) {
         parsedArgs = JSON.parse(rawArguments);

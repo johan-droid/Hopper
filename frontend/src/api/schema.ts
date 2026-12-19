@@ -126,6 +126,23 @@ export const AdhocDiagnoseRequestSchema = z.object({
 export type AdhocDiagnoseRequest = z.infer<typeof AdhocDiagnoseRequestSchema>;
 
 export const AdhocDiagnoseResponseSchema = z.object({
+  requestId: z.string().nullable().optional(),
+  source: z.enum(['ai', 'fallback', 'cache']).optional(),
+  rootCause: z.string().optional(),
+  confidence: z
+    .object({ level: z.string(), score: z.number(), reasoning: z.string() })
+    .loose()
+    .optional(),
+  evidence: z
+    .array(
+      z.object({
+        line_number: z.number(),
+        content: z.string(),
+        explanation: z.string().optional(),
+      })
+    )
+    .optional(),
+  suggestedFix: z.string().optional(),
   signatureHash: z.string(),
   detectedFramework: z.string().optional(),
   detectedExitCode: z.number().nullable().optional(),
@@ -158,6 +175,7 @@ export const AdhocDiagnoseResponseSchema = z.object({
   // Present when the deterministic provider answered instead of a live model.
   provider: z.string().optional(),
   isFallback: z.boolean().optional(),
+  fallbackReason: z.string().optional(),
 });
 export type AdhocDiagnoseResponse = z.infer<typeof AdhocDiagnoseResponseSchema>;
 

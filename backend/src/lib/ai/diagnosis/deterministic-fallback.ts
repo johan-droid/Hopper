@@ -396,8 +396,9 @@ export function synthesizeDeterministicDiagnosis(
       promptTokens,
       completionTokens,
       costUsd: 0,
-      isFallback: Boolean(fallbackReason),
-      fallbackReason,
+      // Deterministic heuristic output is never a live model diagnosis.
+      isFallback: true,
+      fallbackReason: fallbackReason ?? 'Deterministic heuristic analysis (no AI provider call).',
     },
   };
 

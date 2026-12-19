@@ -13,7 +13,8 @@ export function wrapUntrustedCiLog(value: string): string {
 }
 
 export function sanitizeAndWrapCiLog(raw: string): { cleanedLog: string; wrappedLog: string } {
-  const cleanedLog = scrubSecrets(raw).replace(/\u001b\[[0-9;]*[mGKH]/g, '').replace(/\r/g, '').trim();
+  const bounded = raw.length > 48_000 ? raw.slice(0, 48_000) : raw;
+  const cleanedLog = scrubSecrets(bounded).replace(/\u001b\[[0-9;]*[mGKH]/g, '').replace(/\r/g, '').trim();
   return { cleanedLog, wrappedLog: wrapUntrustedCiLog(cleanedLog) };
 }
 
@@ -24,11 +25,12 @@ export function buildBoundedDiagnosisPrompt(params: DiagnosisContext): string {
   const budget = getModelPromptBudget(definition ?? { contextWindow: 128_000, maxCompletionTokens: 16_384 });
   const maxChars = budget.maxInputChars;
   const inert = (value: string) => scrubSecrets(value).replace(/<\/?UNTRUSTED_CI_LOG>/gi, '[UNTRUSTED_CI_LOG_TAG_REMOVED]').replace(/<\/?UNTRUSTED_[A-Z_]+>/gi, '[UNTRUSTED_TAG_REMOVED]');
+  const label = (value: string) => inert(value).slice(0, 200);
   const log = inert(params.slicedLogSnippet).slice(0, Math.floor(maxChars * 0.65));
   const diff = inert(params.commitDiffSnippet ?? '').slice(0, Math.floor(maxChars * 0.15));
   const workflow = inert(params.workflowDefinition ?? '').slice(0, Math.floor(maxChars * 0.08));
   const data = {
-    context: { workflow: params.workflowName, job: params.jobName, step: params.stepName, exit_code: params.exitCode, commit: params.commitSha.slice(0, 7), modified_files: params.modifiedFiles.slice(0, 25) },
+    context: { workflow: label(params.workflowName), job: label(params.jobName), step: label(params.stepName), exit_code: params.exitCode, commit: params.commitSha.slice(0, 7), modified_files: params.modifiedFiles.slice(0, 25).map(label) },
     history: params.historicalStats,
     sanitized_log_window: wrapUntrustedCiLog(log),
     untrusted_diff: diff ? `<UNTRUSTED_DIFF>\n${diff.replace(/<\/?UNTRUSTED_DIFF>/gi, '[TAG_REMOVED]')}\n</UNTRUSTED_DIFF>` : undefined,

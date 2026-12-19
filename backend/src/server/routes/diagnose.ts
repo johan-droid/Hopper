@@ -9,6 +9,7 @@ import { synthesizeDiagnosis } from '../../lib/ai/diagnose.js';
 import { DiagnosticReportRepository } from '../../db/repositories/diagnostic-report.repository.js';
 import { WorkspaceRepository } from '../../db/repositories/workspace.repository.js';
 import { UserProfileRepository } from '../../db/repositories/user-profile.repository.js';
+import { OrganizationRepository } from '../../db/repositories/organization.repository.js';
 import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../middleware/error-handler.js';
 import { checkTenantRateLimit } from '../../queue/coordination.js';
@@ -18,7 +19,8 @@ import { recordTelemetryEvent } from '../../lib/telemetry/event-recorder.js';
 export function createDiagnoseRouter(
   diagnosticReportRepo: DiagnosticReportRepository = new DiagnosticReportRepository(),
   workspaceRepo: WorkspaceRepository = new WorkspaceRepository(),
-  userProfileRepo: UserProfileRepository = new UserProfileRepository()
+  userProfileRepo: UserProfileRepository = new UserProfileRepository(),
+  organizationRepo: OrganizationRepository = new OrganizationRepository()
 ): Router {
   const router = Router();
   const auth = requireAuth(userProfileRepo);
@@ -121,8 +123,28 @@ export function createDiagnoseRouter(
         cleanedSnippet: sliced.cleanedSnippet,
       });
 
+      // Resolve the caller's active tenant so AI budget reservations are scoped
+      // to the organization, not the shared global ledger.
+      let telemetryWorkspaceId: string | null = null;
+      let organizationId: string | undefined;
+      if (req.userProfileId) {
+        try {
+          const profile = await userProfileRepo.findById(req.userProfileId);
+          if (profile) {
+            telemetryWorkspaceId = (
+              await ensureActiveWorkspace(workspaceRepo, userProfileRepo, profile)
+            ).currentWorkspace.id;
+            const orgs = await organizationRepo.findByWorkspaceId(telemetryWorkspaceId);
+            organizationId = orgs[0]?.id;
+          }
+        } catch {
+          // Tenant lookup is best-effort; rate limiting still bounds this request.
+        }
+      }
+
       const startedAt = Date.now();
       const diagnosis = await synthesizeDiagnosis({
+        organizationId,
         workflowName: 'Adhoc Diagnostic',
         jobName: cleanJob,
         stepName: cleanStep,
@@ -138,15 +160,6 @@ export function createDiagnoseRouter(
         slicedLogSnippet: sliced.cleanedSnippet,
       });
 
-      let telemetryWorkspaceId: string | null = null;
-      if (req.userProfileId) {
-        const profile = await userProfileRepo.findById(req.userProfileId);
-        if (profile) {
-          telemetryWorkspaceId = (
-            await ensureActiveWorkspace(workspaceRepo, userProfileRepo, profile)
-          ).currentWorkspace.id;
-        }
-      }
       await recordTelemetryEvent({
         workspaceId: telemetryWorkspaceId,
         eventName: 'diagnosis.adhoc_executed',
@@ -161,13 +174,27 @@ export function createDiagnoseRouter(
         },
       });
 
+      const isFallback =
+        diagnosis.telemetry?.isFallback === true ||
+        diagnosis.telemetry?.provider === 'deterministic';
+      const requestId =
+        (res.getHeader('x-request-id') as string | undefined) ??
+        (req.headers['x-request-id'] as string | undefined) ??
+        null;
       return res.json({
+        requestId,
+        source: isFallback ? 'fallback' : 'ai',
+        rootCause: diagnosis.root_cause_clues,
+        confidence: diagnosis.confidence,
+        evidence: diagnosis.relevant_log_lines,
+        suggestedFix: diagnosis.suggested_next_check,
         signatureHash: signature.signatureHash,
         detectedFramework: sliced.detectedFramework,
         detectedExitCode: sliced.detectedExitCode,
         flakinessScore,
         provider: diagnosis.telemetry?.provider,
-        isFallback: diagnosis.telemetry?.isFallback ?? false,
+        isFallback,
+        fallbackReason: diagnosis.telemetry?.fallbackReason,
         diagnosis: {
           ...diagnosis,
           root_cause_clues: diagnosis.root_cause_clues,

@@ -32,6 +32,7 @@ import { ProviderHealth } from './resilience/provider-health.js';
 import { QuotaManager } from './usage/quota-manager.js';
 import { PostgresTelemetrySink, toTelemetryRecord, type TelemetrySink } from './telemetry.js';
 import { getTask, type TaskSpec } from './task-registry.js';
+import { scrubSecrets } from '../../parser/secret-scrubber.js';
 
 export { extractJson } from './contracts.js';
 
@@ -84,6 +85,7 @@ interface AttemptFailure {
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_OVERALL_DEADLINE_MS = 60_000;
 const DEFAULT_MAX_RETRIES = 2;
 const DEFAULT_INITIAL_DELAY_MS = 250;
 const DEFAULT_MAX_DELAY_MS = 4_000;
@@ -111,9 +113,9 @@ function envInt(env: NodeJS.ProcessEnv, key: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-/** Strip obvious secrets from messages before transit (defense in depth; SecretScrubber handles logs). */
+/** Strip secrets from messages before transit (gateway-level defense in depth). */
 export function scrubMessages(messages: ChatMessage[]): ChatMessage[] {
-  return messages.map((m) => ({ ...m, content: sanitizeSensitiveText(m.content) }));
+  return messages.map((m) => ({ ...m, content: scrubSecrets(sanitizeSensitiveText(m.content)) }));
 }
 
 function providerErrorCode(errorClass: ProviderErrorClass, status?: number): string {
@@ -312,6 +314,17 @@ export class AiGateway {
     const requestId = crypto.randomUUID();
     const createdAt = this.now();
     const startedAt = Date.now();
+    const overallDeadlineMs = envInt(
+      this.env,
+      'AI_OVERALL_DEADLINE_MS',
+      DEFAULT_OVERALL_DEADLINE_MS,
+    );
+    // One overall deadline spans retries and provider failover; no cascading hangs.
+    const deadlineSignal = AbortSignal.timeout(overallDeadlineMs);
+    const requestSignal = options.signal
+      ? AbortSignal.any([options.signal, deadlineSignal])
+      : deadlineSignal;
+    const requestOptions: ExecuteOptions = { ...options, signal: requestSignal };
     const messages = scrubMessages(task.buildMessages(input as never));
     const failures: AttemptFailure[] = [];
     const failoverPath: string[] = [];
@@ -321,7 +334,7 @@ export class AiGateway {
     let totalAttempts = 0;
 
     for (const provider of chain) {
-      if (options.signal?.aborted) break;
+      if (requestSignal.aborted) break;
 
       const adapter = this.getAdapter(provider);
       if (!adapter) {
@@ -458,7 +471,7 @@ export class AiGateway {
               );
             }
           }
-          return this.callWithRetry(adapter, task, messages, modelDef, options, provider, () => {
+          return this.callWithRetry(adapter, task, messages, modelDef, requestOptions, provider, () => {
             providerAttempts += 1;
           });
         });
@@ -811,9 +824,13 @@ export class AiGateway {
       };
       const onParentAbort = () => {
         controller.abort(parentSignal?.reason);
+        const reasonName = (parentSignal?.reason as { name?: string } | undefined)?.name;
         finishReject(
           new ProviderError({
-            message: `${provider}: request cancelled`,
+            message:
+              reasonName === 'TimeoutError'
+                ? `${provider}: overall deadline exceeded`
+                : `${provider}: request cancelled`,
             provider,
             model: request.model,
             errorClass: 'timeout',

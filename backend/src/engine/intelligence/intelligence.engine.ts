@@ -88,6 +88,9 @@ export class IntelligenceEngine {
 
     let currentFlakinessScore = 0;
     let signatureRecord: any;
+    // Preserve the pre-increment timestamp: incrementOccurrence resets
+    // last_seen_at to NOW(), which must not make an old cached diagnosis look fresh.
+    const previousSeenAt = existingSig?.last_seen_at ?? null;
 
     if (existingSig) {
       // Increment occurrence count
@@ -151,15 +154,18 @@ export class IntelligenceEngine {
     const hasModifiedFileOverlap = modifiedFiles.some((f) => evidence.cleanedSnippet.includes(f));
     const cacheHit = resolveDiagnosisCache({
       signatureHash: signatureObj.signatureHash,
+      // Repository id is the tenant boundary for signatures and cached diagnoses.
+      scopeKey: repoId,
       exact: signatureRecord.cached_root_cause ? {
         signatureHash: signatureObj.signatureHash,
+        scopeKey: repoId,
         value: { rootCause: signatureRecord.cached_root_cause, nextCheck: signatureRecord.cached_next_check },
-        lastSeenAt: signatureRecord.last_seen_at,
+        lastSeenAt: previousSeenAt,
       } : null,
       now: Date.now(),
       ttlMs: 6 * 60 * 60 * 1000,
     });
-    const isCached = Boolean(cacheHit && signatureRecord.cached_root_cause && new Date(signatureRecord.last_seen_at) >= sixHoursAgo && !hasModifiedFileOverlap);
+    const isCached = Boolean(cacheHit && signatureRecord.cached_root_cause && previousSeenAt && new Date(previousSeenAt) >= sixHoursAgo && !hasModifiedFileOverlap);
 
     const intelligence: FailureIntelligence = {
       signatureHash: signatureObj.signatureHash,

@@ -1,5 +1,18 @@
 # Hopper — Known Issues & Technical Debt Register (KNOWN_ISSUES.md)
 
+## ISSUE-043: Wave 3 Parser, AI Gateway, Cache Isolation & Contract Hardening
+
+- **Status:** **RESOLVED** (2026-12-20).
+- **Scope:** `lib/parser/*`, `lib/ai/diagnosis/*`, `lib/ai/gateway/*`, `lib/ai/embeddings.ts`, `engine/intelligence/intelligence.engine.ts`, `db/repositories/diagnostic-report.repository.ts`, `server/routes/diagnose.ts`, frontend diagnosis schema/page.
+- **Resolution:**
+  1. **Secret scrubbing & parser bounds:** added API-key header and service-role key patterns, bounded private-key block scans, and bounded raw log/context size before ANSI and secret regex work.
+  2. **Tenant-scoped cache:** `resolveDiagnosisCache` requires a repository/tenant `scopeKey`; cross-scope candidates are rejected, `intelligence.engine.ts` passes `repoId`, and cache freshness uses the pre-increment `last_seen_at`. Report listing uses `COALESCE(r.workspace_id, o.workspace_id)`.
+  3. **Gateway resilience:** one overall request deadline spans retries and failover; prompts are fully scrubbed; embeddings have a timeout, vector validation, and sanitized errors; tools reject oversized arguments and check workflow abort.
+  4. **Honest fallback & ad-hoc contract:** deterministic diagnoses always report `isFallback: true` with a fallback reason; `POST /api/diagnose/adhoc` resolves tenant org for budget scoping and returns `requestId`, `source`, `rootCause`, `confidence`, `evidence`, and `suggestedFix` while keeping the existing fields; the UI treats deterministic providers as fallback.
+- **Verification:** `npm run lint` clean; `npm test` 65 files / 470 tests passed; `npm run test:frontend` 9 files / 75 tests passed; `npm run build` clean; `npm --prefix backend run lifecycle` 8/8 passed, including new `wave3-hardening.test.ts`.
+
+---
+
 ## ISSUE-041: Wave 2 Queue, Ownership & GitHub Integration Hardening
 
 - **Status:** **RESOLVED** (2026-12-20).

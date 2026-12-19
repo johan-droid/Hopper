@@ -5,8 +5,10 @@
  */
 
 import crypto from 'node:crypto';
+import { sanitizeSensitiveText } from './gateway/contracts.js';
 
 export const EMBEDDING_DIMENSION = 1536;
+const EMBEDDING_TIMEOUT_MS = 10_000;
 
 /**
  * Deterministically generates a 1536-dimensional unit vector from a text string.
@@ -98,6 +100,7 @@ export async function generateEmbedding(
         input: text.slice(0, 8000), // Bound token context
         model: options.model || 'text-embedding-3-small',
       }),
+      signal: AbortSignal.timeout(EMBEDDING_TIMEOUT_MS),
     });
 
     if (!response.ok) {
@@ -106,13 +109,19 @@ export async function generateEmbedding(
     }
 
     const data = (await response.json()) as { data: Array<{ embedding: number[] }> };
-    if (!data.data?.[0]?.embedding) {
+    const vector = data.data?.[0]?.embedding;
+    if (
+      !Array.isArray(vector) ||
+      vector.length === 0 ||
+      !vector.every((value) => typeof value === 'number' && Number.isFinite(value))
+    ) {
       return generateDeterministicEmbedding(text);
     }
 
-    return data.data[0].embedding;
+    return vector;
   } catch (err: any) {
-    console.warn(`[Embeddings] Network error (${err.message}). Using deterministic fallback.`);
+    const safeMessage = sanitizeSensitiveText(err instanceof Error ? err.message : String(err), [apiKey]).slice(0, 200);
+    console.warn(`[Embeddings] Provider error (${safeMessage}). Using deterministic fallback.`);
     return generateDeterministicEmbedding(text);
   }
 }

@@ -47,7 +47,8 @@ export const SECRET_PATTERNS: SecretPattern[] = [
   },
   {
     name: 'RSA / EC / OpenSSH Private Key Block',
-    pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
+    // Bounded body prevents pathological scans when a BEGIN marker has no END.
+    pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]{0,32768}?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/g,
     replacement: '[REDACTED_PRIVATE_KEY]',
   },
   {
@@ -75,10 +76,15 @@ export const SECRET_PATTERNS: SecretPattern[] = [
     pattern: /(\bAuthorization\s*:\s*(?:Basic|Token|ApiKey|HMAC-SHA256|Digest)\s+)[^\s\r\n"']+/gi,
     replacement: '$1[REDACTED_AUTH_CREDENTIAL]',
   },
+  {
+    name: 'API Key Header Credential',
+    pattern: /(\b(?:x-api-key|api-key|x-auth-token)\s*:\s*)[^\s\r\n"']+/gi,
+    replacement: '$1[REDACTED_AUTH_CREDENTIAL]',
+  },
 ];
 
 const ENV_SECRET_ASSIGNMENT =
-  /\b([A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|ACCESS_KEY|PRIVATE_KEY|AUTH_KEY|CLIENT_SECRET|SECRET_KEY))\s*([=:])\s*(?!\[REDACTED)(?:"([^"\r\n]{4,})"|'([^'\r\n]{4,})'|([^\s"'\r\n,;]{4,}))/gi;
+  /\b([A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|ACCESS_KEY|PRIVATE_KEY|AUTH_KEY|CLIENT_SECRET|SECRET_KEY|SERVICE_ROLE_KEY))\s*([=:])\s*(?!\[REDACTED)(?:"([^"\r\n]{4,})"|'([^'\r\n]{4,})'|([^\s"'\r\n,;]{4,}))/gi;
 
 const HARMLESS_ENV_VALUES = new Set(['true', 'false', 'null', 'undefined', 'none', 'disabled', 'empty']);
 

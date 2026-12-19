@@ -142,6 +142,13 @@ describe('Phase 15: Extended User Journeys (H, I, J)', () => {
     expect(body.diagnosis.root_cause_clues).toBeDefined();
     expect(Array.isArray(body.diagnosis.relevant_log_lines)).toBe(true);
     expect(Array.isArray(body.diagnosis.recommended_next_checks)).toBe(true);
+    // Stable ad-hoc contract fields for the paste-a-log UI.
+    expect(['ai', 'fallback']).toContain(body.source);
+    expect(typeof body.rootCause).toBe('string');
+    expect(body.confidence).toBeDefined();
+    expect(Array.isArray(body.evidence)).toBe(true);
+    expect(typeof body.suggestedFix).toBe('string');
+    expect(body.requestId).toBeDefined();
 
     // Verify secret scrubbing occurred: sensitive passwords and keys must not appear in root_cause or log lines
     const serialized = JSON.stringify(body);

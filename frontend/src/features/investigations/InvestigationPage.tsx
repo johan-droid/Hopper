@@ -112,6 +112,9 @@ const InvestigationPage: React.FC = () => {
   };
 
   const activeResult = diagnoseMutation.data;
+  const isDeterministicResult = Boolean(
+    activeResult && (activeResult.isFallback || activeResult.provider === 'deterministic')
+  );
   const activeError = diagnoseMutation.error ? (diagnoseMutation.error as Error).message : null;
   const isDiagnosing = diagnoseMutation.isPending;
 
@@ -423,15 +426,15 @@ const InvestigationPage: React.FC = () => {
             description={`Fingerprint ${activeResult.signatureHash.slice(0, 32)}…`}
             actions={
               <>
-                <Badge tone={activeResult.isFallback ? 'warning' : 'success'}>
-                  {activeResult.provider ?? (activeResult.isFallback ? 'deterministic' : 'model')}
+                <Badge tone={isDeterministicResult ? 'warning' : 'success'}>
+                  {activeResult.provider ?? (isDeterministicResult ? 'deterministic' : 'model')}
                 </Badge>
                 <CopyButton value={activeResult.signatureHash} label="Copy fingerprint" />
               </>
             }
           />
           <div className="space-y-5 px-5 pb-5">
-            {activeResult.isFallback ? (
+            {isDeterministicResult ? (
               <InlineNotice tone="warning" title="Deterministic result">
                 No AI provider answered this request, so the diagnosis came from the deterministic
                 rule engine. Treat it as a structural reading of the log, not a model analysis.
