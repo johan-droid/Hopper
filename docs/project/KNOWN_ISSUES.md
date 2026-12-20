@@ -1,5 +1,12 @@
 # Hopper — Known Issues & Technical Debt Register (KNOWN_ISSUES.md)
 
+## ISSUE-045: Runtime Database Pool Could Select the Direct Admin URL
+
+- **Status:** **RESOLVED** (2026-12-20).
+- **Scope:** `backend/src/db/client.ts`, `backend/src/db/migrator.ts`, migration CLI, database regression tests, environment templates, Vercel environment register, and `smoke-test-prod.sh`.
+- **Resolution:** Runtime connections now prefer pooled `DATABASE_URL` and fail closed in production if it is missing. Migrations and optional seed data use an independent short-lived pool that prefers `DIRECT_URL` and requires it in production. The CLI no longer checks database health through the runtime pool before starting a migration. Environment examples distinguish runtime credentials from migration/admin credentials and document the production encryption key, optional metrics token, AI overall deadline, and optional Next.js API origin.
+- **Verification:** `npm run lint`; backend 66 files / 479 tests; frontend 13 files / 104 tests; `npm run build`; Playwright 172 passed / 4 skipped; `npm --prefix backend run lifecycle` 8/8; `bash -n smoke-test-prod.sh`. Live smoke execution is pending a production API URL.
+
 ## ISSUE-044: Wave 4 Remaining Routes, Uploads, DB/Migrator, Observability & CLI Hardening
 
 - **Status:** **RESOLVED** (2026-12-20).
@@ -83,6 +90,7 @@
 
 | Issue ID | Severity | Subsystem | Title | Status | Resolution / Mitigation |
 |---|:---:|---|---|:---:|---|
+| **ISSUE-045** | HIGH | Database / Deployment | Runtime pool could use the direct admin URL when both URLs were configured | **RESOLVED** | Runtime selects pooled `DATABASE_URL`; migrations use separate `DIRECT_URL` pool; production runtime and migration paths fail closed when their respective URL is missing |
 | **ISSUE-001** | HIGH | Database | Missing Row-Level Security (RLS) on core tables | **RESOLVED** | Migration `0005_rls_policies.sql` |
 | **ISSUE-002** | MEDIUM | API Gateway | Inconsistent API Error Envelopes on Route Exceptions | **RESOLVED** | Standardized `ApiError` middleware |
 | **ISSUE-003** | MEDIUM | API Gateway | Missing Standard HTTP Security Headers (Helmet, CSP) | **RESOLVED** | `securityHeadersMiddleware` |

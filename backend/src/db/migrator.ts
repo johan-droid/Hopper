@@ -5,7 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseExecutor, getDatabaseExecutor, getDatabasePool } from './client.js';
+import { createMigrationPool, DatabaseExecutor } from './client.js';
 
 const MIGRATION_LOCK_NAME = 'hopper_schema_migrations';
 
@@ -18,7 +18,6 @@ export async function runMigrations(
   executor?: DatabaseExecutor,
   rootDir: string = process.cwd()
 ): Promise<MigrationResult> {
-  const db = executor || getDatabaseExecutor();
   let migrationsDir = path.join(rootDir, 'supabase', 'migrations');
 
   if (!fs.existsSync(migrationsDir)) {
@@ -42,15 +41,27 @@ export async function runMigrations(
   // Hold one dedicated connection for the session-level advisory lock so parallel
   // deploys serialize before reading or applying any migration.
   let releaseClient: (() => void) | null = null;
-  let migrationDb: DatabaseExecutor = db;
-  if (!executor) {
-    const client = await getDatabasePool().connect();
-    migrationDb = client;
-    releaseClient = () => client.release();
+  let closeMigrationPool: (() => Promise<void>) | null = null;
+  let migrationDb: DatabaseExecutor;
+  if (executor) {
+    migrationDb = executor;
+  } else {
+    const migrationPool = createMigrationPool();
+    closeMigrationPool = () => migrationPool.end();
+    try {
+      const client = await migrationPool.connect();
+      migrationDb = client;
+      releaseClient = () => client.release();
+    } catch (error) {
+      await closeMigrationPool();
+      throw error;
+    }
   }
 
-  await migrationDb.query('SELECT pg_advisory_lock(hashtext($1))', [MIGRATION_LOCK_NAME]);
+  let lockAcquired = false;
   try {
+    await migrationDb.query('SELECT pg_advisory_lock(hashtext($1))', [MIGRATION_LOCK_NAME]);
+    lockAcquired = true;
     for (const file of migrationFiles) {
       const ddlSql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
       // CREATE INDEX CONCURRENTLY cannot run inside a transaction block.
@@ -80,14 +91,15 @@ export async function runMigrations(
       details: `${migrationFiles.join(', ')} executed successfully (tables, indexes, HNSW vector index). ${credentialNote}.`,
     };
   } finally {
-    try {
-      await migrationDb.query('SELECT pg_advisory_unlock(hashtext($1))', [MIGRATION_LOCK_NAME]);
-    } catch {
-      // The connection is released below; session lock ends with it.
+    if (lockAcquired) {
+      try {
+        await migrationDb.query('SELECT pg_advisory_unlock(hashtext($1))', [MIGRATION_LOCK_NAME]);
+      } catch {
+        // The connection is released below; session lock ends with it.
+      }
     }
-    if (releaseClient) {
-      releaseClient();
-    }
+    releaseClient?.();
+    await closeMigrationPool?.();
   }
 }
 
@@ -119,7 +131,6 @@ export async function seedInitialData(
   executor?: DatabaseExecutor,
   rootDir: string = process.cwd()
 ): Promise<MigrationResult> {
-  const db = executor || getDatabaseExecutor();
   const seedPath = path.join(rootDir, 'supabase', 'seed.sql');
 
   if (!fs.existsSync(seedPath)) {
@@ -127,7 +138,16 @@ export async function seedInitialData(
   }
 
   const seedSql = fs.readFileSync(seedPath, 'utf8');
-  await db.query(seedSql);
+  if (executor) {
+    await executor.query(seedSql);
+  } else {
+    const migrationPool = createMigrationPool();
+    try {
+      await migrationPool.query(seedSql);
+    } finally {
+      await migrationPool.end();
+    }
+  }
 
   return {
     applied: true,

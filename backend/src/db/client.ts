@@ -24,12 +24,36 @@ export interface DatabaseExecutor {
 let activePool: pg.Pool | null = null;
 let customExecutor: DatabaseExecutor | null = null;
 
-export function getDatabaseConnectionString(): string {
-  return (
-    process.env.DIRECT_URL ||
-    process.env.DATABASE_URL ||
-    'postgresql://postgres:postgres@localhost:5432/hopper_db'
-  );
+const LOCAL_DATABASE_URL = 'postgresql://postgres:postgres@localhost:5432/hopper_db';
+
+/**
+ * Runtime traffic uses DATABASE_URL (the pooled, least-privilege app role).
+ * DIRECT_URL is a local development fallback only; production callers must
+ * never silently switch to the direct/admin connection.
+ */
+export function getDatabaseConnectionString(env: NodeJS.ProcessEnv = process.env): string {
+  const runtimeUrl = env.DATABASE_URL?.trim();
+  if (env.NODE_ENV === 'production' && !runtimeUrl) {
+    throw new Error('[Hopper] DATABASE_URL is required for production runtime database connections');
+  }
+
+  return runtimeUrl || (env.NODE_ENV !== 'production' ? env.DIRECT_URL?.trim() : '') || LOCAL_DATABASE_URL;
+}
+
+/**
+ * DDL uses the direct administrative connection. Local development can reuse
+ * DATABASE_URL or the repository's local PostgreSQL default when DIRECT_URL is
+ * not configured, but production migrations must provide DIRECT_URL explicitly.
+ */
+export function getMigrationConnectionString(env: NodeJS.ProcessEnv = process.env): string {
+  const directUrl = env.DIRECT_URL?.trim();
+  if (directUrl) return directUrl;
+
+  if (env.NODE_ENV === 'production') {
+    throw new Error('[Hopper] DIRECT_URL is required for production database migrations');
+  }
+
+  return env.DATABASE_URL?.trim() || LOCAL_DATABASE_URL;
 }
 
 const SUPABASE_HOST_SUFFIXES = ['supabase.co', 'supabase.com'] as const;
@@ -146,8 +170,7 @@ export function resolveDatabaseSslConfig(
   return sslConfig;
 }
 
-export function createPool(): pg.Pool {
-  let connectionString = getDatabaseConnectionString();
+export function createPool(connectionString = getDatabaseConnectionString()): pg.Pool {
   const ssl = resolveDatabaseSslConfig(connectionString, process.env);
 
   // Strip connection-string SSL parameters when supplying an explicit ssl object
@@ -191,6 +214,11 @@ export function createPool(): pg.Pool {
     idle_in_transaction_session_timeout: 30000,
     ssl,
   });
+}
+
+/** Create a short-lived pool for migrations without changing the runtime pool. */
+export function createMigrationPool(): pg.Pool {
+  return createPool(getMigrationConnectionString());
 }
 
 export function getDatabasePool(): pg.Pool {

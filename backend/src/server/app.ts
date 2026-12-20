@@ -64,6 +64,7 @@ export interface RuntimeConfig {
 }
 
 const MANDATORY_PRODUCTION_ENV = [
+  // Pooled hopper_app URL for runtime queries. DIRECT_URL is reserved for CLI migrations.
   'DATABASE_URL',
   'GITHUB_APP_WEBHOOK_SECRET',
   // Server-side envelope encryption for staged GitHub tokens. Without it the

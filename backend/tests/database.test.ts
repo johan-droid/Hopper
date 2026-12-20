@@ -8,6 +8,7 @@ import {
   DatabaseExecutor,
   QueryResultLike,
   getDatabaseConnectionString,
+  getMigrationConnectionString,
 } from '../src/db/client.js';
 
 describe('Database Client & Pool Infrastructure', () => {
@@ -23,6 +24,41 @@ describe('Database Client & Pool Infrastructure', () => {
     const connStr = getDatabaseConnectionString();
     expect(connStr).toBeDefined();
     expect(typeof connStr).toBe('string');
+  });
+
+  it('prefers the pooled DATABASE_URL for runtime even when DIRECT_URL is set', () => {
+    const pooledUrl = 'postgresql://hopper_app:runtime@pooler.example.com:6543/hopper';
+    const directAdminUrl = 'postgresql://postgres:admin@db.example.com:5432/hopper';
+
+    expect(
+      getDatabaseConnectionString({
+        NODE_ENV: 'production',
+        DATABASE_URL: pooledUrl,
+        DIRECT_URL: directAdminUrl,
+      })
+    ).toBe(pooledUrl);
+  });
+
+  it('fails closed when the production runtime DATABASE_URL is missing', () => {
+    expect(() =>
+      getDatabaseConnectionString({
+        NODE_ENV: 'production',
+        DIRECT_URL: 'postgresql://postgres:admin@db.example.com:5432/hopper',
+      })
+    ).toThrow('DATABASE_URL is required for production runtime database connections');
+  });
+
+  it('selects DIRECT_URL for migrations and only falls back locally', () => {
+    const directAdminUrl = 'postgresql://postgres:admin@db.example.com:5432/hopper';
+    const pooledUrl = 'postgresql://hopper_app:runtime@pooler.example.com:6543/hopper';
+
+    expect(
+      getMigrationConnectionString({ NODE_ENV: 'production', DATABASE_URL: pooledUrl, DIRECT_URL: directAdminUrl })
+    ).toBe(directAdminUrl);
+    expect(() => getMigrationConnectionString({ NODE_ENV: 'production', DATABASE_URL: pooledUrl })).toThrow(
+      'DIRECT_URL is required for production database migrations'
+    );
+    expect(getMigrationConnectionString({ NODE_ENV: 'development', DATABASE_URL: pooledUrl })).toBe(pooledUrl);
   });
 
   it('allows injecting a custom database executor', async () => {

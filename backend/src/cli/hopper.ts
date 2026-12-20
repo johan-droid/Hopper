@@ -64,14 +64,7 @@ program
   .action(async (options) => {
     try {
       console.log('\n📦 Running Hopper Database Migrations...');
-      const { runMigrations, seedInitialData, checkDatabaseHealth } = await import('../db/index.js');
-
-      const health = await checkDatabaseHealth();
-      if (!health.isHealthy) {
-        console.warn(`  ⚠️ Database connection warning: ${scrubSecrets(health.error || 'unknown error')}`);
-        console.log('  Ensure PostgreSQL is running or start it via docker-compose up -d hopper-postgres\n');
-        return;
-      }
+      const { runMigrations, seedInitialData } = await import('../db/index.js');
 
       const res = await runMigrations();
       console.log(`  ✔ Migration status: ${res.details}`);
