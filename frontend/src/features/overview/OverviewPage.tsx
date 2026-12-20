@@ -398,7 +398,7 @@ const OverviewPage: React.FC = () => {
           testId="kpi-recent-failures"
           stagger={0}
           label={`Recent failures (${windowDays}d)`}
-          value={loadingFeed ? '…' : formatNumber(recentFailures.length)}
+          value={loadingFeed ? '…' : recentFailures.length}
           tone={recentFailures.length > 0 ? 'warning' : 'success'}
           delta={loadingFeed ? undefined : failureDelta}
           spark={dayStrip.map((point) => point.value)}
@@ -412,9 +412,8 @@ const OverviewPage: React.FC = () => {
           testId="kpi-diagnosed-rate"
           stagger={1}
           label="Diagnosed rate"
-          value={
-            diagnosesQuery.isLoading ? '…' : diagnosedRate === null ? 'n/a' : `${diagnosedRate}%`
-          }
+          value={diagnosesQuery.isLoading ? '…' : diagnosedRate === null ? 'n/a' : diagnosedRate}
+          suffix={typeof diagnosedRate === 'number' ? '%' : undefined}
           tone={diagnosedRate !== null && diagnosedRate < 100 ? 'warning' : 'neutral'}
           hint={
             diagnosedRate === null
@@ -426,7 +425,7 @@ const OverviewPage: React.FC = () => {
           testId="kpi-flaky-signatures"
           stagger={2}
           label="Flaky signatures detected"
-          value={diagnosesQuery.isLoading ? '…' : formatNumber(flakySignatureCount)}
+          value={diagnosesQuery.isLoading ? '…' : flakySignatureCount}
           tone={flakySignatureCount > 0 ? 'warning' : 'neutral'}
           hint={`${formatNumber(diagnoses.length)} stored diagnoses · score at or above 60`}
         />

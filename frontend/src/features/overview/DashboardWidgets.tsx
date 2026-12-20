@@ -4,14 +4,14 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight, Minus } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { Badge, Card, CardHeader, EmptyState, StatusDot } from '../../components/ui/primitives';
 import type { Tone } from '../../components/ui/primitives';
-import { HealthRing } from '../../components/ui/Chart';
+import { useReducedMotion } from '../../components/ui/motion';
 import { flakinessLabel, formatNumber, formatRelativeTime, shortSha, truncate } from '../../lib/format';
 import { ROUTES } from '../../lib/routes';
 import type { HealthSummary } from './health';
 import type { DayPoint, Delta, RepoPulse, SignatureRow } from './dashboard-data';
 
 /* -------------------------------------------------------------------------- */
-/* Sparkline                                                                  */
+/* Tone maps (token-backed utilities only, no raw colours)                    */
 /* -------------------------------------------------------------------------- */
 
 const TONE_STROKE: Record<Tone, string> = {
@@ -23,9 +23,94 @@ const TONE_STROKE: Record<Tone, string> = {
   info: 'stroke-info',
 };
 
+const TONE_FILL: Record<Tone, string> = {
+  neutral: 'bg-ink-muted',
+  accent: 'bg-accent',
+  success: 'bg-success',
+  warning: 'bg-warning',
+  danger: 'bg-danger',
+  info: 'bg-info',
+};
+
+const TONE_TEXT: Record<Tone, string> = {
+  neutral: 'text-ink',
+  accent: 'text-accent',
+  success: 'text-success',
+  warning: 'text-warning',
+  danger: 'text-danger',
+  info: 'text-info',
+};
+
+const RAIL: Record<Tone, string> = {
+  neutral: 'bg-ink-muted/60',
+  accent: 'brand-surface',
+  success: 'bg-success',
+  warning: 'bg-warning',
+  danger: 'bg-danger',
+  info: 'bg-info',
+};
+
+/* -------------------------------------------------------------------------- */
+/* CountUp                                                                    */
+/* -------------------------------------------------------------------------- */
+
 /**
- * Decorative trend line. Always paired with a figure in text, so it is hidden
- * from assistive tech. The viewBox stretches; the stroke stays 1.5px.
+ * Eases a whole number up to its value once, then tweens between later values.
+ * The digits are decoration; the final value is always present for assistive
+ * tech and reduced-motion users get the value immediately.
+ */
+export const CountUp: React.FC<{ value: number; suffix?: string; duration?: number }> = ({
+  value,
+  suffix = '',
+  duration = 640,
+}) => {
+  const reduced = useReducedMotion();
+  const [display, setDisplay] = React.useState<number>(reduced ? value : 0);
+  const shown = React.useRef<number>(reduced ? value : 0);
+
+  React.useEffect(() => {
+    if (reduced) {
+      shown.current = value;
+      setDisplay(value);
+      return;
+    }
+    const from = shown.current;
+    if (from === value) return;
+    const startedAt = performance.now();
+    let frame = 0;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - startedAt) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const next = Math.round(from + (value - from) * eased);
+      shown.current = next;
+      setDisplay(next);
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [value, reduced, duration]);
+
+  return (
+    <>
+      <span aria-hidden>
+        {formatNumber(display)}
+        {suffix}
+      </span>
+      <span className="sr-only">
+        {formatNumber(value)}
+        {suffix}
+      </span>
+    </>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
+/* Sparkline                                                                  */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Decorative trend line, always paired with a figure in text. The line eases in
+ * with opacity and scaleX only; the stroke stays 1.5px at any width.
  */
 export const Sparkline: React.FC<{
   values: number[];
@@ -38,16 +123,25 @@ export const Sparkline: React.FC<{
   const H = 24;
   const pad = 2;
   const step = W / (values.length - 1);
-  const points = values
-    .map((value, index) => `${(index * step).toFixed(2)},${(H - pad - (value / max) * (H - pad * 2)).toFixed(2)}`)
-    .join(' ');
+  const coords = values.map(
+    (value, index) => [index * step, H - pad - (value / max) * (H - pad * 2)] as const
+  );
+  const points = coords.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
+  const baseline = `0,${H - pad} ${W},${H - pad}`;
   return (
     <svg
       aria-hidden
       viewBox={`0 0 ${W} ${H}`}
       preserveAspectRatio="none"
-      className={cn('h-6 w-full overflow-visible', className)}
+      className={cn('hp-line-reveal h-6 w-full overflow-visible', className)}
     >
+      <polyline
+        points={baseline}
+        fill="none"
+        strokeWidth="1"
+        vectorEffect="non-scaling-stroke"
+        className="stroke-hairline"
+      />
       <polyline
         points={points}
         fill="none"
@@ -68,7 +162,7 @@ export const Sparkline: React.FC<{
 /** For failures, up is bad and down is good; the chip colours accordingly. */
 export const DeltaChip: React.FC<{ delta: Delta; goodWhen?: 'down' | 'up' }> = ({ delta, goodWhen = 'down' }) => {
   if (delta.direction === 'none') {
-    return <span className="text-[11px] text-ink-muted">No prior period</span>;
+    return <span className="text-[11px] text-ink-muted">No prior period to compare</span>;
   }
   const Icon = delta.direction === 'up' ? ArrowUpRight : delta.direction === 'down' ? ArrowDownRight : Minus;
   const good = delta.direction === goodWhen;
@@ -91,7 +185,9 @@ export const DeltaChip: React.FC<{ delta: Delta; goodWhen?: 'down' | 'up' }> = (
 
 export const KpiTile: React.FC<{
   label: string;
-  value: React.ReactNode;
+  /** A number animates; anything else renders as given (loading dots, labels). */
+  value: number | string;
+  suffix?: string;
   hint?: React.ReactNode;
   tone?: Tone;
   stagger?: number;
@@ -99,18 +195,19 @@ export const KpiTile: React.FC<{
   goodWhen?: 'down' | 'up';
   spark?: number[];
   testId?: string;
-}> = ({ label, value, hint, tone = 'neutral', stagger = 0, delta, goodWhen, spark, testId }) => (
+}> = ({ label, value, suffix, hint, tone = 'neutral', stagger = 0, delta, goodWhen, spark, testId }) => (
   <div
     data-testid={testId}
     style={{ '--stagger': stagger } as React.CSSProperties}
-    className="surface hp-enter flex flex-col rounded-lg px-4 py-3.5 transition-colors duration-fast hover:border-[var(--hp-border-strong)]"
+    className="surface hp-enter relative flex flex-col overflow-hidden rounded-lg px-4 py-3.5 transition-colors duration-fast hover:border-[var(--hp-border-strong)]"
   >
+    <span aria-hidden className={cn('metric-rail', RAIL[tone])} />
     <div className="flex items-center justify-between gap-2">
       <span className="text-xs font-medium text-ink-muted">{label}</span>
       <StatusDot tone={tone} />
     </div>
     <p className="mt-2 font-mono text-[28px] font-semibold leading-none tracking-display text-ink tabular-nums">
-      {value}
+      {typeof value === 'number' ? <CountUp value={value} suffix={suffix} /> : value}
     </p>
     <div className="mt-2 min-h-5">{delta ? <DeltaChip delta={delta} goodWhen={goodWhen} /> : null}</div>
     {spark ? <Sparkline values={spark} tone={tone === 'neutral' ? 'accent' : tone} className="mt-2" /> : null}
@@ -133,32 +230,49 @@ function heatClass(value: number, max: number): string {
 
 /**
  * One cell per day. Shape carries the information (a run of dark cells reads as
- * a bad week), the title and the screen-reader summary carry the digits.
+ * a bad week); a hover readout and the screen-reader summary carry the digits.
  */
 export const DayStrip: React.FC<{ points: DayPoint[]; className?: string }> = ({ points, className }) => {
+  const [active, setActive] = React.useState<number | null>(null);
   const max = Math.max(...points.map((point) => point.value), 0);
   const total = points.reduce((sum, point) => sum + point.value, 0);
+  const hovered = active !== null ? points[active] : null;
   return (
     <div className={className}>
+      <p className="mb-1.5 h-4 text-xs tabular-nums text-ink-muted" aria-hidden>
+        {hovered ? (
+          <span className="text-ink">
+            {hovered.date}: {hovered.value} {hovered.value === 1 ? 'failure' : 'failures'}
+          </span>
+        ) : (
+          'Hover a day to inspect'
+        )}
+      </p>
       <div
         role="img"
         aria-label={`${total} failures across the last ${points.length} days. Busiest day had ${max}.`}
         className="grid gap-1"
         style={{ gridTemplateColumns: `repeat(${points.length}, minmax(0, 1fr))` }}
+        onMouseLeave={() => setActive(null)}
       >
-        {points.map((point) => (
+        {points.map((point, index) => (
           <span
             key={point.date}
-            title={`${point.date}: ${point.value} ${point.value === 1 ? 'failure' : 'failures'}`}
-            className={cn('h-7 rounded-sm transition-opacity duration-fast hover:opacity-80', heatClass(point.value, max))}
+            style={{ '--cell': index } as React.CSSProperties}
+            onMouseEnter={() => setActive(index)}
+            className={cn(
+              'hp-cell-rise h-8 rounded-sm transition-shadow duration-fast ease-standard',
+              heatClass(point.value, max),
+              active === index && 'ring-1 ring-ink-secondary'
+            )}
           />
         ))}
       </div>
-      <div className="mt-1.5 flex justify-between text-[11px] tabular-nums text-ink-muted">
+      <div className="mt-2 flex items-center justify-between text-[11px] tabular-nums text-ink-muted">
         <span>{points[0]?.label}</span>
-        <span>
-          <span className="mr-2 inline-flex items-center gap-1">
-            <span aria-hidden className="h-2 w-2 rounded-sm bg-overlay" />
+        <span className="inline-flex items-center gap-3">
+          <span className="inline-flex items-center gap-1">
+            <span aria-hidden className="h-2 w-2 rounded-sm bg-overlay ring-1 ring-inset ring-hairline" />
             none
           </span>
           <span className="inline-flex items-center gap-1">
@@ -176,6 +290,11 @@ export const DayStrip: React.FC<{ points: DayPoint[]; className?: string }> = ({
 /* Health hero                                                                */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Typographic verdict, not a gauge: the label is the headline, the score a
+ * mono figure, and a hairline meter fills with scaleX. The score is rule-engine
+ * output and says so.
+ */
 export const HealthHero: React.FC<{
   summary: HealthSummary;
   windowDays: number;
@@ -183,37 +302,64 @@ export const HealthHero: React.FC<{
   loading: boolean;
   delta: Delta;
 }> = ({ summary, windowDays, strip, loading, delta }) => {
-  const tone: Tone = summary.verdict.tone === 'neutral' ? 'neutral' : summary.verdict.tone;
+  const tone: Tone = summary.verdict.tone;
+  const score = summary.score;
   return (
-    <Card variant="focus" className="overflow-hidden" data-testid="health-hero" data-tour="overview-health">
-      <div className="grid gap-6 p-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:p-6">
-        <div className="flex items-center gap-5">
-          {summary.score !== null && !loading ? (
-            <HealthRing percent={summary.score} tone={tone} caption="health" size={112} />
-          ) : (
-            <div
-              aria-hidden
-              className="flex h-[112px] w-[112px] shrink-0 items-center justify-center rounded-full border border-hairline font-mono text-xl text-ink-muted"
-            >
-              {loading ? '…' : '--'}
-            </div>
-          )}
-          <div className="min-w-0">
+    <Card
+      variant="focus"
+      className="hp-enter relative overflow-hidden"
+      data-testid="health-hero"
+      data-tour="overview-health"
+    >
+      <span aria-hidden className={cn('metric-rail', RAIL[tone])} />
+      <div className="grid gap-6 p-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-0 lg:p-0">
+        <div className="lg:p-6">
+          <div className="flex items-center gap-2">
+            <StatusDot tone={tone} pulse={!loading && tone === 'danger'} />
             <p className="text-xs font-medium text-ink-muted">Workspace health</p>
-            <p className="mt-1 text-2xl font-semibold leading-tight tracking-display text-ink">
+          </div>
+          <div className="mt-3 flex items-end gap-4">
+            <p
+              className={cn(
+                'text-[34px] font-semibold leading-none tracking-display sm:text-[40px]',
+                loading ? 'text-ink-muted' : TONE_TEXT[tone]
+              )}
+            >
               {loading ? 'Reading signal…' : summary.verdict.label}
             </p>
-            <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-ink-secondary">
-              {loading ? 'Collecting failures and diagnoses.' : summary.verdict.sentence}
-            </p>
-            <div className="mt-2.5">
-              <DeltaChip delta={delta} />
-            </div>
+            {score !== null && !loading ? (
+              <p className="pb-1 font-mono text-sm tabular-nums text-ink-secondary">
+                <span className="text-lg font-semibold text-ink">
+                  <CountUp value={score} />
+                </span>
+                /100
+              </p>
+            ) : null}
+          </div>
+
+          <div
+            role="presentation"
+            aria-hidden
+            className="mt-4 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-overlay ring-1 ring-inset ring-hairline"
+          >
+            {score !== null && !loading ? (
+              <div key={score} className="h-full overflow-hidden rounded-full" style={{ width: `${score}%` }}>
+                <div className={cn('hp-meter-fill h-full w-full rounded-full', TONE_FILL[tone])} />
+              </div>
+            ) : null}
+          </div>
+
+          <p className="mt-4 max-w-sm text-sm leading-relaxed text-ink-secondary">
+            {loading ? 'Collecting failures and diagnoses.' : summary.verdict.sentence}
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {!loading ? <DeltaChip delta={delta} /> : null}
+            <Badge tone="neutral">Deterministic rule engine</Badge>
           </div>
         </div>
 
-        <div className="min-w-0 lg:border-l lg:border-hairline lg:pl-6">
-          <div className="mb-2.5 flex items-baseline justify-between gap-3">
+        <div className="min-w-0 border-hairline lg:border-l lg:p-6">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <p className="text-xs font-medium text-ink-muted">Failures per day, last {windowDays} days</p>
             <p className="font-mono text-xs tabular-nums text-ink-secondary">
               {formatNumber(summary.recentCount)} now · {formatNumber(summary.previousCount)} before
@@ -226,14 +372,28 @@ export const HealthHero: React.FC<{
               ? ` ${Math.round(summary.repeatShare * 100)}% of diagnoses repeat a known signature.`
               : ''}
           </p>
-          <p className="mt-1 text-[11px] text-ink-faint">
-            Score is a deterministic heuristic from recent volume, direction and repeats.
-          </p>
         </div>
       </div>
     </Card>
   );
 };
+
+/* -------------------------------------------------------------------------- */
+/* Shared card link                                                           */
+/* -------------------------------------------------------------------------- */
+
+const HeaderLink: React.FC<{ to: string; children: React.ReactNode }> = ({ to, children }) => (
+  <Link
+    to={to}
+    className="group inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-accent transition-colors duration-fast hover:bg-overlay/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+  >
+    {children}
+    <ArrowRight className="hp-row-arrow h-3 w-3" aria-hidden />
+  </Link>
+);
+
+const ROW_LINK =
+  'group hp-enter relative transition-colors duration-fast ease-standard hover:bg-overlay/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent';
 
 /* -------------------------------------------------------------------------- */
 /* Recurring signatures                                                       */
@@ -244,26 +404,26 @@ export const TopSignaturesCard: React.FC<{
   loading?: boolean;
   className?: string;
 }> = ({ rows, loading, className }) => (
-  <Card className={className} data-testid="top-signatures">
+  <Card className={cn('hp-enter flex flex-col', className)} data-testid="top-signatures" style={{ '--stagger': 4 } as React.CSSProperties}>
     <CardHeader
       title="Recurring signatures"
       description="Canonical SHA-256 signatures ranked by how often the same failure returns."
-      actions={
-        <Link
-          to={ROUTES.diagnoses}
-          className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
-        >
-          All diagnoses <ArrowRight className="h-3 w-3" aria-hidden />
-        </Link>
-      }
+      actions={<HeaderLink to={ROUTES.diagnoses}>All diagnoses</HeaderLink>}
     />
     {loading ? (
-      <p className="px-5 py-8 text-center text-xs text-ink-muted">Loading signatures…</p>
+      <div className="space-y-px" aria-busy>
+        {[0, 1, 2].map((key) => (
+          <div key={key} className="px-5 py-3.5">
+            <div className="h-3.5 w-3/4 motion-safe:animate-pulse rounded-sm bg-overlay" />
+            <div className="mt-2 h-3 w-1/2 motion-safe:animate-pulse rounded-sm bg-overlay" />
+          </div>
+        ))}
+      </div>
     ) : rows.length === 0 ? (
       <EmptyState
         title="No signatures yet"
         description="Signatures appear after Hopper diagnoses a failure."
-        className="py-10"
+        className="flex-1 py-10"
       />
     ) : (
       <ol className="divide-y divide-hairline">
@@ -273,7 +433,8 @@ export const TopSignaturesCard: React.FC<{
             <li key={row.signature}>
               <Link
                 to={ROUTES.investigation(row.signature)}
-                className="group flex items-start gap-3 px-5 py-3 transition-colors duration-fast hover:bg-overlay/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                style={{ '--stagger': index + 5 } as React.CSSProperties}
+                className={cn(ROW_LINK, 'flex items-start gap-3 px-5 py-3')}
               >
                 <span className="mt-0.5 w-4 shrink-0 font-mono text-xs tabular-nums text-ink-muted">{index + 1}</span>
                 <span className="min-w-0 flex-1">
@@ -292,11 +453,17 @@ export const TopSignaturesCard: React.FC<{
                     </span>
                   </span>
                 </span>
-                <span className="shrink-0 text-right">
-                  <span className="block font-mono text-lg font-semibold leading-none tabular-nums text-ink">
-                    {row.occurrences}×
+                <span className="flex shrink-0 items-center gap-2 text-right">
+                  <span>
+                    <span className="block font-mono text-lg font-semibold leading-none tabular-nums text-ink">
+                      {row.occurrences}×
+                    </span>
+                    <span className="mt-1 block text-[11px] text-ink-muted">seen</span>
                   </span>
-                  <span className="mt-1 block text-[11px] text-ink-muted">seen</span>
+                  <ArrowUpRight
+                    className="h-3.5 w-3.5 text-ink-muted transition-[transform,color] duration-fast ease-standard group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-accent"
+                    aria-hidden
+                  />
                 </span>
               </Link>
             </li>
@@ -304,7 +471,7 @@ export const TopSignaturesCard: React.FC<{
         })}
       </ol>
     )}
-    <p className="border-t border-hairline px-5 py-2.5 text-[11px] text-ink-faint">
+    <p className="mt-auto border-t border-hairline px-5 py-2.5 text-[11px] text-ink-faint">
       Counts come from stored diagnoses. Root-cause text is the diagnosis clue, not verified evidence.
     </p>
   </Card>
@@ -324,36 +491,37 @@ export const RepoPulseCard: React.FC<{
   const visible = rows.slice(0, 6);
   const max = Math.max(...visible.map((row) => row.failures), 1);
   return (
-    <Card className={className} data-testid="repo-pulse">
+    <Card className={cn('hp-enter flex flex-col', className)} data-testid="repo-pulse" style={{ '--stagger': 5 } as React.CSSProperties}>
       <CardHeader
         title="Repository pulse"
         description={`Failures per repository in the last ${windowDays} days. ${note}`}
-        actions={
-          <Link
-            to={ROUTES.repositories}
-            className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
-          >
-            Manage <ArrowRight className="h-3 w-3" aria-hidden />
-          </Link>
-        }
+        actions={<HeaderLink to={ROUTES.repositories}>Manage</HeaderLink>}
       />
       {loading ? (
-        <p className="px-5 py-8 text-center text-xs text-ink-muted">Loading repositories…</p>
+        <div className="space-y-px" aria-busy>
+          {[0, 1, 2].map((key) => (
+            <div key={key} className="px-5 py-3.5">
+              <div className="h-3.5 w-2/3 motion-safe:animate-pulse rounded-sm bg-overlay" />
+              <div className="mt-2 h-3 w-1/3 motion-safe:animate-pulse rounded-sm bg-overlay" />
+            </div>
+          ))}
+        </div>
       ) : visible.length === 0 ? (
         <EmptyState
           title="No repositories connected"
           description="Install the GitHub App to see per-repository failure activity."
-          className="py-10"
+          className="flex-1 py-10"
         />
       ) : (
         <ul className="divide-y divide-hairline">
-          {visible.map((row) => {
+          {visible.map((row, index) => {
             const tone: Tone = row.failures === 0 ? 'success' : row.failures / max > 0.6 ? 'danger' : 'warning';
             return (
               <li key={row.repoId}>
                 <Link
                   to={ROUTES.repository(row.repoId)}
-                  className="grid grid-cols-[minmax(0,1fr)_88px_44px] items-center gap-3 px-5 py-2.5 transition-colors duration-fast hover:bg-overlay/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                  style={{ '--stagger': index + 5 } as React.CSSProperties}
+                  className={cn(ROW_LINK, 'grid grid-cols-[minmax(0,1fr)_88px_36px] items-center gap-3 px-5 py-2.5')}
                 >
                   <span className="min-w-0">
                     <span className="flex items-center gap-2">
