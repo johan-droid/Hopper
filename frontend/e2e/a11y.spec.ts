@@ -1,8 +1,19 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { setupMockApp } from './support/app-mocks';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+const waitForFiniteAnimations = async (page: Page) => {
+  await page.evaluate(async () => {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const animations = document.getAnimations({ subtree: true }).filter((a) => {
+      const timing = a.effect?.getComputedTiming();
+      return timing && timing.iterations !== Infinity;
+    });
+    await Promise.allSettled(animations.map((a) => a.finished));
+  });
+};
 
 test.describe('Accessibility audit (axe-core)', () => {
   test('login page has no automated WCAG A/AA violations', async ({ page }) => {
@@ -22,6 +33,7 @@ test.describe('Accessibility audit (axe-core)', () => {
     await page.goto('/login');
     await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Hopper.' })).toBeVisible();
 
+    await waitForFiniteAnimations(page);
     const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
     expect(results.violations).toEqual([]);
   });
@@ -35,11 +47,13 @@ test.describe('Accessibility audit (axe-core)', () => {
     // Wait for the main data-driven regions to settle before scanning.
     await expect(page.getByText('Failure activity')).toBeVisible();
 
+    await waitForFiniteAnimations(page);
     const overviewResults = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
     expect(overviewResults.violations).toEqual([]);
 
     await page.goto('/app/settings/general');
     await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+    await waitForFiniteAnimations(page);
     const settingsResults = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
     expect(settingsResults.violations).toEqual([]);
   });
@@ -98,6 +112,7 @@ test.describe('Accessibility audit (axe-core)', () => {
     for (const route of routes) {
       await page.goto(route.path);
       await expect(page.getByRole('heading', { level: 1, name: route.heading })).toBeVisible();
+      await waitForFiniteAnimations(page);
       const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
       expect(results.violations, `WCAG violations on ${route.path}`).toEqual([]);
     }

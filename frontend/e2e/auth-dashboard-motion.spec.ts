@@ -4,6 +4,17 @@ import { setupMockApp } from './support/app-mocks';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
+const waitForFiniteAnimations = async (page: Page) => {
+  await page.evaluate(async () => {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const animations = document.getAnimations({ subtree: true }).filter((a) => {
+      const timing = a.effect?.getComputedTiming();
+      return timing && timing.iterations !== Infinity;
+    });
+    await Promise.allSettled(animations.map((a) => a.finished));
+  });
+};
+
 const stubAuthErrors = async (page: Page) => {
   await page.route('**/api/**', (route) =>
     route.fulfill({
@@ -42,6 +53,7 @@ test.describe('Auth & Dashboard tactile hyper-animation suite', () => {
         await expect(page.getByRole('tabpanel')).toContainText('split-inspector.tsx');
       }
 
+      await waitForFiniteAnimations(page);
       const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
       expect(results.violations, `axe violations on /login (${theme})`).toEqual([]);
     }
