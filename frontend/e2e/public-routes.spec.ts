@@ -85,36 +85,20 @@ test.describe('public routes', () => {
     });
     await page.goto('/');
 
-    const surface = page.locator('.hop-landing').first();
+    const surface = page.locator('.lp-root').first();
     const scheme = () => surface.evaluate((el) => getComputedStyle(el).colorScheme);
     const background = () => surface.evaluate((el) => getComputedStyle(el).backgroundColor);
     const headingColor = () => page.locator('h1').first().evaluate((el) => getComputedStyle(el).color);
     await expect(surface).toHaveAttribute('data-theme', 'light');
     await expect.poll(scheme).toBe('light');
-    await expect.poll(background).toBe('rgb(246, 243, 232)');
-    await expect.poll(headingColor).toBe('rgb(21, 33, 25)');
+    await expect.poll(background).toBe('rgb(250, 250, 250)');
+    await expect.poll(headingColor).toBe('rgb(9, 9, 11)');
 
-    const openMenu = page.getByRole('button', { name: /open menu/i });
-    if (await openMenu.isVisible()) await openMenu.click();
-    await page.getByRole('button', { name: /switch to black theme/i }).click();
+    await page.getByRole('button', { name: 'Toggle theme' }).click();
     await expect(surface).toHaveAttribute('data-theme', 'dark');
     await expect.poll(scheme).toBe('dark');
-    await expect.poll(background).toBe('rgb(10, 20, 15)');
-    await expect.poll(headingColor).toBe('rgb(246, 243, 232)');
-    // The primary CTA must keep a light ground on hover in dark mode.
-    const cta = page.locator('.lh-btn-dark').first();
-    await cta.hover();
-    await expect
-      .poll(() => cta.evaluate((el) => getComputedStyle(el).backgroundColor))
-      .toBe('rgb(221, 236, 166)');
-    // Toggle ink must follow the surface it sits on.
-    await expect
-      .poll(() =>
-        page
-          .getByRole('button', { name: /switch to white theme/i })
-          .evaluate((el) => getComputedStyle(el).color)
-      )
-      .toBe('rgb(206, 216, 200)');
+    await expect.poll(background).toBe('rgb(9, 9, 11)');
+    await expect.poll(headingColor).toBe('rgb(244, 244, 246)');
 
     await page.reload();
     await expect(surface).toHaveAttribute('data-theme', 'dark');

@@ -1,10 +1,11 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import { SpeedInsights } from '@vercel/speed-insights/next';
 import '../src/styles/globals.css';
 import '../src/styles/tokens.css';
 import '../src/features/marketing/tokens.css';
 import '../src/features/marketing/landing.css';
+import '../src/features/marketing/landing/landing-theme.css';
 import { Providers } from './providers';
 
 // Self-hosted so every environment (local, CI, browser) resolves the same
@@ -28,6 +29,10 @@ const siteUrl =
   (process.env.VERCEL_PROJECT_PRODUCTION_URL
     ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
     : 'http://localhost:3000');
+
+export const viewport: Viewport = {
+  colorScheme: 'dark light',
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

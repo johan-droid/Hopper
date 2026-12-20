@@ -1,487 +1,383 @@
 'use client';
 
-
+import { useEffect, useRef, useState } from 'react';
+import { Check, Copy, Search } from 'lucide-react';
 import { BentoCard } from './BentoCard';
-import { SCRUBBER_LINES, SYNC_ROWS } from './landing-presets';
-
-/* BentoFeaturesSection — the 7-tile asymmetric Bento Grid.
-   Container col-math: md:grid-cols-6 lg:grid-cols-12 gap-4 sm:gap-5.
-   Every row adds up to 12 on lg, 6 on md. Absolute flush — do not change spans.
-*/
+import { SectionTitle } from './SectionTitle';
+import {
+  AGENT_FIX_PROMPT,
+  AGENT_FIX_PROMPT_LINES,
+  FLAKINESS_ROWS,
+  PROVENANCE_ROWS,
+  SCRUBBER_DIFF_LINES,
+  SYNC_ROWS,
+} from './landing-presets';
 
 export function BentoFeaturesSection() {
+  const [tileCopyStatus, setTileCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const handleCopyPrompt = async () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard API unavailable');
+      }
+      await navigator.clipboard.writeText(AGENT_FIX_PROMPT);
+      setTileCopyStatus('copied');
+    } catch {
+      setTileCopyStatus('error');
+    }
+    timerRef.current = setTimeout(() => {
+      setTileCopyStatus('idle');
+    }, 2500);
+  };
+
   return (
     <section
       id="bento-features"
-      className="mt-12 sm:mt-14"
+      className="lp-section-anchor border-t border-[var(--lp-border)] py-20 sm:py-28 lg:py-32"
     >
-      <div className="max-w-2xl">
-        <p
-          className="text-[11px] font-mono font-medium uppercase tracking-[0.16em] text-[var(--lp-accent-text)]"
-        >
-          BUILT FOR MODERN CI TEAMS
-        </p>
-        <h2
-          className="mt-3 text-2xl sm:text-3xl lg:text-[2.25rem] font-semibold tracking-[-0.03em] leading-[1.14] text-[var(--lp-text)]"
-        >
-          Everything you need to kill red-build guesswork
-        </h2>
-        <p
-          className="mt-4 text-sm sm:text-base text-[var(--lp-text-secondary)] max-w-2xl"
-        >
-          Every stage from raw GitHub Actions log ingestion to PR fix handoff is
-          engineered for speed, signal, and strict tenant safety.
-        </p>
-      </div>
+      <div className="mx-auto w-full max-w-[1160px] px-5 sm:px-8">
+        <SectionTitle
+          align="left"
+          eyebrow="BUILT FOR MODERN CI TEAMS"
+          headline="Everything you need to kill red-build guesswork"
+          subtitle="Every stage from raw GitHub Actions log ingestion to PR fix handoff is engineered for speed, signal, and strict tenant safety."
+        />
 
-      <div
-        className="mt-12 sm:mt-14 grid grid-cols-1 md:grid-cols-6 lg:grid-cols-12 gap-4 sm:gap-5"
-      >
-        {/* ---------- TILE 1: Pre-LLM Secret Scrubbing ---------- */}
-        <div
-          className="bento-tile md:col-span-6 lg:col-span-7"
-        >
-          <BentoCard>
-            <div className="flex items-start justify-between">
-              <div>
-                <p
-                  className="text-[11px] font-mono font-medium uppercase tracking-[0.16em] text-[var(--lp-accent-text)]"
-                >
-                  SECURITY PIPELINE
-                </p>
-                <h3
-                  className="mt-1 text-[17px] font-semibold tracking-[-0.015em] text-[var(--lp-text)]"
-                >
-                  Secrets scrubbed before AI ever sees a byte
-                </h3>
-              </div>
-              <div className="mt-2 flex gap-2">
-                <span
-                  className="text-xs font-mono text-[var(--lp-text-muted)]"
-                >
-                  3 secrets redacted
-                </span>
-              </div>
+        {/* Exact flush Bento Grid: 12 cols on lg (7+5, 5+7, 4+4+4), 6 cols on md (6, 3+3, 6, 3+3, 6) */}
+        <div className="mt-12 sm:mt-14 grid grid-cols-1 md:grid-cols-6 lg:grid-cols-12 gap-4 sm:gap-5">
+          {/* TILE 1: Pre-LLM Secret Scrubbing */}
+          <BentoCard className="md:col-span-6 lg:col-span-7 min-h-[300px]">
+            <div>
+              <p className="text-[11px] font-mono font-medium uppercase tracking-[0.16em] text-[var(--lp-accent-text)]">
+                SECURITY PIPELINE
+              </p>
+              <h3 className="mt-2 text-[17px] font-semibold tracking-[-0.015em] text-[var(--lp-text)]">
+                Secrets scrubbed before AI ever sees a byte
+              </h3>
+              <p className="mt-1.5 text-sm leading-[1.55] text-[var(--lp-text-secondary)]">
+                Redacts GitHub PATs, API keys, JWTs, private key blocks, and Postgres
+                URIs before storage, vector indexing, or LLM prompts.
+              </p>
             </div>
 
             <div
-              className="mt-6 rounded-xl border border-[var(--lp-border)] bg-[var(--lp-terminal)] p-4 font-mono text-xs space-y-2 overflow-x-auto"
+              tabIndex={0}
+              role="region"
+              aria-label="Secret scrubbing diff example"
+              className="lp-terminal-surface mt-6 overflow-x-auto rounded-xl border border-[var(--lp-border)] p-4 font-mono text-xs space-y-2.5"
             >
-              <div className="flex items-start gap-2">
-                <span className="text-[10px] font-mono text-[var(--lp-text-muted)]">secret-scrubber.ts</span>
-                <span
-                  className="rounded-md bg-[var(--lp-accent-soft)] px-2 py-1 text-[var(--lp-accent-text)] text-xs"
-                >
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
+                <span className="text-[#A1A1AA]">secret-scrubber.ts</span>
+                <span className="inline-flex items-center rounded-full border border-[#10B981]/30 bg-[#10B981]/12 px-2.5 py-0.5 text-[11px] text-[#6EE7B7]">
                   3 secrets redacted
                 </span>
               </div>
 
-              <div className="mt-3 space-y-1">
-                {SCRUBBER_LINES.map((line, i) => (
-                  <div key={i} className="flex items-center gap-2">
-                    <span
-                      className="flex-1 text-[10px] font-mono text-[var(--lp-text-muted)] line-through"
-                    >
-                      {line}
-                    </span>
-                    <span
-                      className="rounded-md bg-[var(--lp-accent-soft)] px-2 py-1 text-[var(--lp-accent-text)] text-xs"
-                    >
-                      [REDACTED]
-                    </span>
+              <div className="space-y-2">
+                {SCRUBBER_DIFF_LINES.map((entry) => (
+                  <div key={entry.redactedChip} className="space-y-0.5 whitespace-pre">
+                    <div className="text-[#8B8B99] line-through">{entry.before}</div>
+                    <div className="text-[#6EE7B7]">
+                      <span>{entry.afterPrefix}</span>
+                      <span className="inline-flex items-center rounded border border-[#10B981]/30 bg-[#10B981]/12 px-1 py-0 text-[#6EE7B7]">
+                        {entry.redactedChip}
+                      </span>
+                    </div>
                   </div>
                 ))}
               </div>
             </div>
           </BentoCard>
-        </div>
 
-        {/* ---------- TILE 2: Flakiness & Signature Memory ---------- */}
-        <div
-          className="bento-tile md:col-span-3 lg:col-span-5"
-        >
-          <BentoCard>
-            <p
-              className="text-[11px] font-mono font-medium uppercase tracking-[0.16em] text-[var(--lp-accent-text)]"
-            >
-              FLAKINESS ENGINE
-            </p>
-            <h3
-              className="mt-1 text-[17px] font-semibold tracking-[-0.015em] text-[var(--lp-text)]"
-            >
-              Spot flaky tests vs. real regressions
-            </h3>
-            <p
-              className="mt-2 text-sm leading-relaxed text-[var(--lp-text-secondary)]"
-            >
-              Fingerprints every failure across branches so you know instantly if a
-              test is flaking or if your commit broke it.
-            </p>
+          {/* TILE 2: Flakiness & Signature Memory */}
+          <BentoCard className="md:col-span-3 lg:col-span-5 min-h-[300px]">
+            <div>
+              <p className="text-[11px] font-mono font-medium uppercase tracking-[0.16em] text-[var(--lp-accent-text)]">
+                FLAKINESS ENGINE
+              </p>
+              <h3 className="mt-2 text-[17px] font-semibold tracking-[-0.015em] text-[var(--lp-text)]">
+                Spot flaky tests vs. real regressions
+              </h3>
+              <p className="mt-1.5 text-sm leading-[1.55] text-[var(--lp-text-secondary)]">
+                Fingerprints every failure across branches so you know instantly if a
+                test is flaking or if your commit broke it.
+              </p>
+            </div>
 
-            <div
-              className="mt-6 rounded-xl border border-[var(--lp-border)] bg-[var(--lp-elevated)]/70 p-4 space-y-3"
-            >
-              {/* Row 1: auth-session.spec.ts */}
-              <div className="flex items-center gap-3">
-                <span
-                  className="text-[10px] font-mono font-medium text-[var(--lp-text)]"
-                >
-                  auth-session.spec.ts
-                </span>
-                <span
-                  className="rounded-full bg-[var(--lp-warn-soft)] px-2.5 py-0.5 text-[var(--lp-warn-text)] text-xs font-medium"
-                >
-                  Flaky · 4x in 7d
-                </span>
+            <div className="mt-6 rounded-xl border border-[var(--lp-border)] bg-[var(--lp-elevated)]/70 p-4 space-y-3">
+              {FLAKINESS_ROWS.map((row) => (
                 <div
-                  className="flex h-2 w-28 items-center gap-1.5"
+                  key={row.testFile}
+                  className="rounded-lg border border-[var(--lp-border)] bg-[var(--lp-surface)] p-3 space-y-2.5"
                 >
-                  <span
-                    className="h-2 w-2 rounded-full bg-green-500"
-                  />
-                  <span
-                    className="h-2 w-2 rounded-full bg-green-500"
-                  />
-                  <span
-                    className="h-2 w-2 rounded-full bg-rose-500"
-                  />
-                  <span
-                    className="h-2 w-2 rounded-full bg-green-500"
-                  />
-                  <span
-                    className="h-2 w-2 rounded-full bg-rose-500"
-                  />
-                  <span
-                    className="h-2 w-2 rounded-full bg-green-500"
-                  />
-                  <span
-                    className="h-2 w-2 rounded-full bg-rose-500"
-                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-medium text-[var(--lp-text)]">
+                      {row.testFile}
+                    </span>
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium ${
+                        row.tone === 'amber'
+                          ? 'border-[var(--lp-warn-border)] bg-[var(--lp-warn-soft)] text-[var(--lp-warn-text)]'
+                          : 'border-[var(--lp-danger-border)] bg-[var(--lp-danger-soft)] text-[var(--lp-danger-text)]'
+                      }`}
+                    >
+                      {row.badgeLabel}
+                    </span>
+                  </div>
+                  <div
+                    role="img"
+                    className="flex items-center gap-1.5"
+                    aria-label={`Recent 7 runs for ${row.testFile}: ${row.runs
+                      .map((r) => (r === 'pass' ? 'passed' : 'failed'))
+                      .join(', ')}`}
+                  >
+                    {row.runs.map((outcome, idx) => (
+                      <span
+                        key={`${row.testFile}-${idx}`}
+                        aria-hidden="true"
+                        className={`h-2.5 flex-1 rounded-[3px] ${
+                          outcome === 'pass' ? 'bg-[#10B981]' : 'bg-[#F43F5E]'
+                        }`}
+                      />
+                    ))}
+                  </div>
                 </div>
-              </div>
-
-              {/* Row 2: webhook-hmac.test.ts */}
-              <div className="flex items-center gap-3">
-                <span
-                  className="text-[10px] font-mono font-medium text-[var(--lp-text)]"
-                >
-                  webhook-hmac.test.ts
-                </span>
-                <span
-                  className="rounded-full bg-[var(--lp-warn-soft)] px-2.5 py-0.5 text-[var(--lp-warn-text)] text-xs font-medium"
-                >
-                  New Regression
-                </span>
-                <div
-                  className="flex h-2 w-28 items-center gap-1.5"
-                >
-                  <span
-                    className="h-2 w-2 rounded-full bg-green-500"
-                  />
-                  <span
-                    className="h-2 w-2 rounded-full bg-green-500"
-                  />
-                  <span
-                    className="h-2 w-2 rounded-full bg-green-500"
-                  />
-                  <span
-                    className="h-2 w-2 rounded-full bg-green-500"
-                  />
-                  <span
-                    className="h-2 w-2 rounded-full bg-green-500"
-                  />
-                  <span
-                    className="h-2 w-2 rounded-full bg-green-500"
-                  />
-                  <span
-                    className="h-2 w-2 rounded-full bg-rose-500"
-                  />
-                </div>
-              </div>
+              ))}
             </div>
           </BentoCard>
-        </div>
 
-        {/* ---------- TILE 3: Idempotent GitHub PR Comments ---------- */}
-        <div
-          className="bento-tile md:col-span-3 lg:col-span-5"
-        >
-          <BentoCard>
-            <p
-              className="text-[11px] font-mono font-medium uppercase tracking-[0.16em] text-[var(--lp-accent-text)]"
-            >
-              GITHUB PR BOT
-            </p>
-            <h3
-              className="mt-1 text-[17px] font-semibold tracking-[-0.015em] text-[var(--lp-text)]"
-            >
-              One clean PR comment. Zero thread spam.
-            </h3>
-            <p
-              className="mt-2 text-sm leading-relaxed text-[var(--lp-text-secondary)]"
-            >
-              Posts grounded root causes directly on your pull request and updates
-              the same comment in place on every re-run.
-            </p>
+          {/* TILE 3: Idempotent GitHub PR Comments */}
+          <BentoCard className="md:col-span-3 lg:col-span-5 min-h-[300px]">
+            <div>
+              <p className="text-[11px] font-mono font-medium uppercase tracking-[0.16em] text-[var(--lp-accent-text)]">
+                GITHUB PR BOT
+              </p>
+              <h3 className="mt-2 text-[17px] font-semibold tracking-[-0.015em] text-[var(--lp-text)]">
+                One clean PR comment. Zero thread spam.
+              </h3>
+              <p className="mt-1.5 text-sm leading-[1.55] text-[var(--lp-text-secondary)]">
+                Posts grounded root causes directly on your pull request and updates the
+                same comment in place on every re-run.
+              </p>
+            </div>
 
-            <div
-              className="mt-6 rounded-xl border border-[var(--lp-border)] bg-[var(--lp-elevated)]/60 overflow-hidden"
-            >
-              {/* Mini PR header */}
-              <div
-                className="px-3.5 py-2 border-b border-[var(--lp-border)] flex items-center justify-between text-[11px] font-mono"
-              >
-                <span>hopper[bot]</span>
-                <span>updated 12s ago</span>
+            <div className="mt-6 overflow-hidden rounded-xl border border-[var(--lp-border)] bg-[var(--lp-elevated)]/60">
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--lp-border)] px-3.5 py-2 font-mono text-[11px]">
+                <span className="font-semibold text-[var(--lp-text)]">hopper[bot]</span>
+                <span className="text-[var(--lp-text-muted)]">updated 12s ago</span>
               </div>
-
-              {/* Mini PR body */}
-              <div className="p-3.5 space-y-2 text-xs">
-                <div className="flex items-center gap-2">
-                  <span
-                    className="rounded bg-[var(--lp-warn-soft)] px-2 py-1 text-[var(--lp-warn-text)] text-xs"
-                  >
+              <div className="space-y-2.5 p-3.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-[var(--lp-danger-text)]">
+                    <span
+                      aria-hidden="true"
+                      className="h-2 w-2 rounded-full bg-[#F43F5E]"
+                    />
                     ci / test-backend failed
                   </span>
-                  <span className="text-[var(--lp-text-muted)] ml-2">Sig #a8f3c2</span>
+                  <span className="text-[var(--lp-text-muted)] font-mono text-[11px]">
+                    · Sig #a8f3c2
+                  </span>
                 </div>
-                <p className="text-[var(--lp-text-secondary)]">
+                <p className="text-[var(--lp-text-secondary)] leading-[1.5]">
                   Missing env guard in webhook parser (webhooks.ts:84)
                 </p>
-                <p
-                  className="font-mono text-[10px] text-[var(--lp-text-muted)]"
-                >
-                  0 duplicate comments · fork-safe
-                </p>
+                <div>
+                  <span className="inline-flex items-center rounded-md border border-[var(--lp-border)] bg-[var(--lp-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--lp-text-muted)]">
+                    0 duplicate comments · fork-safe
+                  </span>
+                </div>
               </div>
             </div>
           </BentoCard>
-        </div>
 
-        {/* ---------- TILE 4: One-Click Copy Fix Prompt & 500k Sandbox ---------- */}
-        <div
-          className="bento-tile md:col-span-6 lg:col-span-7"
-        >
-          <BentoCard>
-            <p
-              className="text-[11px] font-mono font-medium uppercase tracking-[0.16em] text-[var(--lp-accent-text)]"
-            >
-              AGENT-READY HANDOFF
-            </p>
-            <h3
-              className="mt-1 text-[17px] font-semibold tracking-[-0.015em] text-[var(--lp-text)]"
-            >
-              Paste straight into Cursor, Claude, or Copilot
-            </h3>
-            <p
-              className="mt-2 text-sm leading-relaxed text-[var(--lp-text-secondary)]"
-            >
-              Every diagnosis packages root cause, cited log lines, and suggested
-              fix into one structured prompt—plus a 500,000-character log sandbox
-              to test without GitHub setup.
-            </p>
+          {/* TILE 4: One-Click Copy Fix Prompt & 500k Sandbox */}
+          <BentoCard className="md:col-span-6 lg:col-span-7 min-h-[300px]">
+            <div>
+              <p className="text-[11px] font-mono font-medium uppercase tracking-[0.16em] text-[var(--lp-accent-text)]">
+                AGENT-READY HANDOFF
+              </p>
+              <h3 className="mt-2 text-[17px] font-semibold tracking-[-0.015em] text-[var(--lp-text)]">
+                Paste straight into Cursor, Claude, or Copilot
+              </h3>
+              <p className="mt-1.5 text-sm leading-[1.55] text-[var(--lp-text-secondary)]">
+                Every diagnosis packages root cause, cited log lines, and suggested fix
+                into one structured prompt—plus a 500,000-character log sandbox to test
+                without GitHub setup.
+              </p>
+            </div>
 
-            <div
-              className="mt-6 rounded-xl border border-[var(--lp-border)] bg-[var(--lp-terminal)] p-4 text-xs font-mono text-[var(--lp-text-secondary)]"
-            >
-              {/* Top bar: 3 agent chips + Copy button */}
+            <div className="lp-terminal-surface mt-6 rounded-xl border border-[var(--lp-border)] p-4 font-mono text-xs text-[#D4D4D8]">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(['Cursor', 'Claude', 'Copilot'] as const).map((agent) => (
+                    <span
+                      key={agent}
+                      className="rounded-md border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] text-[#E4E4E7]"
+                    >
+                      {agent}
+                    </span>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                    className="sr-only"
+                  >
+                    {tileCopyStatus === 'copied'
+                      ? 'Copied'
+                      : tileCopyStatus === 'error'
+                        ? 'Copy failed'
+                        : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyPrompt}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#10B981]/35 bg-[#10B981]/15 px-2.5 py-1 text-[11px] font-medium text-[#6EE7B7] transition-colors hover:bg-[#10B981]/25"
+                  >
+                    {tileCopyStatus === 'copied' ? (
+                      <Check className="h-3 w-3" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    {tileCopyStatus === 'copied'
+                      ? 'Copied'
+                      : tileCopyStatus === 'error'
+                        ? 'Copy failed'
+                        : 'Copy Prompt'}
+                  </button>
+                </div>
+              </div>
+
               <div
-                className="flex items-center justify-between gap-3 mb-4"
+                tabIndex={0}
+                role="region"
+                aria-label="Sample fix prompt"
+                className="space-y-1 overflow-x-auto leading-[1.65] whitespace-pre"
               >
-                <div className="flex gap-2">
-                  <span
-                    className="rounded-md bg-[var(--lp-accent-soft)] px-2.5 py-1.5 text-[var(--lp-accent-text)] text-xs"
-                  >
-                    Cursor
-                  </span>
-                  <span
-                    className="rounded-md bg-[var(--lp-accent-soft)] px-2.5 py-1.5 text-[var(--lp-accent-text)] text-xs"
-                  >
-                    Claude
-                  </span>
-                  <span
-                    className="rounded-md bg-[var(--lp-accent-soft)] px-2.5 py-1.5 text-[var(--lp-accent-text)] text-xs"
-                  >
-                    Copilot
-                  </span>
-                </div>
-
-                <button
-                  onClick={() =>
-                    window.navigator.clipboard.writeText(
-                      // Read from preset instead
-                      ''
-                    )
-                  }
-                  className="rounded-lg bg-[var(--lp-accent-soft)] text-[var(--lp-accent-text)] px-4 py-2 text-sm font-medium transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--lp-accent)] focus-visible:outline-offset-2"
-                  aria-label="Copy fix prompt"
-                >
-                  Copy Prompt
-                </button>
-              </div>
-
-              {/* 4 code-block lines */}
-              <div>
-                <div className="font-mono text-xs leading-relaxed mb-1">
-                  Fix CI failure in src/routes/webhooks.ts:84
-                </div>
-                <div className="font-mono text-xs leading-relaxed mb-1 text-[var(--lp-text-secondary)]">
-                  Root cause: rawBody may be undefined before HMAC
-                </div>
-                <div className="font-mono text-xs leading-relaxed mb-1 text-[var(--lp-text-secondary)]">
-                  Evidence: L143 error TS2345 Buffer | undefined
-                </div>
-                <div className="font-mono text-xs leading-relaxed">
-                  Task: Add Buffer guard + unit test for empty body
-                </div>
+                {AGENT_FIX_PROMPT_LINES.map((line) => (
+                  <div key={line}>{line}</div>
+                ))}
               </div>
             </div>
           </BentoCard>
-        </div>
 
-        {/* ---------- TILE 5: Honest AI & Fallback Provenance ---------- */}
-        <div
-          className="bento-tile md:col-span-3 lg:col-span-4"
-        >
-          <BentoCard>
-            <p
-              className="text-[11px] font-mono font-medium uppercase tracking-[0.16em] text-[var(--lp-accent-text)]"
-            >
-              —
-            </p>
-            <h3
-              className="mt-1 text-[17px] font-semibold tracking-[-0.015em] text-[var(--lp-text)]"
-            >
-              Honest provenance, never faked
-            </h3>
-            <p
-              className="mt-2 text-sm leading-relaxed text-[var(--lp-text-secondary)]"
-            >
-              Always tells you whether an answer came from live AI, tenant-scoped
-              cache, or deterministic rules.
-            </p>
+          {/* TILE 5: Honest AI & Fallback Provenance */}
+          <BentoCard className="md:col-span-3 lg:col-span-4 min-h-[240px]">
+            <div>
+              <h3 className="text-[17px] font-semibold tracking-[-0.015em] text-[var(--lp-text)]">
+                Honest provenance, never faked
+              </h3>
+              <p className="mt-1.5 text-sm leading-[1.55] text-[var(--lp-text-secondary)]">
+                Always tells you whether an answer came from live AI, tenant-scoped
+                cache, or deterministic rules.
+              </p>
+            </div>
 
-            <div
-              className="mt-5 space-y-2 text-xs font-mono"
-            >
-              {/* 3 stacked horizontal status rows */}
-              {SYNC_ROWS.map((row) => (
+            <div className="mt-5 space-y-2 font-mono text-xs">
+              {PROVENANCE_ROWS.map((row) => (
                 <div
-                  key={row.repo}
-                  className="rounded-lg border border-[var(--lp-border)] bg-[var(--lp-elevated)]/60 px-3 py-2 flex items-center justify-between"
+                  key={row.label}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-[var(--lp-border)] bg-[var(--lp-elevated)]/60 px-3 py-2"
                 >
-                  <span className="text-[var(--lp-text)]">
-                    {row.variant === 'emerald' ? 'Live AI' : row.variant === 'amber' ? 'Heuristic Fallback' : 'Tenant Cache'}
+                  <span className="inline-flex items-center gap-2 text-[var(--lp-text)]">
+                    <span
+                      aria-hidden="true"
+                      className={`h-2 w-2 shrink-0 rounded-full ${
+                        row.tone === 'emerald'
+                          ? 'bg-[#10B981]'
+                          : row.tone === 'amber'
+                            ? 'bg-[#F59E0B]'
+                            : 'bg-[#71717A]'
+                      }`}
+                    />
+                    {row.label}
                   </span>
                   <span
-                    className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                      row.variant === 'emerald'
+                    className={
+                      row.tone === 'emerald'
                         ? 'text-[var(--lp-accent-text)]'
-                        : row.variant === 'amber'
+                        : row.tone === 'amber'
                           ? 'text-[var(--lp-warn-text)]'
-                          : 'text-[var(--lp-text-secondary)]'
-                    }`}
+                          : 'text-[var(--lp-text-muted)]'
+                    }
                   >
-                    {row.variant === 'emerald' ? '94% confidence' : row.variant === 'amber' ? 'explicit reason' : 'workspace-scoped'}
+                    {row.meta}
                   </span>
                 </div>
               ))}
             </div>
           </BentoCard>
-        </div>
 
-        {/* ---------- TILE 6: Keyboard-First Cmd + K Navigation ---------- */}
-        <div
-          className="bento-tile md:col-span-3 lg:col-span-4"
-        >
-          <BentoCard>
-            <p
-              className="text-[11px] font-mono font-medium uppercase tracking-[0.16em] text-[var(--lp-accent-text)]"
-            >
-              —
-            </p>
-            <h3
-              className="mt-1 text-[17px] font-semibold tracking-[-0.015em] text-[var(--lp-text)]"
-            >
-              Built for keyboard speed
-            </h3>
-            <p
-              className="mt-2 text-sm leading-relaxed text-[var(--lp-text-secondary)]"
-            >
-              Switch workspaces, jump to failing repos, or paste a CI log in two
-              keystrokes.
-            </p>
+          {/* TILE 6: Keyboard-First Cmd + K Navigation */}
+          <BentoCard className="md:col-span-3 lg:col-span-4 min-h-[240px]">
+            <div>
+              <h3 className="text-[17px] font-semibold tracking-[-0.015em] text-[var(--lp-text)]">
+                Built for keyboard speed
+              </h3>
+              <p className="mt-1.5 text-sm leading-[1.55] text-[var(--lp-text-secondary)]">
+                Switch workspaces, jump to failing repos, or paste a CI log in two
+                keystrokes.
+              </p>
+            </div>
 
-            <div
-              className="mt-5 rounded-xl border border-[var(--lp-border)] bg-[var(--lp-elevated)]/70 p-3 font-mono text-xs space-y-1.5"
-            >
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  className="flex-1 rounded-md bg-[var(--lp-surface)] border border-[var(--lp-border)] px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--lp-accent)]"
-                  placeholder="Type a command..."
-                />
-                <kbd
-                  className="rounded-md bg-[var(--lp-accent-soft)] px-2.5 py-1 text-[var(--lp-accent-text)] text-xs font-medium"
-                >
+            <div className="mt-5 rounded-xl border border-[var(--lp-border)] bg-[var(--lp-elevated)]/70 p-3 font-mono text-xs space-y-1.5">
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--lp-border)] pb-2">
+                <span className="inline-flex items-center gap-2 text-[var(--lp-text-muted)]">
+                  <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  Type a command...
+                </span>
+                <kbd className="rounded border border-[var(--lp-border)] bg-[var(--lp-surface)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--lp-text-secondary)]">
                   ⌘K
                 </kbd>
               </div>
-
-              <div className="mt-2">
-                <span
-                  className="rounded-md bg-[var(--lp-accent-soft)] px-2.5 py-1.5 text-[var(--lp-accent-text)] text-xs font-medium"
-                >
-                  Paste CI log to diagnose
-                </span>
-                <span
-                  className="px-2.5 py-1 text-[var(--lp-text-muted)] text-xs"
-                >
-                  Switch workspace · acme-eng
-                </span>
+              <div className="rounded-md bg-[var(--lp-accent-soft)] px-2.5 py-1.5 text-[var(--lp-accent-text)]">
+                &gt; Paste CI log to diagnose
+              </div>
+              <div className="px-2.5 py-1 text-[var(--lp-text-muted)]">
+                Switch workspace · acme-eng
               </div>
             </div>
           </BentoCard>
-        </div>
 
-        {/* ---------- TILE 7: Self-Healing Sync & Guarded Alerts ---------- */}
-        <div
-          className="bento-tile md:col-span-6 lg:col-span-4"
-        >
-          <BentoCard>
-            <p
-              className="text-[11px] font-mono font-medium uppercase tracking-[0.16em] text-[var(--lp-accent-text)]"
-            >
-              —
-            </p>
-            <h3
-              className="mt-1 text-[17px] font-semibold tracking-[-0.015em] text-[var(--lp-text)]"
-            >
-              Live sync health & Slack alerts
-            </h3>
-            <p
-              className="mt-2 text-sm leading-relaxed text-[var(--lp-text-secondary)]"
-            >
-              Automatic token refresh, one-click reconnect on expired grants, and
-              SSRF-guarded Slack alerts.
-            </p>
+          {/* TILE 7: Self-Healing Sync & Guarded Alerts */}
+          <BentoCard className="md:col-span-6 lg:col-span-4 min-h-[240px]">
+            <div>
+              <h3 className="text-[17px] font-semibold tracking-[-0.015em] text-[var(--lp-text)]">
+                Live sync health &amp; Slack alerts
+              </h3>
+              <p className="mt-1.5 text-sm leading-[1.55] text-[var(--lp-text-secondary)]">
+                Automatic token refresh, one-click reconnect on expired grants, and
+                SSRF-guarded Slack alerts.
+              </p>
+            </div>
 
-            <div
-              className="mt-5 space-y-2 text-xs font-mono"
-            >
+            <div className="mt-5 space-y-2 font-mono text-xs">
               {SYNC_ROWS.map((row) => (
                 <div
-                  key={row.repo}
-                  className="rounded-lg border border-[var(--lp-border)] bg-[var(--lp-elevated)]/60 px-3 py-2 flex items-center justify-between"
+                  key={row.target}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-[var(--lp-border)] bg-[var(--lp-elevated)]/60 px-3 py-2"
                 >
-                  <span className="text-[var(--lp-text)]">{row.repo}</span>
+                  <span className="truncate text-[var(--lp-text)]">{row.target}</span>
                   <span
-                    className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                      row.status === 'Synced'
+                    className={`shrink-0 ${
+                      row.tone === 'emerald'
                         ? 'text-[var(--lp-accent-text)]'
-                        : row.status === 'Reconnect'
+                        : row.tone === 'amber'
                           ? 'text-[var(--lp-warn-text)]'
-                          : 'text-[var(--lp-text-secondary)]'
+                          : 'text-[var(--lp-text-muted)]'
                     }`}
                   >
                     {row.status}
@@ -495,5 +391,3 @@ export function BentoFeaturesSection() {
     </section>
   );
 }
-
-/* Bento tile helper for consistent min-height across varying col-spans */

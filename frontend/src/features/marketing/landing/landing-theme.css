@@ -1,0 +1,135 @@
+/*
+ * Scoped design tokens and structural utilities for Hopper's public landing page.
+ * Keeps the authenticated console and /login field-guide palette untouched.
+ */
+
+/* Dark Mode (Default Developer Canvas) */
+:root.dark .lp-root,
+:root[data-theme="dark"] .lp-root,
+.lp-root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --lp-bg: #09090B;                 /* Outer page canvas — never pure #000 */
+  --lp-surface: #111114;            /* Bento tile & card surface */
+  --lp-surface-hover: #151519;      /* Subtle hover lift */
+  --lp-elevated: #18181D;           /* Inner pills, tabs, keycaps */
+  --lp-terminal: #0C0D11;           /* Code/log frame (always dark) */
+  --lp-border: #23232B;             /* 1px hairline border */
+  --lp-border-strong: #343440;      /* Hover/active border */
+  --lp-sheen: rgba(255, 255, 255, 0.06); /* Top 1px inner card highlight */
+
+  --lp-text: #F4F4F6;               /* Primary headlines & labels */
+  --lp-text-secondary: #A1A1AA;     /* Body copy (7.5:1 contrast) */
+  --lp-text-muted: #8B8B99;         /* Eyebrows & metadata (5.6:1 contrast) */
+
+  --lp-accent: #10B981;             /* Primary CTA bg (Emerald 500) */
+  --lp-accent-hover: #34D399;       /* Primary CTA hover */
+  --lp-accent-fg: #042F2E;          /* Primary CTA text (6.9:1 on #10B981) */
+  --lp-accent-text: #34D399;        /* Accent text/eyebrows (10.2:1) */
+  --lp-accent-soft: rgba(16, 185, 129, 0.12);
+  --lp-accent-border: rgba(16, 185, 129, 0.28);
+
+  --lp-danger-text: #FDA4AF;        /* CI error text (9.5:1) */
+  --lp-danger-soft: rgba(244, 63, 94, 0.14);
+  --lp-danger-border: rgba(244, 63, 94, 0.30);
+
+  --lp-warn-text: #FCD34D;          /* Flaky / fallback amber text (12.8:1) */
+  --lp-warn-soft: rgba(245, 158, 11, 0.12);
+  --lp-warn-border: rgba(245, 158, 11, 0.28);
+
+  --lp-hero-dot-color: #F4F4F6;
+  --lp-hero-dot-opacity: 0.06;
+  --lp-window-shadow: 0 24px 80px -24px rgba(0, 0, 0, 0.45);
+}
+
+/* Light Mode (Crisp High-Contrast Editorial Canvas) */
+:root:not(.dark) .lp-root,
+:root[data-theme="light"] .lp-root,
+.lp-root[data-theme="light"] {
+  color-scheme: light;
+
+  --lp-bg: #FAFAFA;                 /* Soft off-white canvas */
+  --lp-surface: #FFFFFF;            /* Clean white Bento tiles */
+  --lp-surface-hover: #FCFCFD;      /* Subtle hover */
+  --lp-elevated: #F4F4F5;           /* Inner pills, tabs, keycaps */
+  --lp-terminal: #0E1015;           /* Keep code/log frames dark in BOTH modes */
+  --lp-border: #E4E4E7;             /* 1px hairline border */
+  --lp-border-strong: #D4D4D8;      /* Hover/active border */
+  --lp-sheen: rgba(255, 255, 255, 0.9);
+
+  --lp-text: #09090B;               /* Primary headlines & labels */
+  --lp-text-secondary: #52525B;     /* Body copy (7.5:1 contrast) */
+  --lp-text-muted: #5C5C68;         /* Eyebrows & metadata (6.2:1 contrast) */
+
+  --lp-accent: #047857;             /* Primary CTA bg (Emerald 700 — 5.48:1 with white) */
+  --lp-accent-hover: #065F46;       /* Primary CTA hover */
+  --lp-accent-fg: #FFFFFF;          /* Primary CTA text */
+  --lp-accent-text: #047857;        /* Accent text/eyebrows (5.48:1) */
+  --lp-accent-soft: #ECFDF5;
+  --lp-accent-border: #A7F3D0;
+
+  --lp-danger-text: #BE123C;        /* CI error text (5.9:1 on soft) */
+  --lp-danger-soft: #FFF1F2;
+  --lp-danger-border: #FECDD3;
+
+  --lp-warn-text: #92400E;          /* Flaky / fallback amber text (7.0:1 on soft) */
+  --lp-warn-soft: #FFFBEB;
+  --lp-warn-border: #FDE68A;
+
+  --lp-hero-dot-color: #09090B;
+  --lp-hero-dot-opacity: 0.08;
+  --lp-window-shadow: 0 20px 60px -24px rgba(9, 9, 11, 0.12);
+}
+
+.lp-root ::selection {
+  background-color: var(--lp-accent-soft);
+  color: var(--lp-text);
+}
+
+.lp-root :focus-visible {
+  outline: 2px solid var(--lp-accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.lp-window-shadow {
+  box-shadow: var(--lp-window-shadow);
+}
+
+.lp-section-anchor {
+  scroll-margin-top: 5rem;
+}
+
+/* Faint radial dot pattern masked softly toward the edges — zero color orbs. */
+.lp-hero-dots {
+  background-image: radial-gradient(var(--lp-hero-dot-color) 1px, transparent 1px);
+  background-size: 24px 24px;
+  opacity: var(--lp-hero-dot-opacity);
+  -webkit-mask-image: radial-gradient(70% 60% at 50% 18%, #000 0%, transparent 100%);
+  mask-image: radial-gradient(70% 60% at 50% 18%, #000 0%, transparent 100%);
+}
+
+/* Accessible skip link hidden off-screen until keyboard focused. */
+.lp-skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0.75rem;
+  z-index: 60;
+  border-radius: 0.5rem;
+  background-color: var(--lp-accent);
+  color: var(--lp-accent-fg);
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.lp-skip-link:focus-visible {
+  left: 0.75rem;
+}
+
+/* Always-dark terminal surface helpers so contrast passes in both modes. */
+.lp-terminal-surface {
+  background-color: var(--lp-terminal);
+  color: #E4E4E7;
+  color-scheme: dark;
+}

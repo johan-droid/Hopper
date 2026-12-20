@@ -14,72 +14,57 @@ test.beforeEach(async ({ page }) => {
   await blockBackend(page);
 });
 
-test.describe('marketing motion & interactions', () => {
-  test('hero sequence runs once and the demonstration reaches a complete diagnosis', async ({
+test.describe('marketing interactions & palette contract', () => {
+  test('hero renders immediately and the interactive split inspector switches presets cleanly', async ({
     page,
   }) => {
     const errors: string[] = [];
     page.on('console', (msg) => {
       if (msg.type() !== 'error') return;
-      // The test stubs /api/** with 503; browser-level fetch noise is expected.
       if (/Failed to load resource/.test(msg.text())) return;
       errors.push(msg.text());
     });
 
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('Read the diagnosis');
-    // The primary action is available from the first frame.
-    await expect(page.getByRole('link', { name: /start free with github/i }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(
+      'Find the exact root cause of red CI builds'
+    );
+    await expect(page.getByRole('link', { name: /connect github/i }).first()).toBeVisible();
 
-    // Nothing is hidden by the entrance sequence once it settles.
-    await expect
-      .poll(() =>
-        page.getByRole('heading', { level: 1 }).evaluate((el) => getComputedStyle(el).opacity)
-      )
-      .toBe('1');
+    const tsTab = page.getByRole('tab', { name: 'TypeScript Build' });
+    const vitestTab = page.getByRole('tab', { name: 'Vitest Flaky' });
+    const dockerTab = page.getByRole('tab', { name: 'Docker Exit 1' });
 
-    const demo = page.locator('[data-demo-stage]');
-    await demo.scrollIntoViewIfNeeded();
-    await expect(demo).toHaveAttribute('data-demo-state', 'running');
-    await expect
-      .poll(async () => Number(await demo.getAttribute('data-demo-stage')), { timeout: 8_000 })
-      .toBeGreaterThan(0);
-    await expect(demo).toHaveAttribute('data-demo-state', 'complete', { timeout: 10_000 });
-    await expect(demo.getByText(/illustrative diagnosis from a sample run/i)).toBeVisible();
+    await expect(tsTab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tabpanel')).toContainText('AI · 94% Confidence');
+
+    await vitestTab.click();
+    await expect(vitestTab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tabpanel')).toContainText('Flaky · 4x in 7d');
+
+    await dockerTab.click();
+    await expect(dockerTab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tabpanel')).toContainText('Heuristic Fallback');
+    await expect(page.getByRole('tabpanel')).toContainText(
+      'Provider deadline reached · deterministic rules'
+    );
+
     expect(errors).toEqual([]);
   });
 
-  test('sections reveal once, FAQ accordion is keyboard operable, and anchors clear the header', async ({
+  test('anchor targets clear the sticky header and bento section renders all 7 tiles', async ({
     page,
   }) => {
     await page.goto('/');
-    // Wait for hydration to settle, then scroll like a visitor would.
-    const pricingHeading = page.locator('#pricing h2').first();
-    await pricingHeading.scrollIntoViewIfNeeded();
-    await expect(page.locator('#pricing').getByText('Free for every developer.')).toBeVisible();
-    // The reveal completed: the heading is fully opaque (it starts at 0).
-    await expect
-      .poll(() => pricingHeading.evaluate((el) => getComputedStyle(el).opacity))
-      .toBe('1');
 
-    // Anchor targets are offset below the fixed header.
-    const margin = await page
-      .locator('#pricing')
-      .evaluate((el) => parseFloat(getComputedStyle(el).scrollMarginTop));
-    expect(margin).toBeGreaterThanOrEqual(64);
+    for (const selector of ['#inspector-preview', '#bento-features', '#how-it-works', '#security-architecture']) {
+      const margin = await page
+        .locator(selector)
+        .evaluate((el) => parseFloat(getComputedStyle(el).scrollMarginTop));
+      expect(margin, `scroll-margin-top for ${selector}`).toBeGreaterThanOrEqual(64);
+    }
 
-    const question = page.getByRole('button', {
-      name: /what happens to secrets in my logs/i,
-    });
-    await question.scrollIntoViewIfNeeded();
-    await expect(question).toHaveAttribute('aria-expanded', 'false');
-    await question.click();
-    await expect(question).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.getByRole('region', { name: /what happens to secrets/i })).toBeVisible();
-    // Keyboard activation toggles it closed again.
-    await question.focus();
-    await page.keyboard.press('Enter');
-    await expect(question).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('[data-bento-tile]')).toHaveCount(7);
   });
 
   test('mobile navigation opens, closes on Escape, and restores focus', async ({
@@ -100,26 +85,7 @@ test.describe('marketing motion & interactions', () => {
     await expect(page.getByRole('button', { name: 'Open menu' })).toBeFocused();
   });
 
-  test('reduced motion keeps every section visible and the demo settled', async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    await expect(page.getByRole('link', { name: /start free with github/i }).first()).toBeVisible();
-
-    const demo = page.locator('[data-demo-stage]');
-    await expect(demo).toHaveAttribute('data-demo-state', 'complete');
-    await demo.scrollIntoViewIfNeeded();
-    await expect(demo.getByText(/suggested fix/i)).toBeVisible();
-
-    const question = page.getByRole('button', { name: /will it spam our pull requests/i });
-    await question.scrollIntoViewIfNeeded();
-    await question.click();
-    await expect(question).toHaveAttribute('aria-expanded', 'true');
-  });
-
   test('marketing and auth inherit the dashboard accent palette', async ({ page }) => {
-    // Regression guard: these pages once shipped a scoped warm palette that
-    // diverged from the dashboard. The accent must resolve to the shared token.
     const readAccent = () =>
       page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
 
