@@ -15,11 +15,19 @@ import {
 } from '../../components/ui/primitives';
 import { Breadcrumbs } from '../../components/ui/feedback';
 import { LogViewer } from '../../components/ui/LogViewer';
+import { SplitInspector } from '../../components/ui/SplitInspector';
 import { ROUTES } from '../../lib/routes';
 import { describeRouteError } from '../../lib/api-errors';
 import { formatDuration, formatRelativeTime, shortSha } from '../../lib/format';
 import {
+  buildDiagnosisMarkdownSummary,
+  buildFixPrompt,
+  describeConfidence,
+  resolveDiagnosisProvenance,
+} from '../../lib/diagnosis-format';
+import {
   Activity,
+  ArrowUpRight,
   ExternalLink,
   GitBranch,
   GitCommit,
@@ -95,6 +103,14 @@ const FailureDetailPage: React.FC = () => {
           message={message}
           onRetry={copy.kind === 'invalid' ? undefined : () => void failureQuery.refetch()}
         />
+        {error?.requestId ? (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
+            <span>
+              Request ID: <code className="font-mono text-ink-secondary">{error.requestId}</code>
+            </span>
+            <CopyButton value={error.requestId} label="Copy request ID" />
+          </div>
+        ) : null}
         <div className="mt-4">
           <Link to={ROUTES.activity} className="inline-flex text-xs text-accent hover:underline">
             Return to pipeline activity
@@ -106,6 +122,36 @@ const FailureDetailPage: React.FC = () => {
 
   const { failure, report } = failureQuery.data;
   const highlightLines = report?.relevantLogLines.map((l) => l.line_number) ?? [];
+  const provenance = resolveDiagnosisProvenance({
+    source: report?.source,
+    model: report?.llmModelUsed,
+  });
+  const confidence = describeConfidence(report?.confidence);
+  const suggestedFix = report?.suggestedFix ?? report?.suggestedNextCheck ?? '';
+  const rootCause = report?.rootCauseClues ?? '';
+  const fixPrompt = report
+    ? buildFixPrompt({
+        title: `${failure.workflowName ?? 'CI Workflow'} · ${failure.jobName ?? 'job'}`,
+        rootCause,
+        evidence: report.relevantLogLines,
+        suggestedFix,
+        signatureHash: failure.signatureHash ?? null,
+        provenanceLabel: `${provenance.badgeLabel}${report.llmModelUsed ? ` (${report.llmModelUsed})` : ''}`,
+        fallbackReason: report.fallbackReason,
+      })
+    : '';
+  const markdownSummary = report
+    ? buildDiagnosisMarkdownSummary({
+        title: `${failure.workflowName ?? 'CI Workflow'} · ${failure.jobName ?? 'job'}`,
+        rootCause,
+        evidence: report.relevantLogLines,
+        suggestedFix,
+        signatureHash: failure.signatureHash ?? null,
+        provenanceLabel: `${provenance.badgeLabel}${report.llmModelUsed ? ` (${report.llmModelUsed})` : ''}`,
+        confidence: confidence.display,
+        fallbackReason: report.fallbackReason,
+      })
+    : '';
 
   return (
     <>
@@ -184,94 +230,161 @@ const FailureDetailPage: React.FC = () => {
         </div>
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
-        <Card>
-          <CardHeader
-            title="Verified log evidence"
-            description="Scrubbed tail captured at failure time; credentials and secrets redacted server-side."
-            actions={
-              <Link
-                to={ROUTES.activity}
-                className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-ink-secondary hover:bg-overlay hover:text-ink"
-              >
-                <Activity className="h-3.5 w-3.5" aria-hidden />
-                All runs
-              </Link>
-            }
-          />
-          <div className="px-5 pb-5">
-            {failure.sanitizedLogSnippet ? (
-              <LogViewer
-                content={failure.sanitizedLogSnippet}
-                highlightLines={highlightLines}
-                maxHeight="28rem"
-              />
-            ) : (
-              <EmptyState title="Empty snippet" description="No log lines were captured for this run." />
-            )}
-          </div>
-        </Card>
-
-        <div className="space-y-4">
-          <Card>
+      <SplitInspector
+        leftLabel="Log evidence"
+        rightLabel="Diagnosis"
+        left={
+          <Card className="overflow-hidden">
             <CardHeader
-              title={
-                <span className="inline-flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5 text-accent" aria-hidden />
-                  AI diagnosis
-                </span>
+              title="Verified log evidence"
+              description="Scrubbed tail captured at failure time; credentials and secrets redacted server-side."
+              actions={
+                <Link
+                  to={ROUTES.activity}
+                  className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-ink-secondary hover:bg-overlay hover:text-ink"
+                >
+                  <Activity className="h-3.5 w-3.5" aria-hidden />
+                  All runs
+                </Link>
               }
-              description={report?.llmModelUsed ? `Model: ${report.llmModelUsed}` : 'Diagnostic interpretation'}
             />
-            {report ? (
-              <div className="space-y-4 px-5 pb-5">
-                <div>
-                  <p className="text-xs font-medium text-ink-secondary">Root cause clues</p>
-                  <p className="mt-1 text-sm leading-relaxed text-ink">{report.rootCauseClues}</p>
-                </div>
-                {report.suggestedNextCheck ? (
-                  <div>
-                    <p className="text-xs font-medium text-ink-secondary">Recommended next check</p>
-                    <p className="mt-1 text-xs leading-relaxed text-ink-secondary">{report.suggestedNextCheck}</p>
-                  </div>
-                ) : null}
-                {report.relevantLogLines.length > 0 ? (
-                  <div>
-                    <p className="mb-1.5 text-xs font-medium text-ink-secondary">Referenced log lines</p>
-                    <ul className="space-y-1.5">
-                      {report.relevantLogLines.map((line, i) => (
-                        <li key={i} className="surface-inset rounded-md p-2.5 text-xs">
-                          <div className="font-mono text-[11px] text-ink">
-                            L{line.line_number}: {line.content}
-                          </div>
-                          {line.explanation ? (
-                            <p className="mt-1 text-[11px] text-ink-muted">{line.explanation}</p>
-                          ) : null}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-                {(report.promptTokens || report.completionTokens) ? (
-                  <p className="border-t border-hairline pt-2.5 font-mono text-[11px] text-ink-muted">
-                    Tokens: {report.promptTokens ?? 0} prompt · {report.completionTokens ?? 0} completion
-                  </p>
-                ) : null}
-              </div>
-            ) : (
-              <div className="px-5 pb-5">
-                <InlineNotice tone="neutral" title="No stored report attached">
-                  This workflow failure did not persist an individual diagnostic report row. Inspect the linked signature for historical guidance.
-                </InlineNotice>
-              </div>
-            )}
+            <div className="space-y-3 px-5 pb-5">
+              {failure.sanitizedLogSnippet ? (
+                <LogViewer
+                  content={failure.sanitizedLogSnippet}
+                  highlightLines={highlightLines}
+                  maxHeight="28rem"
+                />
+              ) : (
+                <EmptyState title="Empty snippet" description="No log lines were captured for this run." />
+              )}
+              {report?.relevantLogLines.length ? (
+                <ul className="space-y-1.5">
+                  {report.relevantLogLines.map((line, i) => (
+                    <li key={i} className="surface-inset rounded-md p-2.5 text-xs">
+                      <div className="break-words font-mono text-[11px] text-ink">
+                        L{line.line_number}: {line.content}
+                      </div>
+                      {line.explanation ? (
+                        <p className="mt-1 text-[11px] text-ink-muted">{line.explanation}</p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
           </Card>
+        }
+        right={
+          <div className="space-y-4">
+            <Card variant="focus" className="overflow-hidden">
+              <CardHeader
+                title={
+                  <span className="inline-flex items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5 text-accent" aria-hidden />
+                    {provenance.key === 'ai' ? 'AI diagnosis' : 'Diagnosis'}
+                  </span>
+                }
+                description={
+                  report
+                    ? report.llmModelUsed
+                      ? `Model: ${report.llmModelUsed}`
+                      : 'Diagnostic interpretation'
+                    : 'Diagnostic interpretation'
+                }
+                actions={
+                  report ? (
+                    <span data-testid="provenance-badge" data-provenance={provenance.key}>
+                      <Badge tone={provenance.tone}>{provenance.badgeLabel}</Badge>
+                    </span>
+                  ) : undefined
+                }
+              />
+              {report ? (
+                <div className="space-y-4 px-5 pb-5">
+                  <div className="flex flex-wrap items-center gap-2 rounded-md border border-hairline bg-inset/60 px-3 py-2 text-xs">
+                    <span className="font-medium text-ink-secondary">Provenance</span>
+                    <Badge tone={provenance.tone}>{provenance.label}</Badge>
+                    {report.llmModelUsed ? (
+                      <span className="font-mono text-[11px] text-ink-muted">{report.llmModelUsed}</span>
+                    ) : null}
+                    <span className="ml-auto inline-flex flex-wrap items-center gap-1.5">
+                      <span className="text-ink-muted">Confidence</span>
+                      <Badge tone={confidence.percent === null ? 'neutral' : 'info'}>
+                        {confidence.display}
+                      </Badge>
+                    </span>
+                  </div>
+                  {confidence.reasoning ? (
+                    <p className="-mt-2 text-[11px] leading-relaxed text-ink-muted">
+                      Confidence reasoning: {confidence.reasoning}
+                    </p>
+                  ) : null}
+                  {provenance.key === 'fallback' ? (
+                    <InlineNotice tone="warning" title="Heuristic fallback used">
+                      {report.fallbackReason ??
+                        'This report came from deterministic heuristic analysis. The historical record does not retain the specific fallback reason. Verify the diagnosis against the cited log evidence.'}
+                    </InlineNotice>
+                  ) : provenance.key === 'cache' ? (
+                    <InlineNotice tone="info" title="Cached diagnosis reused">
+                      A stored diagnosis matched this failure signature. Confirm it still fits the cited log lines.
+                    </InlineNotice>
+                  ) : null}
 
-          <Button variant="ghost" size="sm" onClick={() => window.history.back()}>
-            Go back
-          </Button>
-        </div>
-      </div>
+                  <div>
+                    <p className="text-xs font-medium text-ink-secondary">Root cause clues</p>
+                    <p className="mt-1 text-sm leading-relaxed text-ink">{report.rootCauseClues}</p>
+                  </div>
+                  {report.suggestedFix ? (
+                    <div>
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <p className="text-xs font-medium text-ink-secondary">Suggested fix</p>
+                        <CopyButton value={report.suggestedFix} label="Copy fix" />
+                      </div>
+                      <pre className="surface-inset max-h-40 overflow-auto whitespace-pre-wrap break-words rounded p-3 font-mono text-xs leading-relaxed text-ink">
+                        {report.suggestedFix}
+                      </pre>
+                    </div>
+                  ) : null}
+                  {report.suggestedNextCheck ? (
+                    <div>
+                      <p className="text-xs font-medium text-ink-secondary">Recommended next check</p>
+                      <p className="mt-1 text-xs leading-relaxed text-ink-secondary">{report.suggestedNextCheck}</p>
+                    </div>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-4">
+                    <CopyButton value={fixPrompt} label="Copy Fix Prompt" />
+                    <CopyButton value={markdownSummary} label="Copy Markdown Summary" />
+                    {failure.signatureHash || failure.signatureId ? (
+                      <Link
+                        to={ROUTES.investigation(failure.signatureHash ?? failure.signatureId!)}
+                        className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-accent hover:bg-overlay"
+                      >
+                        Signature history
+                        <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+                      </Link>
+                    ) : null}
+                  </div>
+                  {(report.promptTokens || report.completionTokens) ? (
+                    <p className="border-t border-hairline pt-2.5 font-mono text-[11px] text-ink-muted">
+                      Tokens: {report.promptTokens ?? 0} prompt · {report.completionTokens ?? 0} completion
+                    </p>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="px-5 pb-5">
+                  <InlineNotice tone="neutral" title="No stored report attached">
+                    This workflow failure did not persist an individual diagnostic report row. Inspect the linked signature for historical guidance.
+                  </InlineNotice>
+                </div>
+              )}
+            </Card>
+            <Button variant="ghost" size="sm" onClick={() => window.history.back()}>
+              Go back
+            </Button>
+          </div>
+        }
+      />
     </>
   );
 };

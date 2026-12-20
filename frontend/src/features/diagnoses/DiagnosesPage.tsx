@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { parseEnumParam, parsePositivePage, patchSearchParams } from '../../lib/url-state';
 import { useDiagnosisHistoryQuery } from '../../api/hooks';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
@@ -19,7 +19,9 @@ import { Pagination } from '../../components/ui/DataTable';
 import { filterDiagnoses, pageCount, paginate, type TimeRange } from '../../lib/filters';
 import { formatRelativeTime, shortSha } from '../../lib/format';
 import type { DiagnosisHistoryItem } from '../../api/schema';
-import { History, ChevronRight, Terminal } from 'lucide-react';
+import { describeConfidence, resolveDiagnosisProvenance } from '../../lib/diagnosis-format';
+import { ROUTES } from '../../lib/routes';
+import { History, ChevronRight, Terminal, ArrowUpRight } from 'lucide-react';
 import { MotionCollapsible } from '../../components/ui/motion';
 import { ContextualGuideBanner } from '../onboarding/ContextualGuideBanner';
 import { GUIDANCE_IDS } from '../onboarding/tourDefinitions';
@@ -202,7 +204,13 @@ const DiagnosisRow: React.FC<{
   diagnosis: DiagnosisHistoryItem;
   expanded: boolean;
   onToggle: () => void;
-}> = ({ diagnosis, expanded, onToggle }) => (
+}> = ({ diagnosis, expanded, onToggle }) => {
+  const provenance = resolveDiagnosisProvenance({
+    source: diagnosis.source,
+    model: diagnosis.llmModelUsed,
+  });
+  const confidence = describeConfidence(diagnosis.confidence);
+  return (
   <li>
     <button
       type="button"
@@ -223,6 +231,9 @@ const DiagnosisRow: React.FC<{
           <Badge tone="neutral" mono>
             {diagnosis.errorCategory}
           </Badge>
+          <Badge tone={provenance.tone}>{provenance.label}</Badge>
+          <Badge tone={confidence.percent === null ? 'neutral' : 'info'}>{confidence.display}</Badge>
+          {diagnosis.flakinessScore >= 60 ? <Badge tone="warning">Flaky {diagnosis.flakinessScore}%</Badge> : null}
           {diagnosis.commitSha ? (
             <span className="font-mono text-[11px] text-ink-muted">{shortSha(diagnosis.commitSha)}</span>
           ) : null}
@@ -248,6 +259,8 @@ const DiagnosisRow: React.FC<{
             ['Failed step', diagnosis.failedStepName ?? '—'],
             ['Branch', diagnosis.branch ?? '—'],
             ['Flakiness', `${diagnosis.flakinessScore}%`],
+            ['Provenance', provenance.badgeLabel],
+            ['Confidence', confidence.display],
             ['Model', diagnosis.llmModelUsed ?? '—'],
             ['Prompt tokens', diagnosis.promptTokens?.toLocaleString() ?? '—'],
             ['Completion tokens', diagnosis.completionTokens?.toLocaleString() ?? '—'],
@@ -278,15 +291,36 @@ const DiagnosisRow: React.FC<{
           </div>
         ) : null}
 
-        {diagnosis.signatureHash ? (
-          <p className="flex items-center gap-2 font-mono text-[11px] text-ink-muted">
-            <Terminal className="h-3 w-3" aria-hidden />
-            {diagnosis.signatureHash}
-          </p>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-3">
+          {diagnosis.signatureHash ? (
+            <p className="flex items-center gap-2 font-mono text-[11px] text-ink-muted">
+              <Terminal className="h-3 w-3" aria-hidden />
+              {diagnosis.signatureHash}
+            </p>
+          ) : null}
+          {diagnosis.signatureHash ? (
+            <Link
+              to={ROUTES.investigation(diagnosis.signatureHash)}
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline"
+            >
+              Open signature investigation
+              <ArrowUpRight className="h-3 w-3" aria-hidden />
+            </Link>
+          ) : null}
+          {diagnosis.failureId ? (
+            <Link
+              to={ROUTES.failure(diagnosis.failureId)}
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline"
+            >
+              Open failure inspector
+              <ArrowUpRight className="h-3 w-3" aria-hidden />
+            </Link>
+          ) : null}
+        </div>
       </div>
     </MotionCollapsible>
   </li>
-);
+  );
+};
 
 export default DiagnosesPage;

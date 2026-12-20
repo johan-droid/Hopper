@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { useQueries } from '@tanstack/react-query';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import {
@@ -8,6 +9,7 @@ import {
 } from '../../api/hooks';
 import { api } from '../../api/client';
 import {
+  Badge,
   Card,
   CardHeader,
   EmptyState,
@@ -17,6 +19,7 @@ import {
   PageHeader,
   Skeleton,
 } from '../../components/ui/primitives';
+import { ROUTES } from '../../lib/routes';
 import { BarChart, DistributionBar } from '../../components/ui/Chart';
 import { bucketByDay, countByCategory } from '../../lib/filters';
 import { formatNumber, formatPercent } from '../../lib/format';
@@ -41,9 +44,17 @@ const TrendsPage: React.FC = () => {
     })),
   });
 
-  const failures = useMemo<WorkflowFailure[]>(
-    () => failureQueries.flatMap((query) => query.data?.failures ?? []),
-    [failureQueries]
+  const failures = useMemo<Array<WorkflowFailure & { repoId: string; repoName: string }>>(
+    () =>
+      failureQueries.flatMap((query, index) => {
+        const repository = sampled[index];
+        return (query.data?.failures ?? []).map((failure) => ({
+          ...failure,
+          repoId: repository.id,
+          repoName: repository.full_name,
+        }));
+      }),
+    [failureQueries, sampled]
   );
 
   const diagnoses = diagnosesQuery.data?.diagnoses ?? [];
@@ -71,6 +82,82 @@ const TrendsPage: React.FC = () => {
   );
 
   const maxRepoFailures = Math.max(...repoRows.map((row) => row.failures), 1);
+
+  const topSignatures = useMemo(() => {
+    const map = new Map<
+      string,
+      { hash: string; rootCause: string; count: number; flakiness: number; repo: string | null; failureId: string | null }
+    >();
+    for (const diagnosis of diagnoses) {
+      if (!diagnosis.signatureHash) continue;
+      const existing = map.get(diagnosis.signatureHash);
+      if (existing) {
+        existing.count += 1;
+        existing.flakiness = Math.max(existing.flakiness, diagnosis.flakinessScore);
+        if (!existing.failureId && diagnosis.failureId) existing.failureId = diagnosis.failureId;
+        if (!existing.rootCause && diagnosis.rootCauseClues) existing.rootCause = diagnosis.rootCauseClues;
+      } else {
+        map.set(diagnosis.signatureHash, {
+          hash: diagnosis.signatureHash,
+          rootCause: diagnosis.rootCauseClues,
+          count: 1,
+          flakiness: diagnosis.flakinessScore,
+          repo: diagnosis.repoFullName ?? null,
+          failureId: diagnosis.failureId ?? null,
+        });
+      }
+    }
+    return [...map.values()]
+      .sort((a, b) => b.count - a.count || b.flakiness - a.flakiness)
+      .slice(0, 5);
+  }, [diagnoses]);
+
+  const topWorkflows = useMemo(() => {
+    const repoByName = new Map(sampled.map((repository) => [repository.full_name, repository]));
+    const map = new Map<
+      string,
+      { repoName: string; repoId: string | null; workflow: string; failures: number; flakiness: number; failureId: string | null }
+    >();
+    for (const failure of failures) {
+      const key = `${failure.repoName}::${failure.workflowName ?? 'Workflow'}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.failures += 1;
+        if (!existing.failureId) existing.failureId = failure.id;
+      } else {
+        map.set(key, {
+          repoName: failure.repoName,
+          repoId: failure.repoId,
+          workflow: failure.workflowName ?? 'Workflow',
+          failures: 1,
+          flakiness: 0,
+          failureId: failure.id,
+        });
+      }
+    }
+    for (const diagnosis of diagnoses) {
+      if (!diagnosis.repoFullName || !diagnosis.workflowName) continue;
+      const key = `${diagnosis.repoFullName}::${diagnosis.workflowName}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.flakiness = Math.max(existing.flakiness, diagnosis.flakinessScore);
+        if (!existing.failureId && diagnosis.failureId) existing.failureId = diagnosis.failureId;
+      } else {
+        const repository = repoByName.get(diagnosis.repoFullName);
+        map.set(key, {
+          repoName: diagnosis.repoFullName,
+          repoId: repository?.id ?? null,
+          workflow: diagnosis.workflowName,
+          failures: 0,
+          flakiness: diagnosis.flakinessScore,
+          failureId: diagnosis.failureId ?? null,
+        });
+      }
+    }
+    return [...map.values()]
+      .sort((a, b) => b.flakiness - a.flakiness || b.failures - a.failures)
+      .slice(0, 5);
+  }, [failures, diagnoses, sampled]);
 
   return (
     <>
@@ -116,6 +203,104 @@ const TrendsPage: React.FC = () => {
           />
         </div>
       ) : null}
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-2" data-tour="trends-actionable">
+        <Card>
+          <CardHeader
+            title="Top recurring failure signatures"
+            description="Stored diagnoses grouped by SHA-256 signature, ordered by recurrence and flakiness."
+          />
+          {diagnosesQuery.isLoading ? (
+            <Skeleton className="mx-5 mb-5 h-32" />
+          ) : topSignatures.length === 0 ? (
+            <EmptyState
+              title="No recurring signatures yet"
+              description="Stored diagnoses will surface here once failure signatures repeat."
+            />
+          ) : (
+            <ul className="divide-y divide-hairline">
+              {topSignatures.map((row) => (
+                <li key={row.hash} className="px-5 py-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <Link
+                      to={ROUTES.investigation(row.hash)}
+                      className="min-w-0 flex-1 text-xs font-medium text-ink hover:text-accent"
+                    >
+                      <span className="line-clamp-2">{row.rootCause}</span>
+                    </Link>
+                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                      <Badge tone="neutral">
+                        {row.count} {row.count === 1 ? 'diagnosis' : 'diagnoses'}
+                      </Badge>
+                      <Badge tone={row.flakiness >= 60 ? 'warning' : 'neutral'}>
+                        Flaky {row.flakiness}%
+                      </Badge>
+                    </div>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
+                    {row.repo ? <span className="font-mono">{row.repo}</span> : null}
+                    <span className="font-mono">{row.hash.slice(0, 22)}…</span>
+                    <Link to={ROUTES.investigation(row.hash)} className="text-accent hover:underline">
+                      Open signature
+                    </Link>
+                    {row.failureId ? (
+                      <Link to={ROUTES.failure(row.failureId)} className="text-accent hover:underline">
+                        Inspect latest failure
+                      </Link>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Flakiest workflows"
+            description="Workflow/repository combinations ordered by highest flakiness score and failure volume."
+          />
+          {loading ? (
+            <Skeleton className="mx-5 mb-5 h-32" />
+          ) : topWorkflows.length === 0 ? (
+            <EmptyState
+              title="No workflow history yet"
+              description="Recorded failures and diagnoses will rank workflows here."
+            />
+          ) : (
+            <ul className="divide-y divide-hairline">
+              {topWorkflows.map((row) => (
+                <li key={`${row.repoName}::${row.workflow}`} className="px-5 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-medium text-ink">{row.workflow}</p>
+                      <p className="truncate font-mono text-[11px] text-ink-muted">{row.repoName}</p>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                      <Badge tone={row.flakiness >= 60 ? 'warning' : 'neutral'}>
+                        Flaky {row.flakiness}%
+                      </Badge>
+                      <Badge tone="neutral">{row.failures} failures</Badge>
+                    </div>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-accent">
+                    {row.repoId ? (
+                      <Link to={ROUTES.repository(row.repoId)} className="hover:underline">
+                        Open repository
+                      </Link>
+                    ) : null}
+                    {row.failureId ? (
+                      <Link to={ROUTES.failure(row.failureId)} className="hover:underline">
+                        Inspect failure
+                      </Link>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card>

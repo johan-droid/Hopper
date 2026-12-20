@@ -5,8 +5,9 @@ const nextConfig = {
   typescript: {
     ignoreBuildErrors: false,
   },
-  // Next 16 builds with Turbopack by default; webpack() config is not
-  // recognized, so the react-router-dom -> compat shim alias lives here.
+  // Development uses Turbopack; production builds opt into Webpack because
+  // Turbopack's PostCSS worker cannot bind its port in the managed build runner.
+  // The react-router-dom shim is mirrored here and in tsconfig paths.
   turbopack: {
     resolveAlias: {
       'react-router-dom': './src/lib/router-compat.tsx',

@@ -131,4 +131,156 @@ test.describe('authentication experience', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Hopper.' })).toBeVisible();
     await expect(page.getByRole('button', { name: /continue with github/i })).toBeVisible();
   });
+
+  test('OAuth 409 identity conflict shows recovery guidance and stays retryable', async ({ page }) => {
+    await page.unroute('**/api/**');
+    await page.route('**/api/auth/session', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: true, authenticated: false, user: null, profile: null, workspaces: [] }),
+      })
+    );
+    await page.route('**/api/auth/github/callback**', (route) =>
+      route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: false,
+          error: { code: 'ACCOUNT_IDENTITY_CONFLICT', message: 'GitHub identity conflict' },
+          requestId: 'req-oauth-409',
+        }),
+      })
+    );
+
+    await page.goto('/login?code=conflict-code&state=test-state');
+    await expect(page.locator('main p[role="alert"]')).toContainText(
+      /already linked to a different Hopper account/i
+    );
+    await expect(page.getByRole('button', { name: /continue with github/i })).toBeEnabled();
+  });
+
+  test('logout 503 shows warning with Retry Sign Out action and clears after retry', async ({ page }) => {
+    await page.unroute('**/api/**');
+    let logoutStatus = 503;
+    let logoutAttempted = false;
+    const userId = '00000000-0000-4000-8000-000000000001';
+    const profileId = '11111111-1111-4111-8111-111111111111';
+    const workspaceId = '33333333-3333-4333-8333-333333333333';
+    const profile = {
+      id: profileId,
+      user_id: userId,
+      username: 'octocat',
+      full_name: 'Octo Cat',
+      current_workspace_id: workspaceId,
+      created_at: '2026-11-01T00:00:00.000Z',
+    };
+    const workspace = { id: workspaceId, name: 'Core Platform', type: 'organization', is_public: false };
+
+    await page.route('**/api/**', (route) => {
+      const request = route.request();
+      const pathname = new URL(request.url()).pathname;
+      const method = request.method();
+      const json = (body: unknown, status = 200) =>
+        route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+      if (pathname === '/api/auth/session') {
+        if (logoutAttempted) {
+          return json({
+            success: true,
+            authenticated: false,
+            user: null,
+            profile: null,
+            workspaces: [],
+          });
+        }
+        return json({
+          success: true,
+          authenticated: true,
+          user: { id: userId, login: 'octocat', email: 'engineer@example.com' },
+          profile,
+          currentWorkspaceId: workspaceId,
+          currentWorkspace: workspace,
+          workspaces: [workspace],
+        });
+      }
+      if (pathname === '/api/auth/logout' && method === 'POST') {
+        logoutAttempted = true;
+        return logoutStatus === 503
+          ? json(
+              {
+                success: false,
+                error: { code: 'SESSION_REVOCATION_UNAVAILABLE', message: 'Revocation service down' },
+                requestId: 'req-logout-503',
+              },
+              503
+            )
+          : json({ success: true });
+      }
+      if (pathname === '/api/onboarding') {
+        return json({
+          success: true,
+          records: [
+            { guidance_id: 'welcome.v1', guidance_version: 1, lifecycle_status: 'completed' },
+            { guidance_id: 'workspace-tour.v1', guidance_version: 4, lifecycle_status: 'completed' },
+          ],
+        });
+      }
+      if (pathname === '/api/workspaces') return json({ success: true, count: 1, workspaces: [workspace] });
+      if (pathname === '/api/user/profile') return json({ success: true, profile });
+      if (pathname === `/api/workspaces/${workspaceId}/members`) {
+        return json({
+          success: true,
+          count: 1,
+          members: [{ id: 'm1', workspace_id: workspaceId, user_id: profileId, role: 'owner' }],
+        });
+      }
+      if (pathname === '/api/auth/sync-status') {
+        return json({
+          success: true,
+          sync: {
+            workspaceId,
+            status: 'completed',
+            organizationsSynced: 1,
+            repositoriesSynced: 0,
+            lastError: null,
+            updatedAt: '2026-12-15T00:00:00.000Z',
+          },
+        });
+      }
+      if (pathname === '/api/repositories') return json({ success: true, count: 0, repositories: [] });
+      if (pathname === '/api/diagnose/history') return json({ success: true, count: 0, diagnoses: [] });
+      if (pathname === '/api/notifications') return json({ success: true, notifications: [], unreadCount: 0 });
+      if (pathname === '/api/feedback/capabilities') {
+        return json({
+          success: true,
+          capabilities: { isFeedbackAdmin: false, isSecurityReviewer: false, securityStorageConfigured: true },
+        });
+      }
+      if (pathname === '/api/health') return json({ status: 'healthy', dependencies: {} });
+      return json({ success: true });
+    });
+
+    await page.addInitScript((wsId) => {
+      window.localStorage.setItem(
+        `hopper_onboarding_state_v1:${wsId}`,
+        JSON.stringify({ tourVersion: 1, status: 'completed', dismissedGuides: [] })
+      );
+      window.localStorage.setItem('hopper_onboarding_welcome_dismissed', 'true');
+    }, workspaceId);
+
+    await page.goto('/app/overview');
+    await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
+    await page.locator('[data-tour="user-menu"] button').first().click();
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
+
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByText('Finish signing out')).toBeVisible();
+    const retry = page.getByRole('button', { name: /retry sign out/i });
+    await expect(retry).toBeVisible();
+
+    logoutStatus = 200;
+    await retry.click();
+    await expect(page.getByText('Finish signing out')).toBeHidden();
+  });
 });

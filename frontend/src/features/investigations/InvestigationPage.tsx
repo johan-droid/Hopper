@@ -1,14 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useOnboarding } from '../onboarding/OnboardingProvider';
 import { ContextualHelp } from '../onboarding/ContextualHelp';
 import { ContextualGuideBanner } from '../onboarding/ContextualGuideBanner';
 import { CONTEXTUAL_HELP_COPY, GUIDANCE_IDS } from '../onboarding/tourDefinitions';
-import {
-  useAdhocDiagnoseMutation,
-  useSignatureQuery,
-} from '../../api/hooks';
+import { useAdhocDiagnoseMutation, useSignatureQuery } from '../../api/hooks';
 import { AdhocDiagnoseRequestSchema } from '../../api/schema';
+import { ApiError } from '../../api/client';
 import {
   Badge,
   Button,
@@ -25,45 +23,59 @@ import {
   Textarea,
 } from '../../components/ui/primitives';
 import { LogViewer } from '../../components/ui/LogViewer';
+import { SplitInspector } from '../../components/ui/SplitInspector';
 import { formatDate, formatRelativeTime, flakinessLabel } from '../../lib/format';
 import { ROUTES } from '../../lib/routes';
 import { describeApiFailure, describeRouteError } from '../../lib/api-errors';
+import {
+  buildDiagnosisMarkdownSummary,
+  buildFixPrompt,
+  describeConfidence,
+  maskSecretsForDisplay,
+  resolveDiagnosisProvenance,
+} from '../../lib/diagnosis-format';
 import { AlertTriangle, ArrowUpRight, FlaskConical, GitCommit, GitPullRequest, Sparkles } from 'lucide-react';
 
+const MAX_LOG_CHARS = 500_000;
+
 /**
- * Sample logs are clearly labelled demo input. They are never written to the
- * workspace and are never presented as workspace data.
+ * Sample logs are clearly labelled demo input. They are sent through the real
+ * `/api/diagnose/adhoc` endpoint when the developer runs a diagnosis.
  */
 const SAMPLE_LOGS: Array<{ id: string; label: string; job: string; step: string; log: string }> = [
   {
-    id: 'assertion',
-    label: 'Jest assertion',
+    id: 'vitest-timeout',
+    label: 'Vitest timeout',
     job: 'test / unit',
-    step: 'Run unit tests',
-    log: `FAIL src/auth/jwt-verifier.spec.ts
-  ● JWT verifier › rejects an expired token
-    AssertionError: expected 'active' to deeply equal 'expired'
-      at src/auth/jwt-verifier.spec.ts:42:15
+    step: 'Run Vitest',
+    log: `FAIL src/api/client.test.ts > retries transient failures
+  ● retries transient failures › waits for retry window
+    Error: Test timed out in 5000ms.
+      at src/api/client.test.ts:42:5
 Process completed with exit code 1.`,
   },
   {
-    id: 'timeout',
-    label: 'Playwright timeout',
-    job: 'e2e / chromium',
-    step: 'Run end-to-end tests',
-    log: `Error: Timeout of 30000ms exceeded waiting for selector "[data-testid='challenge-frame']"
-  at tests/checkout.spec.ts:52:19
-Process completed with exit code 1.`,
+    id: 'typescript-build',
+    label: 'TypeScript build error',
+    job: 'build / typecheck',
+    step: 'Run TypeScript build',
+    log: `src/server/routes/auth.ts:42:7 - error TS2345: Argument of type 'string | undefined' is not assignable to parameter of type 'string'.
+42       createSessionToken(req.user.login, workspaceId)
+         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+src/server/routes/auth.ts:42:7 - error TS2345: Type 'undefined' is not assignable to type 'string'.
+Found 2 errors in the same file.
+Process completed with exit code 2.`,
   },
   {
-    id: 'oom',
-    label: 'Node heap exhaustion',
-    job: 'build / bundle',
-    step: 'Build application',
-    log: `<--- Last few GCs --->
-[1844:0x5e8c000] 42150 ms: Mark-sweep 2042.4 (2080.1) -> 2038.1 MB, allocation failure
-FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory
-Process completed with exit code 137.`,
+    id: 'npm-exit-code',
+    label: 'Docker / npm exit code 1',
+    job: 'docker / image',
+    step: 'Build container image',
+    log: `#12 0.842 npm ERR! code ELIFECYCLE
+#12 0.842 npm ERR! errno 1
+#12 0.843 npm ERR! build@1.0.0 build: \`tsc && vite build\`
+#12 0.850 ERROR: process "/bin/sh -c npm run build" did not complete successfully: exit code: 1
+Process completed with exit code 1.`,
   },
 ];
 
@@ -77,7 +89,15 @@ const InvestigationPage: React.FC = () => {
   const [stepName, setStepName] = useState(SAMPLE_LOGS[0].step);
   const [formError, setFormError] = useState<string | null>(null);
   const [usedSample, setUsedSample] = useState(true);
+  const [dragActive, setDragActive] = useState(false);
+  const [fileLabel, setFileLabel] = useState<string | null>(null);
+  const [submittedLog, setSubmittedLog] = useState<string | null>(null);
+  const [submittedMeta, setSubmittedMeta] = useState<{ jobName: string; stepName: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const { recordMilestone } = useOnboarding();
+
+  const logBytes = useMemo(() => new TextEncoder().encode(rawLog).length, [rawLog]);
+  const overLimit = rawLog.length > MAX_LOG_CHARS;
 
   useEffect(() => {
     if (diagnoseMutation.isSuccess && diagnoseMutation.data) {
@@ -92,12 +112,50 @@ const InvestigationPage: React.FC = () => {
     setJobName(sample.job);
     setStepName(sample.step);
     setUsedSample(true);
+    setFileLabel(null);
     setFormError(null);
+    diagnoseMutation.reset();
+  };
+
+  const loadFile = async (file: File) => {
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith('.log') && !lower.endsWith('.txt')) {
+      setFormError('Only .log and .txt files are accepted.');
+      return;
+    }
+    try {
+      const text = await file.text();
+      if (text.length > MAX_LOG_CHARS) {
+        setFormError(
+          `That file has ${text.length.toLocaleString()} characters. The limit is ${MAX_LOG_CHARS.toLocaleString()}.`
+        );
+        return;
+      }
+      setRawLog(text);
+      setUsedSample(false);
+      setFileLabel(file.name);
+      setFormError(null);
+      diagnoseMutation.reset();
+    } catch {
+      setFormError('Could not read that file. Paste the log text instead.');
+    }
+  };
+
+  const handleFileInput = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file) void loadFile(file);
+    event.target.value = '';
   };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setFormError(null);
+    if (overLimit) {
+      setFormError(
+        `Logs are capped at ${MAX_LOG_CHARS.toLocaleString()} characters. Current input is ${rawLog.length.toLocaleString()}.`
+      );
+      return;
+    }
     const parsed = AdhocDiagnoseRequestSchema.safeParse({
       rawLog,
       jobName,
@@ -109,22 +167,34 @@ const InvestigationPage: React.FC = () => {
       return;
     }
 
+    setSubmittedLog(rawLog);
+    setSubmittedMeta({ jobName, stepName });
     diagnoseMutation.mutate(parsed.data);
   };
 
   const activeResult = diagnoseMutation.data;
-  const isDeterministicResult = Boolean(
-    activeResult && (activeResult.isFallback || activeResult.provider === 'deterministic')
-  );
+  const provenance = activeResult
+    ? resolveDiagnosisProvenance({
+        source: activeResult.source,
+        isFallback: activeResult.isFallback,
+        provider: activeResult.provider,
+      })
+    : null;
+  const providerLabel = activeResult?.provider ?? provenance?.detail ?? null;
+  const confidence = describeConfidence(activeResult?.confidence);
   const activeError = diagnoseMutation.error
     ? describeApiFailure(diagnoseMutation.error, 'Could not diagnose this log. Your input is preserved.')
     : null;
+  const errorStatus = diagnoseMutation.error instanceof ApiError ? diagnoseMutation.error.status : 0;
+  const requestId = diagnoseMutation.error instanceof ApiError ? diagnoseMutation.error.requestId : undefined;
   const activeErrorTitle =
-    (diagnoseMutation.error as { status?: number } | null)?.status === 413
-      ? 'Log exceeds the 300 KB limit'
-      : (diagnoseMutation.error as { status?: number } | null)?.status === 429
+    errorStatus === 413
+      ? 'Log exceeds the 500,000 character limit'
+      : errorStatus === 429
         ? 'Rate limit reached'
-        : 'Diagnosis failed';
+        : errorStatus >= 500
+          ? 'Diagnosis service unavailable'
+          : 'Diagnosis failed';
   const isDiagnosing = diagnoseMutation.isPending;
   const rootCauseText = activeResult
     ? activeResult.rootCause ?? activeResult.diagnosis.root_cause_clues
@@ -132,6 +202,39 @@ const InvestigationPage: React.FC = () => {
   const evidenceLines = activeResult
     ? activeResult.evidence ?? activeResult.diagnosis.relevant_log_lines
     : [];
+  const evidenceLineNumbers = evidenceLines.map((line) => line.line_number);
+  const suggestedFix = activeResult
+    ? activeResult.suggestedFix ?? activeResult.diagnosis.suggested_next_check
+    : '';
+  const reproCommand = activeResult?.diagnosis.local_repro_command ?? null;
+  const nextChecks = activeResult?.diagnosis.recommended_next_checks ?? [];
+  const resultLog = submittedLog ?? rawLog;
+  const resultMeta = submittedMeta ?? { jobName, stepName };
+  const fixPrompt = activeResult
+    ? buildFixPrompt({
+        title: `${resultMeta.jobName} / ${resultMeta.stepName}`,
+        rootCause: rootCauseText,
+        evidence: evidenceLines,
+        suggestedFix,
+        reproCommand,
+        signatureHash: activeResult.signatureHash,
+        provenanceLabel: provenance ? `${provenance.badgeLabel}${providerLabel ? ` (${providerLabel})` : ''}` : null,
+        fallbackReason: activeResult.fallbackReason,
+      })
+    : '';
+  const markdownSummary = activeResult
+    ? buildDiagnosisMarkdownSummary({
+        title: `${resultMeta.jobName} / ${resultMeta.stepName}`,
+        rootCause: rootCauseText,
+        evidence: evidenceLines,
+        suggestedFix,
+        reproCommand,
+        signatureHash: activeResult.signatureHash,
+        provenanceLabel: provenance ? `${provenance.badgeLabel}${providerLabel ? ` (${providerLabel})` : ''}` : null,
+        confidence: confidence.display,
+        fallbackReason: activeResult.fallbackReason,
+      })
+    : '';
 
   const signature = signatureQuery.data;
   const signatureErrorCopy = describeRouteError(
@@ -154,7 +257,7 @@ const InvestigationPage: React.FC = () => {
         description={
           signatureId
             ? 'A stored failure signature with its cross-run evidence.'
-            : 'Paste a CI log for an ad-hoc diagnosis, or open a signature from the overview.'
+            : 'Diagnose a pasted CI log side by side with cited evidence, or open a stored signature.'
         }
         breadcrumbs={
           signatureId ? (
@@ -168,7 +271,7 @@ const InvestigationPage: React.FC = () => {
       <ContextualGuideBanner
         guidanceId={GUIDANCE_IDS.guideInvestigations}
         title="Starting an investigation"
-        body="Load a sample or paste up to 300 KB of CI output, then click Run diagnosis. Credentials are scrubbed automatically, and AI hypotheses stay clearly separate from verified log lines."
+        body="Load a sample, choose a .log/.txt file, or paste up to 500,000 characters of CI output. Credentials are scrubbed automatically, and AI hypotheses stay clearly separate from verified log lines."
       />
 
       {signatureId ? (
@@ -239,7 +342,7 @@ const InvestigationPage: React.FC = () => {
                 description="An inference from the stored diagnosis, not an observed fact. Verified run evidence follows below."
                 actions={
                   signature.cachedRootCause ? (
-                    <Badge tone="accent">AI hypothesis</Badge>
+                    <Badge tone="neutral">Stored diagnosis</Badge>
                   ) : (
                     <Badge tone="neutral">No diagnosis yet</Badge>
                   )
@@ -262,7 +365,11 @@ const InvestigationPage: React.FC = () => {
                 <dl className="grid content-start gap-2 rounded-md border border-hairline bg-inset/40 px-3.5 py-3 text-xs">
                   <div className="flex items-center justify-between gap-3">
                     <dt className="text-ink-muted">Provenance</dt>
-                    <dd className="text-ink-secondary">Stored signature diagnosis</dd>
+                    <dd className="text-ink-secondary">Not retained with this signature</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-ink-muted">Confidence</dt>
+                    <dd className="text-ink-secondary">Not recorded</dd>
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <dt className="text-ink-muted">Flakiness score</dt>
@@ -277,7 +384,7 @@ const InvestigationPage: React.FC = () => {
                     <dd className="font-mono tabular-nums text-ink">{signature.sameShaRetryPasses}</dd>
                   </div>
                   <p className="border-t border-hairline pt-2 text-[11px] leading-relaxed text-ink-muted">
-                    AI output is treated as a hypothesis. Log excerpts below are the verified record.
+                    Provider provenance and confidence were not retained for this signature. Treat the stored root cause as a hypothesis; log excerpts below are the verified record.
                   </p>
                 </dl>
               </div>
@@ -355,13 +462,14 @@ const InvestigationPage: React.FC = () => {
           />
           <form onSubmit={submit} className="space-y-4 px-5 pb-5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] text-ink-muted">Load an example log:</span>
+              <span className="text-[11px] text-ink-muted">Load a sample CI failure:</span>
               {SAMPLE_LOGS.map((sample) => (
                 <Button
                   key={sample.id}
                   type="button"
                   size="sm"
                   variant="secondary"
+                  aria-pressed={usedSample && jobName === sample.job}
                   onClick={() => applySample(sample.id)}
                 >
                   {sample.label}
@@ -369,10 +477,32 @@ const InvestigationPage: React.FC = () => {
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 pt-1 border-t border-hairline/60">
+            <div className="flex flex-wrap items-center gap-2 border-t border-hairline/60 pt-3">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".log,.txt,text/plain"
+                aria-label="Choose a log file"
+                className="sr-only"
+                onChange={handleFileInput}
+                data-testid="adhoc-file-input"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Choose .log or .txt file
+              </Button>
               <span className="text-[11px] text-ink-muted">
-                Engine: backend diagnostic pipeline (gateway-routed AI with deterministic fallback)
+                or drop a log file into the box below. Engine: backend diagnostic pipeline (gateway-routed AI with deterministic fallback).
               </span>
+              {fileLabel ? (
+                <Badge tone="neutral" mono>
+                  {fileLabel}
+                </Badge>
+              ) : null}
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -405,34 +535,68 @@ const InvestigationPage: React.FC = () => {
             <Field
               label="CI log"
               htmlFor="raw-log"
-              hint="ANSI escapes and secrets are stripped before storage. Maximum 300 KB."
+              hint="ANSI escapes and secrets are stripped before analysis. Maximum 500,000 characters."
               error={formError ?? undefined}
             >
-              <Textarea
-                id="raw-log"
-                data-tour="diagnose-log"
-                rows={9}
-                value={rawLog}
-                onChange={(event) => {
-                  setRawLog(event.target.value);
-                  setUsedSample(false);
+              <div
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  setDragActive(true);
                 }}
-                className="font-mono text-xs"
-                spellCheck={false}
-              />
+                onDragLeave={() => setDragActive(false)}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setDragActive(false);
+                  const file = event.dataTransfer.files?.[0];
+                  if (file) void loadFile(file);
+                }}
+                className={
+                  'rounded-md transition-colors duration-fast ease-standard ' +
+                  (dragActive ? 'ring-2 ring-accent ring-offset-2 ring-offset-canvas' : '')
+                }
+              >
+                <Textarea
+                  id="raw-log"
+                  data-tour="diagnose-log"
+                  rows={9}
+                  value={rawLog}
+                  onChange={(event) => {
+                    setRawLog(event.target.value);
+                    setUsedSample(false);
+                    setFileLabel(null);
+                  }}
+                  className="font-mono text-xs"
+                  spellCheck={false}
+                  aria-describedby="raw-log-status"
+                />
+              </div>
             </Field>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
+              <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">
                 <ContextualHelp
                   title={CONTEXTUAL_HELP_COPY.secretScrubbing.title}
                   body={CONTEXTUAL_HELP_COPY.secretScrubbing.body}
                 />
-                {usedSample
-                  ? 'Example content is loaded. Edit or replace it before relying on the result.'
-                  : `${rawLog.length.toLocaleString()} characters`}
+                <span id="raw-log-status" aria-live="polite">
+                  {usedSample
+                    ? 'Example content is loaded. Edit or replace it before relying on the result.'
+                    : fileLabel
+                      ? `Loaded ${fileLabel}.`
+                      : 'Pasted input is kept locally until you run a diagnosis.'}
+                </span>
+                <span className={overLimit ? 'font-medium text-danger' : 'text-ink-muted'}>
+                  {rawLog.length.toLocaleString()} / {MAX_LOG_CHARS.toLocaleString()} characters ·{' '}
+                  {logBytes.toLocaleString()} bytes
+                </span>
               </span>
-              <Button type="submit" variant="primary" loading={isDiagnosing} data-tour="diagnose-submit">
+              <Button
+                type="submit"
+                variant="primary"
+                loading={isDiagnosing}
+                disabled={overLimit}
+                data-tour="diagnose-submit"
+              >
                 <Sparkles className="h-3.5 w-3.5" aria-hidden />
                 {isDiagnosing ? 'Diagnosing…' : 'Run diagnosis'}
               </Button>
@@ -447,133 +611,237 @@ const InvestigationPage: React.FC = () => {
             title={activeErrorTitle}
             message={activeError}
             onRetry={() => {
-              diagnoseMutation.reset();
+              const parsed = AdhocDiagnoseRequestSchema.safeParse({
+                rawLog,
+                jobName,
+                stepName,
+                modifiedFiles: [],
+              });
+              if (!parsed.success) {
+                setFormError(parsed.error.issues[0]?.message ?? 'Check the form values.');
+                return;
+              }
+              setSubmittedLog(rawLog);
+              setSubmittedMeta({ jobName, stepName });
+              diagnoseMutation.mutate(parsed.data);
             }}
           />
+          {requestId ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
+              <span>
+                Request ID: <code className="font-mono text-ink-secondary">{requestId}</code>
+              </span>
+              <CopyButton value={requestId} label="Copy request ID" />
+            </div>
+          ) : null}
         </div>
       ) : null}
 
-      {activeResult ? (
-        <Card variant="focus" className="mt-4 overflow-hidden border-l-4 border-l-action" data-tour="diagnose-result">
-          <CardHeader
-            title="Diagnosis result"
-            description={`Fingerprint ${activeResult.signatureHash.slice(0, 32)}…`}
-            actions={
-              <>
-                <Badge tone={isDeterministicResult ? 'warning' : 'success'}>
-                  {activeResult.provider ?? (isDeterministicResult ? 'deterministic' : 'model')}
-                </Badge>
-                <CopyButton value={activeResult.signatureHash} label="Copy fingerprint" />
-              </>
+      {activeResult && provenance ? (
+        <div className="mt-4" data-tour="diagnose-result">
+          <SplitInspector
+            leftLabel={`Log evidence (${evidenceLines.length})`}
+            rightLabel="Diagnosis"
+            left={
+              <Card className="overflow-hidden">
+                <CardHeader
+                  title="Scrubbed log evidence"
+                  description="Pasted log shown with display masking. Cited lines from the diagnosis are highlighted."
+                  actions={
+                    <Badge tone="neutral" mono>
+                      {evidenceLines.length} cited
+                    </Badge>
+                  }
+                />
+                <div className="space-y-3 px-5 pb-5">
+                  <LogViewer
+                    content={maskSecretsForDisplay(resultLog)}
+                    highlightLines={evidenceLineNumbers}
+                    maxHeight="26rem"
+                    className="page-enter"
+                  />
+                  {evidenceLines.length > 0 ? (
+                    <ul className="space-y-2">
+                      {evidenceLines.map((line, index) => (
+                        <li
+                          key={`${line.line_number}-${index}`}
+                          className="surface-inset rounded-md px-3 py-2 text-xs"
+                        >
+                          <div className="flex items-start gap-2">
+                            <span className="shrink-0 font-mono text-[11px] text-accent">
+                              L{line.line_number}
+                            </span>
+                            <span className="min-w-0 break-words font-mono text-[11px] text-ink-secondary">
+                              {maskSecretsForDisplay(line.content)}
+                            </span>
+                          </div>
+                          {line.explanation ? (
+                            <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
+                              {line.explanation}
+                            </p>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <InlineNotice tone="neutral">
+                      No exact log lines were cited. Inspect the log above before acting on the diagnosis.
+                    </InlineNotice>
+                  )}
+                </div>
+              </Card>
+            }
+            right={
+              <Card variant="focus" className="overflow-hidden">
+                <CardHeader
+                  title="Diagnosis result"
+                  description={`Fingerprint ${activeResult.signatureHash.slice(0, 32)}…`}
+                  actions={
+                    <>
+                      <span data-testid="provenance-badge" data-provenance={provenance.key}>
+                        <Badge tone={provenance.tone}>{provenance.badgeLabel}</Badge>
+                      </span>
+                      {providerLabel ? (
+                        <Badge tone={provenance.key === 'fallback' ? 'warning' : 'accent'} mono>
+                          {providerLabel}
+                        </Badge>
+                      ) : null}
+                      <CopyButton value={activeResult.signatureHash} label="Copy fingerprint" />
+                    </>
+                  }
+                />
+                <div className="space-y-4 px-5 pb-5">
+                  <div className="flex flex-wrap items-center gap-2 rounded-md border border-hairline bg-inset/60 px-3 py-2 text-xs">
+                    <span className="font-medium text-ink-secondary">Provenance</span>
+                    <Badge tone={provenance.tone}>{provenance.label}</Badge>
+                    <span className="ml-auto inline-flex flex-wrap items-center gap-1.5">
+                      <span className="text-ink-muted">Confidence</span>
+                      <Badge tone={confidence.percent === null ? 'neutral' : 'info'}>
+                        {confidence.display}
+                      </Badge>
+                    </span>
+                  </div>
+                  {confidence.reasoning ? (
+                    <p className="-mt-2 text-[11px] leading-relaxed text-ink-muted">
+                      Confidence reasoning: {confidence.reasoning}
+                    </p>
+                  ) : null}
+
+                  {provenance.key === 'fallback' ? (
+                    <InlineNotice tone="warning" title="Heuristic fallback used">
+                      {activeResult.fallbackReason ??
+                        'This diagnosis came from the deterministic rule engine. The specific fallback reason was not returned with this response. Treat it as a structural reading of the log, not a model analysis.'}
+                    </InlineNotice>
+                  ) : provenance.key === 'cache' ? (
+                    <InlineNotice tone="info" title="Cached diagnosis reused">
+                      A stored diagnosis matched this failure signature. Confirm it still fits the cited log lines.
+                    </InlineNotice>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2 rounded-md border border-hairline bg-inset/60 px-3 py-2 text-xs text-ink-secondary">
+                      <Badge tone="accent">Inference</Badge>
+                      <span>
+                        Generated from this log only. The root cause below is an inference; the cited log lines are the verified record.
+                      </span>
+                    </div>
+                  )}
+
+                  <div>
+                    <p className="text-xs font-medium text-ink-secondary">Root cause</p>
+                    <p className="mt-1 text-sm leading-relaxed text-ink">{rootCauseText}</p>
+                  </div>
+
+                  {suggestedFix ? (
+                    <div>
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <p className="text-xs font-medium text-ink-secondary">Suggested fix</p>
+                        <CopyButton value={suggestedFix} label="Copy fix" />
+                      </div>
+                      <pre className="surface-inset max-h-40 overflow-auto whitespace-pre-wrap break-words rounded p-3 font-mono text-xs leading-relaxed text-ink">
+                        {suggestedFix}
+                      </pre>
+                    </div>
+                  ) : null}
+
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    {activeResult.confidence ? (
+                      <Badge tone="neutral">
+                        confidence{' '}
+                        {Math.round(
+                          activeResult.confidence.score <= 1
+                            ? activeResult.confidence.score * 100
+                            : activeResult.confidence.score
+                        )}
+                        %
+                      </Badge>
+                    ) : null}
+                    {activeResult.source ? (
+                      <Badge tone="neutral" mono>
+                        {activeResult.source}
+                      </Badge>
+                    ) : null}
+                    {activeResult.detectedFramework ? (
+                      <Badge tone="neutral" mono>
+                        {activeResult.detectedFramework}
+                      </Badge>
+                    ) : null}
+                    {activeResult.detectedExitCode !== null &&
+                    activeResult.detectedExitCode !== undefined ? (
+                      <Badge tone="neutral" mono>
+                        exit {activeResult.detectedExitCode}
+                      </Badge>
+                    ) : null}
+                    <Badge tone="accent">flakiness {activeResult.flakinessScore}%</Badge>
+                  </div>
+
+                  {nextChecks.length > 0 ? (
+                    <div>
+                      <p className="text-xs font-medium text-ink-secondary">Recommended next checks</p>
+                      <ul className="mt-1.5 space-y-1.5">
+                        {nextChecks.map((check) => (
+                          <li key={check} className="flex gap-2 text-xs text-ink-secondary">
+                            <ArrowUpRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
+                            <span>{check}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+
+                  {reproCommand ? (
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <p className="text-xs font-medium text-ink-secondary">Reproduction command</p>
+                        <CopyButton value={reproCommand} label="Copy command" />
+                      </div>
+                      <pre className="surface-inset mt-1 overflow-auto rounded p-2.5 font-mono text-xs text-success">
+                        {reproCommand}
+                      </pre>
+                    </div>
+                  ) : (
+                    <InlineNotice tone="neutral" title="No reproduction command">
+                      The pipeline could not derive a command from this log. Add the failing command to the log
+                      excerpt to improve the result.
+                    </InlineNotice>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-4">
+                    <CopyButton value={fixPrompt} label="Copy Fix Prompt" />
+                    <CopyButton value={markdownSummary} label="Copy Markdown Summary" />
+                    {activeResult.signatureHash ? (
+                      <Link
+                        to={ROUTES.investigation(activeResult.signatureHash)}
+                        className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-accent hover:bg-overlay"
+                      >
+                        Open signature history
+                        <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+                      </Link>
+                    ) : null}
+                  </div>
+                </div>
+              </Card>
             }
           />
-          <div className="space-y-5 px-5 pb-5">
-            {isDeterministicResult ? (
-              <InlineNotice tone="warning" title="Deterministic result">
-                {activeResult.fallbackReason ??
-                  'No AI provider answered this request, so the diagnosis came from the deterministic rule engine. Treat it as a structural reading of the log, not a model analysis.'}
-              </InlineNotice>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2 rounded-md border border-hairline bg-inset/60 px-3 py-2 text-xs text-ink-secondary">
-                <Badge tone="accent">AI hypothesis</Badge>
-                <span>
-                  Generated from this log only. The root cause below is an inference; the cited log lines are the verified record.
-                </span>
-              </div>
-            )}
-
-            <div>
-              <p className="text-xs font-medium text-ink-secondary">
-                Root cause clues
-              </p>
-              <p className="mt-1 text-sm leading-relaxed text-ink">
-                {rootCauseText}
-              </p>
-              {activeResult.suggestedFix ? (
-                <div className="mt-3 rounded-md border border-hairline bg-inset/60 px-3 py-2">
-                  <p className="text-xs font-medium text-ink-secondary">Suggested fix</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-ink">
-                    {activeResult.suggestedFix}
-                  </p>
-                </div>
-              ) : null}
-            </div>
-
-            <div className="flex flex-wrap gap-2 text-xs">
-              {activeResult.confidence ? (
-                <Badge tone="neutral">
-                  confidence {
-                    Math.round(
-                      activeResult.confidence.score <= 1
-                        ? activeResult.confidence.score * 100
-                        : activeResult.confidence.score
-                    )
-                  }
-                  %
-                </Badge>
-              ) : null}
-              {activeResult.source ? (
-                <Badge tone="neutral" mono>{activeResult.source}</Badge>
-              ) : null}
-              {activeResult.detectedFramework ? (
-                <Badge tone="neutral" mono>{activeResult.detectedFramework}</Badge>
-              ) : null}
-              {activeResult.detectedExitCode !== null &&
-              activeResult.detectedExitCode !== undefined ? (
-                <Badge tone="neutral" mono>exit {activeResult.detectedExitCode}</Badge>
-              ) : null}
-              <Badge tone="accent">flakiness {activeResult.flakinessScore}%</Badge>
-            </div>
-
-            {/* Evidence and next checks sit side by side: verified, then action. */}
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div>
-                <p className="mb-1.5 text-xs font-medium text-ink-secondary">
-                  Line-grounded evidence
-                </p>
-                <LogViewer
-                  content={evidenceLines
-                    .map((line) => `L${line.line_number}: ${line.content}`)
-                    .join('\n')}
-                  maxHeight="16rem"
-                />
-              </div>
-
-              {activeResult.diagnosis.recommended_next_checks.length > 0 ? (
-                <div>
-                  <p className="text-xs font-medium text-ink-secondary">
-                    Recommended next checks
-                  </p>
-                  <ul className="mt-1.5 space-y-1.5">
-                    {activeResult.diagnosis.recommended_next_checks.map((check) => (
-                      <li key={check} className="flex gap-2 text-xs text-ink-secondary">
-                        <ArrowUpRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
-                        <span>{check}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-            </div>
-
-            {activeResult.diagnosis.local_repro_command ? (
-              <div>
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-medium text-ink-secondary">Reproduction command</p>
-                  <CopyButton value={activeResult.diagnosis.local_repro_command} />
-                </div>
-                <pre className="surface-inset mt-1 overflow-auto rounded p-2.5 font-mono text-xs text-success">
-                  {activeResult.diagnosis.local_repro_command}
-                </pre>
-              </div>
-            ) : (
-              <InlineNotice tone="neutral" title="No reproduction command">
-                The pipeline could not derive a command from this log. Add the failing command to the log
-                excerpt to improve the result.
-              </InlineNotice>
-            )}
-          </div>
-        </Card>
+        </div>
       ) : null}
 
       {!signatureId ? (

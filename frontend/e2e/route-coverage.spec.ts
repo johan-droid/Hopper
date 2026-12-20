@@ -67,6 +67,8 @@ test.describe('Authenticated route behaviour', () => {
     ).toBeVisible();
 
     await page.getByRole('button', { name: /run diagnosis/i }).click();
+    const diagnosisTab = page.getByRole('tab', { name: 'Diagnosis' });
+    if (await diagnosisTab.isVisible()) await diagnosisTab.click();
     await expect(page.getByRole('heading', { name: 'Diagnosis result' })).toBeVisible();
     await expect(page.getByText('AI hypothesis')).toBeVisible();
     await expect(page.getByText('groq', { exact: true })).toBeVisible();
@@ -97,7 +99,7 @@ test.describe('Authenticated route behaviour', () => {
     await page.goto('/app/trends');
     await expect(page.getByRole('heading', { level: 1, name: 'Reliability' })).toBeVisible();
     await expect(page.getByText('Sampled events', { exact: true })).toBeVisible();
-    await expect(page.getByText('acme-eng/core-api')).toBeVisible();
+    await expect(page.getByText('acme-eng/core-api').first()).toBeVisible();
     await expect(page.getByText('Pass rate (sampled)')).toBeVisible();
     await expect(page.getByText('Distinct categories')).toBeVisible();
 
@@ -110,7 +112,7 @@ test.describe('Authenticated route behaviour', () => {
     await page.goto('/app/settings/security');
     await expect(page.getByRole('heading', { level: 1, name: 'Security' })).toBeVisible();
     await expect(page.getByText('workspace.created')).toBeVisible();
-    await expect(page.getByText('HttpOnly cookie')).toBeVisible();
+    await expect(page.getByText('HttpOnly cookie', { exact: true })).toBeVisible();
     await expect(page.getByText('Server-managed (7 days)')).toBeVisible();
 
     const logoutRequest = page.waitForRequest(
@@ -122,6 +124,50 @@ test.describe('Authenticated route behaviour', () => {
     expect(await page.evaluate(() => localStorage.getItem('hopper_auth_token'))).toBeNull();
 
     expect(consoleErrors).toEqual([]);
+  });
+
+  test('invalid, missing, and failing failure routes recover with requestId', async ({ page }) => {
+    await setupMockApp(page);
+    await page.route('**/api/failures/bad-id', (route) =>
+      route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: false, error: { code: 'INVALID_ID', message: 'Invalid failure id' } }),
+      })
+    );
+    await page.route('**/api/failures/server-fail', (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: false,
+          error: { code: 'INTERNAL_ERROR', message: 'Diagnosis lookup failed.' },
+          requestId: 'req-wave6-500',
+        }),
+      })
+    );
+
+    await page.goto('/app/failures/bad-id');
+    await expect(page.getByRole('heading', { level: 1, name: /invalid failure id/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /return to pipeline activity/i })).toBeVisible();
+
+    await page.goto('/app/failures/missing-id');
+    await expect(page.getByRole('heading', { level: 1, name: /failure not found/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /return to pipeline activity/i })).toBeVisible();
+
+    await page.goto('/app/failures/server-fail');
+    await expect(page.getByRole('heading', { level: 1, name: /could not resolve this failure/i })).toBeVisible();
+    await expect(page.getByText(/req-wave6-500/).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: /copy request id/i })).toBeVisible();
+
+    await page.goto(`/app/failures/${FAILURE_ID}`);
+    await expect(page.getByTestId('split-inspector')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Verified log evidence' })).toBeVisible();
+    const diagnosisTab = page.getByRole('tab', { name: 'Diagnosis' });
+    if (await diagnosisTab.isVisible()) await diagnosisTab.click();
+    await expect(page.getByTestId('provenance-badge')).toHaveAttribute('data-provenance', 'ai');
+    await expect(page.getByRole('button', { name: /copy fix prompt/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /copy markdown summary/i })).toBeVisible();
   });
 
   test('API failures produce an honest error state with retry', async ({ page }) => {

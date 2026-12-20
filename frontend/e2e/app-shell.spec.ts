@@ -70,7 +70,68 @@ const seedSession = async (page: Page) => {
     if (pathname === '/api/user/profile') {
       return json({ success: true, profile: PROFILE });
     }
-    return json({ error: 'e2e_stub' }, 503);
+    if (pathname === '/api/auth/sync-status') {
+      return json({
+        success: true,
+        sync: {
+          workspaceId: WORKSPACE_ID,
+          status: 'completed',
+          organizationsSynced: 1,
+          repositoriesSynced: 0,
+          lastError: null,
+          startedAt: '2026-12-15T00:00:00.000Z',
+          completedAt: '2026-12-15T00:00:02.000Z',
+          updatedAt: '2026-12-15T00:00:02.000Z',
+        },
+      });
+    }
+    if (pathname === `/api/workspaces/${WORKSPACE_ID}/members`) {
+      return json({
+        success: true,
+        count: 1,
+        members: [
+          {
+            id: 'mem-1',
+            workspace_id: WORKSPACE_ID,
+            user_id: PROFILE_ID,
+            role: 'owner',
+            username: 'octocat',
+            full_name: 'Octo Cat',
+          },
+        ],
+      });
+    }
+    if (pathname === '/api/repositories') {
+      return json({ success: true, count: 0, repositories: [] });
+    }
+    if (pathname === '/api/diagnose/history') {
+      return json({ success: true, count: 0, diagnoses: [] });
+    }
+    if (pathname === '/api/notifications') {
+      return json({ success: true, notifications: [], unreadCount: 0 });
+    }
+    if (pathname === '/api/feedback/capabilities') {
+      return json({
+        success: true,
+        capabilities: { isFeedbackAdmin: false, isSecurityReviewer: false, securityStorageConfigured: true },
+      });
+    }
+    if (pathname === '/api/organizations') {
+      return json({ success: true, count: 0, organizations: [] });
+    }
+    if (pathname === '/api/health') {
+      return json({
+        status: 'healthy',
+        service: 'Hopper API',
+        version: '1.0.0',
+        dependencies: {
+          database: { isHealthy: true, latencyMs: 2 },
+          coordination: { isHealthy: true, backend: 'postgres' },
+          queue: { isHealthy: true, backend: 'postgres' },
+        },
+      });
+    }
+    return json({ success: true }, 200);
   });
 };
 
@@ -137,5 +198,32 @@ test.describe('authenticated shell', () => {
   test('an invalid failure id is rejected without a request', async ({ page }) => {
     await page.goto('/app/failures/not%20a%20valid%20id');
     await expect(page.getByRole('heading', { name: /invalid failure id/i })).toBeVisible();
+  });
+
+  test('groups navigation, shows workspace role and sync health, and opens mobile drawer with Quick Start', async ({
+    page,
+  }) => {
+    await page.goto('/app/overview');
+    const nav = page.getByRole('navigation', { name: /primary/i });
+    const openNav = page.getByRole('button', { name: /open navigation/i });
+    await expect(async () => {
+      if (await openNav.isVisible()) await openNav.click();
+      await expect(nav).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+
+    await expect(nav.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+    await expect(nav.getByRole('link', { name: 'Investigations' })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Repositories' })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Reliability' })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Integrations' })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Settings' })).toBeVisible();
+    await expect(page.getByTestId('workspace-role')).toContainText('owner');
+    await expect(page.getByTestId('workspace-sync-status')).toContainText('GitHub synced');
+    await expect(page.getByTestId('quick-start-strip')).toBeVisible();
+
+    if (await page.getByRole('button', { name: /close navigation/i }).isVisible()) {
+      await page.getByRole('button', { name: /close navigation/i }).click();
+      await expect(page.getByRole('button', { name: /close navigation/i })).toBeHidden();
+    }
   });
 });

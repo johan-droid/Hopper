@@ -30,13 +30,15 @@ const LogLine: React.FC<{
   line: RenderedLine;
   isMatch: boolean;
   isEvidence: boolean;
+  wrap: boolean;
   measureRef?: (element: HTMLLIElement | null) => void;
   index?: number;
   style?: React.CSSProperties;
-}> = ({ line, isMatch, isEvidence, measureRef, index, style }) => (
+}> = ({ line, isMatch, isEvidence, wrap, measureRef, index, style }) => (
   <li
     ref={measureRef}
     data-index={index}
+    data-evidence={isEvidence || undefined}
     style={style}
     className={cn(
       'flex gap-3 border-l-2 px-3',
@@ -50,7 +52,12 @@ const LogLine: React.FC<{
     <span className="w-10 shrink-0 select-none text-right text-ink-muted/70" aria-hidden>
       {line.number}
     </span>
-    <span className="log-line whitespace-pre-wrap break-words text-ink-secondary">
+    <span
+      className={cn(
+        'log-line text-ink-secondary',
+        wrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'
+      )}
+    >
       {line.text || '\u00a0'}
     </span>
   </li>
@@ -64,6 +71,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
   highlightLines = [],
 }) => {
   const [query, setQuery] = useState('');
+  const [wrap, setWrap] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const lines = useMemo<RenderedLine[]>(() => {
@@ -107,12 +115,21 @@ export const LogViewer: React.FC<LogViewerProps> = ({
             </span>
           ) : null}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {virtual ? (
             <span className="text-[11px] tabular-nums text-ink-muted">
               {lines.length.toLocaleString()} lines (windowed)
             </span>
           ) : null}
+          <button
+            type="button"
+            aria-pressed={wrap}
+            onClick={() => setWrap((current) => !current)}
+            className="inline-flex min-h-7 items-center rounded-md border border-hairline bg-raised px-2 text-[11px] font-medium text-ink-secondary transition-colors duration-fast ease-standard hover:border-ink-muted/50 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+            title="Toggle line wrapping"
+          >
+            Wrap lines
+          </button>
           <CopyButton value={content} label="Copy log" />
         </div>
       </div>
@@ -139,6 +156,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
                     normalizedQuery && line.text.toLowerCase().includes(normalizedQuery)
                   )}
                   isEvidence={highlightSet.has(line.number)}
+                  wrap={wrap}
                   style={{
                     position: 'absolute',
                     top: 0,
@@ -160,6 +178,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
                   normalizedQuery && line.text.toLowerCase().includes(normalizedQuery)
                 )}
                 isEvidence={highlightSet.has(line.number)}
+                wrap={wrap}
               />
             ))}
           </ol>

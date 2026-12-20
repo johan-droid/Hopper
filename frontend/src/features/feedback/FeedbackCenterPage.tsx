@@ -10,7 +10,7 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
-import { Button, Card, EmptyState, Spinner } from '../../components/ui/primitives';
+import { Button, Card, EmptyState, PageHeader, Spinner } from '../../components/ui/primitives';
 import { useToast } from '../../components/ui/feedback';
 import { api } from '../../api/client';
 import {
@@ -174,16 +174,13 @@ export const FeedbackCenterPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-xl font-semibold tracking-tight text-ink">Feedback Center</h1>
-          <p className="text-xs text-ink-secondary">
-            Track your bug reports, feature requests, team responses, and private security disclosures.
-          </p>
-        </div>
+      <PageHeader
+        eyebrow="Support"
+        title="Feedback Center"
+        description="Track your bug reports, feature requests, team responses, and private security disclosures."
+        actions={
+        <>
 
-        <div className="flex flex-wrap items-center gap-2">
           {canOpenAdmin ? (
             <Link
               to={ROUTES.adminFeedback}
@@ -209,8 +206,9 @@ export const FeedbackCenterPage: React.FC = () => {
             <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden />
             <span>Submit Feedback</span>
           </Button>
-        </div>
-      </div>
+        </>
+        }
+      />
 
       {/* Accessible Tabs per modern-web-guidance: horizontal scroll, never wraps, ARIA selected & hidden panels */}
       <div

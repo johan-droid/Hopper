@@ -33,6 +33,7 @@ export const QuickStartStrip: React.FC = () => {
   const diagnosesQuery = useDiagnosisHistoryQuery(workspaceId);
   const queryClient = useQueryClient();
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncReauth, setSyncReauth] = useState(false);
 
   const repositoryCount = repositoriesQuery.data?.repositories.length ?? 0;
   const diagnosisCount = diagnosesQuery.data?.diagnoses.length ?? 0;
@@ -49,12 +50,15 @@ export const QuickStartStrip: React.FC = () => {
     mutationFn: () => api.syncGitHub({ workspaceId: workspaceId ?? undefined }),
     onSuccess: () => {
       setSyncError(null);
+      setSyncReauth(false);
       void queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.repositories(workspaceId) });
     },
     onError: (error: Error & { code?: string }) => {
+      const needsReauth = error.code === 'SYNC_REAUTH_REQUIRED';
+      setSyncReauth(needsReauth);
       setSyncError(
-        error.code === 'SYNC_REAUTH_REQUIRED'
+        needsReauth
           ? 'GitHub authorization expired. Reconnect GitHub to resume sync.'
           : error.message || 'Could not start GitHub synchronization.'
       );
@@ -106,7 +110,7 @@ export const QuickStartStrip: React.FC = () => {
             <div className="min-w-0">
               <p className="text-xs font-medium text-ink">Connect GitHub repo</p>
               <p className="mt-0.5 text-[11px] leading-snug text-ink-secondary">
-                {progress.githubState === 'reauth_required'
+                {progress.githubState === 'reauth_required' || syncReauth
                   ? 'GitHub authorization expired or was revoked. Reconnect once to resume repository sync.'
                   : progress.githubState === 'failed'
                     ? 'The last sync did not complete. Retry to import repositories.'
@@ -124,7 +128,7 @@ export const QuickStartStrip: React.FC = () => {
             </div>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1.5">
-            {progress.githubState === 'reauth_required' ? (
+            {progress.githubState === 'reauth_required' || syncReauth ? (
               <Link
                 to={ROUTES.login}
                 className="inline-flex h-7 items-center rounded-md border border-hairline-strong bg-raised px-2.5 text-[11px] font-medium text-ink hover:bg-overlay"
@@ -147,10 +151,10 @@ export const QuickStartStrip: React.FC = () => {
                 disabled={syncing}
                 onClick={() => syncMutation.mutate()}
               >
-                {progress.githubState === 'failed' ? 'Retry sync' : 'Sync GitHub'}
+                {progress.githubState === 'failed' ? 'Retry GitHub sync' : 'Sync GitHub'}
               </Button>
             )}
-            {!progress.githubComplete && progress.githubState !== 'reauth_required' ? (
+            {!progress.githubComplete && progress.githubState !== 'reauth_required' && !syncReauth ? (
               <Link
                 to={ROUTES.integrations}
                 className="text-[10px] text-ink-muted hover:text-ink hover:underline"

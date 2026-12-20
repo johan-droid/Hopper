@@ -122,6 +122,14 @@ const MembersPage: React.FC = () => {
         }
       />
 
+      {!membersQuery.isLoading && !membersQuery.isError && !callerCanManage ? (
+        <div className="mb-4">
+          <InlineNotice tone="neutral" title="Read-only membership view">
+            Only workspace owners and admins can change roles or remove members. Controls are hidden for your role.
+          </InlineNotice>
+        </div>
+      ) : null}
+
       {actionError ? (
         <div className="mb-4" role="alert" aria-live="assertive">
           <InlineNotice tone="danger" title="Action blocked">

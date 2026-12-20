@@ -11,7 +11,7 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
-import { Button, Card, EmptyState, Input, Spinner } from '../../components/ui/primitives';
+import { Button, Card, EmptyState, Input, PageHeader, Spinner } from '../../components/ui/primitives';
 import { useToast } from '../../components/ui/feedback';
 import { api } from '../../api/client';
 import {
@@ -279,20 +279,19 @@ export const FeedbackAdminPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-xl font-semibold tracking-tight text-ink">Feedback &amp; Triage Console</h1>
-          <p className="text-xs text-ink-secondary">
-            Strictly segregated administration workspace with separate Feedback Triage and Security Reviewer boundaries.
-          </p>
-        </div>
-        <Link
-          to={ROUTES.feedback}
-          className="inline-flex h-8 items-center rounded-md border border-hairline bg-overlay px-3 text-xs font-medium text-ink hover:bg-raised"
-        >
-          User View
-        </Link>
-      </div>
+      <PageHeader
+        eyebrow="Administration"
+        title="Feedback & Triage Console"
+        description="Strictly segregated administration workspace with separate Feedback Triage and Security Reviewer boundaries."
+        actions={
+          <Link
+            to={ROUTES.feedback}
+            className="inline-flex h-8 items-center rounded-md border border-hairline bg-overlay px-3 text-xs font-medium text-ink hover:bg-raised"
+          >
+            User View
+          </Link>
+        }
+      />
 
       {/* Tabs */}
       <div

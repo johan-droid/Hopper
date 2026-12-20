@@ -47,7 +47,10 @@ export default defineConfig({
   webServer: {
     command: 'npm run build && npx next start --hostname 127.0.0.1 --port 4173',
     url: BASE_URL,
-    reuseExistingServer: !process.env.CI,
+    // Always boot the build produced by this test run. Reusing a local server
+    // can serve HTML from one build while `.next` was overwritten by another,
+    // leaving browser assets on stale chunk IDs.
+    reuseExistingServer: false,
     timeout: 180_000,
     env: {
       // Inlined into the client bundle at build time (NEXT_PUBLIC_*) — the

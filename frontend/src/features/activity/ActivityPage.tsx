@@ -4,7 +4,7 @@ import { parseEnumParam, parsePositivePage, patchSearchParams } from '../../lib/
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useOnboarding } from '../onboarding/OnboardingProvider';
 import { GUIDANCE_IDS } from '../onboarding/tourDefinitions';
-import { useRepositoriesQuery, useRepoFailuresQuery } from '../../api/hooks';
+import { useDiagnosisHistoryQuery, useRepositoriesQuery, useRepoFailuresQuery } from '../../api/hooks';
 import {
   Badge,
   Button,
@@ -23,7 +23,8 @@ import { LogViewer } from '../../components/ui/LogViewer';
 import { filterFailures, pageCount, paginate, type TimeRange } from '../../lib/filters';
 import { formatDuration, formatRelativeTime, shortSha } from '../../lib/format';
 import { ROUTES } from '../../lib/routes';
-import type { WorkflowFailure } from '../../api/schema';
+import type { DiagnosisHistoryItem, WorkflowFailure } from '../../api/schema';
+import { describeConfidence, resolveDiagnosisProvenance } from '../../lib/diagnosis-format';
 import { Activity, ExternalLink, GitCommit } from 'lucide-react';
 
 const PAGE_SIZE = 15;
@@ -47,6 +48,14 @@ const ActivityPage: React.FC = () => {
 
   const failuresQuery = useRepoFailuresQuery(activeRepoId);
   const failures = failuresQuery.data?.failures ?? [];
+  const diagnosesQuery = useDiagnosisHistoryQuery(workspaceId);
+  const diagnosisByFailure = useMemo(() => {
+    const map = new Map<string, DiagnosisHistoryItem>();
+    for (const diagnosis of diagnosesQuery.data?.diagnoses ?? []) {
+      if (diagnosis.failureId && !map.has(diagnosis.failureId)) map.set(diagnosis.failureId, diagnosis);
+    }
+    return map;
+  }, [diagnosesQuery.data]);
 
   const query = searchParams.get('q') ?? '';
   const range = parseEnumParam(searchParams.get('range'), TIME_RANGES, '30d') as TimeRange;
@@ -241,6 +250,33 @@ const ActivityPage: React.FC = () => {
                   ),
                 },
                 {
+                  id: 'signal',
+                  header: 'Root cause & signal',
+                  hideOnMobile: true,
+                  cell: (failure) => {
+                    const diagnosis = diagnosisByFailure.get(failure.id);
+                    if (!diagnosis) {
+                      return <span className="text-[11px] text-ink-muted">No diagnosis yet</span>;
+                    }
+                    const provenance = resolveDiagnosisProvenance({
+                      source: diagnosis.source,
+                      model: diagnosis.llmModelUsed,
+                    });
+                    const confidence = describeConfidence(diagnosis.confidence);
+                    return (
+                      <div className="max-w-[24rem] min-w-0">
+                        <p className="line-clamp-2 text-[11px] leading-snug text-ink-secondary">
+                          {diagnosis.rootCauseClues}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          <Badge tone={provenance.tone}>{provenance.label}</Badge>
+                          <Badge tone="neutral">{confidence.display}</Badge>
+                        </div>
+                      </div>
+                    );
+                  },
+                },
+                {
                   id: 'commit',
                   header: 'Commit',
                   hideOnMobile: true,
@@ -343,8 +379,43 @@ const ActivityPage: React.FC = () => {
               </>
             }
           />
-          <div className="px-5 pb-5">
+          <div className="grid gap-4 px-5 pb-5 lg:grid-cols-[1.3fr_1fr]">
             <LogViewer content={selected.sanitizedLogSnippet} maxHeight="22rem" />
+            {(() => {
+              const diagnosis = diagnosisByFailure.get(selected.id);
+              if (!diagnosis) {
+                return (
+                  <div className="surface-inset rounded-md p-3 text-xs text-ink-muted">
+                    No diagnosis is stored for this failure yet. Open the full failure inspector for context.
+                  </div>
+                );
+              }
+              const provenance = resolveDiagnosisProvenance({
+                source: diagnosis.source,
+                model: diagnosis.llmModelUsed,
+              });
+              const confidence = describeConfidence(diagnosis.confidence);
+              return (
+                <div className="min-w-0 space-y-2 rounded-md border border-hairline bg-inset/50 p-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge tone={provenance.tone}>{provenance.label}</Badge>
+                    <Badge tone="neutral">{confidence.display}</Badge>
+                    <Badge tone={diagnosis.flakinessScore >= 60 ? 'warning' : 'neutral'}>
+                      Flaky {diagnosis.flakinessScore}%
+                    </Badge>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-medium text-ink-secondary">Root cause</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-ink">{diagnosis.rootCauseClues}</p>
+                  </div>
+                  {diagnosis.suggestedNextCheck ? (
+                    <p className="text-[11px] leading-relaxed text-ink-secondary">
+                      <span className="font-medium text-ink">Next check:</span> {diagnosis.suggestedNextCheck}
+                    </p>
+                  ) : null}
+                </div>
+              );
+            })()}
           </div>
         </Card>
       ) : failuresQuery.isLoading && activeRepoId ? (

@@ -1,7 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
-import { useRepoFailuresQuery, useRepositoriesQuery } from '../../api/hooks';
+import {
+  queryKeys,
+  useGitHubSyncStatusQuery,
+  useRepoFailuresQuery,
+  useRepositoriesQuery,
+} from '../../api/hooks';
+import { api, ApiError } from '../../api/client';
+import { useToast } from '../../components/ui/feedback';
 import {
   Badge,
   Button,
@@ -21,8 +29,9 @@ import { formatDuration, formatRelativeTime, shortSha } from '../../lib/format';
 import { parseEnumParam, parsePositivePage, patchSearchParams } from '../../lib/url-state';
 import { ROUTES } from '../../lib/routes';
 import { describeRouteError } from '../../lib/api-errors';
+import { describeSyncHealth } from '../../lib/sync-health';
 import type { WorkflowFailure } from '../../api/schema';
-import { ArrowLeft, ExternalLink, GitCommit, GitPullRequest } from 'lucide-react';
+import { ArrowLeft, ExternalLink, GitCommit, GitPullRequest, RefreshCw } from 'lucide-react';
 
 const PAGE_SIZE = 10;
 const REPO_DETAIL_URL_DEFAULTS = { range: '30d', branch: 'all', q: '', page: 1 } as const;
@@ -33,6 +42,31 @@ const RepositoryDetailPage: React.FC = () => {
   const { workspaceId } = useWorkspace();
   const repositoriesQuery = useRepositoriesQuery(workspaceId);
   const failuresQuery = useRepoFailuresQuery(repositoryId ?? null);
+  const syncStatusQuery = useGitHubSyncStatusQuery(workspaceId);
+  const syncState = syncStatusQuery.data?.sync;
+  const syncView = describeSyncHealth(syncState?.status, true);
+  const syncActive = syncState?.status === 'queued' || syncState?.status === 'syncing';
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const syncMutation = useMutation({
+    mutationFn: () => api.syncGitHub({ workspaceId: workspaceId ?? undefined }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.repositories(workspaceId) });
+      toast.push({ tone: 'neutral', title: 'GitHub sync queued', description: 'Repository discovery is running in the background.' });
+    },
+    onError: (error: Error) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
+      const code = error instanceof ApiError ? error.code : undefined;
+      if (code === 'SYNC_ALREADY_ACTIVE') {
+        toast.push({ tone: 'neutral', title: 'Sync already running', description: 'Wait for the active sync to finish.' });
+      } else if (code === 'SYNC_REAUTH_REQUIRED') {
+        toast.push({ tone: 'warning', title: 'Reconnect GitHub required', description: 'Reconnect GitHub to resume repository sync.' });
+      } else {
+        toast.push({ tone: 'danger', title: 'GitHub sync could not start', description: error.message });
+      }
+    },
+  });
 
   const range = parseEnumParam(
     searchParams.get('range'),
@@ -119,6 +153,29 @@ const RepositoryDetailPage: React.FC = () => {
                 />
                 {repository.is_active ? 'Active' : 'Inactive'}
               </Badge>
+              <span data-testid="repo-sync-health">
+                <Badge tone={syncView.tone}>{syncView.label}</Badge>
+              </span>
+              {syncState?.status === 'reauth_required' ? (
+                <Link
+                  to={ROUTES.login}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-danger/40 bg-danger/10 px-3 text-xs font-medium text-ink hover:bg-danger/15"
+                >
+                  <RefreshCw className="h-3 w-3" aria-hidden />
+                  Reconnect GitHub
+                </Link>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={syncMutation.isPending || syncActive}
+                  disabled={syncActive}
+                  onClick={() => syncMutation.mutate()}
+                >
+                  <RefreshCw className="h-3 w-3" aria-hidden />
+                  {syncActive ? 'Syncing…' : 'Sync now'}
+                </Button>
+              )}
               <Button size="sm" variant="ghost" onClick={() => void failuresQuery.refetch()} loading={failuresQuery.isFetching}>
                 Refresh
               </Button>

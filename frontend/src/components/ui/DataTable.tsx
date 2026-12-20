@@ -56,11 +56,11 @@ export function DataTable<T>({
   }
 
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto" role="region" aria-label={caption} tabIndex={0}>
       <table className="w-full border-collapse text-left text-xs">
         <caption className="sr-only">{caption}</caption>
-        <thead>
-          <tr className="border-b border-hairline bg-base/50">
+        <thead className="sticky top-0 z-10">
+          <tr className="border-b border-hairline bg-base">
             {columns.map((column) => (
               <th
                 key={column.id}
@@ -99,7 +99,7 @@ export function DataTable<T>({
                 className={cn(
                   'border-b border-hairline/50 last:border-0',
                   interactive &&
-                    'cursor-pointer transition-colors duration-fast ease-standard hover:bg-accent/[0.045] focus-visible:bg-accent/[0.07]'
+                    'cursor-pointer transition-colors duration-fast ease-standard hover:bg-accent/[0.045] focus-visible:bg-accent/[0.07] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent'
                 )}
               >
                 {columns.map((column) => (

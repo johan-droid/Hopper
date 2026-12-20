@@ -346,6 +346,47 @@ export async function setupMockApp(page: Page, options: MockAppOptions = {}) {
       });
     }
 
+    if (pathname === `/api/failures/${FAILURE_ID}` && method === 'GET') {
+      return json(route, {
+        success: true,
+        failure: {
+          ...FAILURE,
+          repositoryId: REPO_ID,
+          repoFullName: REPOSITORY.full_name,
+          signatureId: SIGNATURE_ID,
+          signatureHash: SIGNATURE.signatureHash,
+          errorCategory: 'test_assertion',
+          flakinessScore: 25,
+        },
+        report: {
+          id: 'report-1',
+          failureId: FAILURE_ID,
+          rootCauseClues: DIAGNOSIS.rootCauseClues,
+          likelyFlakyTest: DIAGNOSIS.likelyFlakyTest,
+          flakyConfidence: 0.18,
+          relevantLogLines: [
+            {
+              line_number: 2,
+              content: 'AssertionError: expected 200 got 401',
+              explanation: 'The assertion received an unauthorized response.',
+            },
+          ],
+          suggestedNextCheck: DIAGNOSIS.suggestedNextCheck,
+          suggestedFix: 'Check the JWT expiry leeway and update the test clock.',
+          source: 'ai',
+          confidence: {
+            level: 'high',
+            score: 0.88,
+            reasoning: 'The cited assertion directly shows the mismatch.',
+          },
+          llmModelUsed: DIAGNOSIS.llmModelUsed,
+          promptTokens: DIAGNOSIS.promptTokens,
+          completionTokens: DIAGNOSIS.completionTokens,
+          createdAt: DIAGNOSIS.createdAt,
+        },
+      });
+    }
+
     if (pathname === `/api/signatures/${SIGNATURE_ID}` && method === 'GET') {
       return json(route, SIGNATURE);
     }

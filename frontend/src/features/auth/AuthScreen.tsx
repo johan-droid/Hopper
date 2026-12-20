@@ -5,9 +5,10 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Github, Loader2 } from 'lucide-react';
 import { HopperBadge, HopperMark } from '../marketing/brand';
 import { ThemeToggle } from '../marketing/ThemeToggle';
-import { initiateGitHubOAuth } from './useSession';
+import { initiateGitHubOAuth, retrySignOut, useSessionStore } from './useSession';
 import { describeAuthError, describeOAuthCallbackError } from './auth-errors';
 import { useResolvedTheme } from '../../lib/theme';
+import { useQueryClient } from '@tanstack/react-query';
 
 /** Only allow same-site relative redirect targets. */
 function sanitizeRedirectPath(candidate: string | null): string {
@@ -61,6 +62,19 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
   const label =
     phase === 'exchanging' ? copy.exchangingCta : phase === 'success' ? copy.successCta : busy ? copy.busyCta : copy.cta;
   const [ageVerified, setAgeVerified] = useState(false);
+  const queryClient = useQueryClient();
+  const pendingSignOutRetry = useSessionStore((state) => state.pendingSignOutRetry);
+  const [retryBusy, setRetryBusy] = useState(false);
+
+  const handleRetrySignOut = async () => {
+    if (retryBusy) return;
+    setRetryBusy(true);
+    try {
+      await retrySignOut(queryClient);
+    } finally {
+      setRetryBusy(false);
+    }
+  };
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -177,6 +191,23 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
                 I am 13 years of age or older
               </label>
             </div>
+
+            {pendingSignOutRetry ? (
+              <div role="status" aria-live="polite" className="mt-6 rounded-[3px] border border-lh-alert/40 bg-lh-alert/10 px-4 py-3 text-sm text-lh-alert">
+                <p className="font-medium">Finish signing out</p>
+                <p className="mt-1">
+                  Your local session is cleared. Hopper could not confirm that the server session was revoked.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleRetrySignOut()}
+                  disabled={retryBusy}
+                  className="mt-3 inline-flex items-center gap-2 rounded-[3px] border border-lh-on-panel/20 px-3 py-1.5 text-sm"
+                >
+                  {retryBusy ? 'Retrying…' : 'Retry Sign Out'}
+                </button>
+              </div>
+            ) : null}
 
             <button
               type="button"

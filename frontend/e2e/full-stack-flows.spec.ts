@@ -395,6 +395,8 @@ test.describe('Full-stack integrated user flows', () => {
   test('renders single failure detail page with verified log and AI diagnosis', async ({ page }) => {
     await page.goto(`/app/failures/${FAILURE_ID}`);
     await expect(page.getByRole('heading', { name: /CI Suite/i })).toBeVisible();
+    const diagnosisTab = page.getByRole('tab', { name: 'Diagnosis' });
+    if (await diagnosisTab.isVisible()) await diagnosisTab.click();
     await expect(page.getByText('Token expiry check failed under clock drift.')).toBeVisible();
     await expect(page.getByRole('link', { name: /Open signature investigation/i })).toBeVisible();
   });

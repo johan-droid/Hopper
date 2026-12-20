@@ -44,6 +44,42 @@ test.describe('Accessibility audit (axe-core)', () => {
     expect(settingsResults.violations).toEqual([]);
   });
 
+  test('command palette keyboard focus trap, Quick Start keyboard dismissal, and accessible copy feedback', async ({
+    page,
+  }) => {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await setupMockApp(page, { repositories: 'empty', diagnoses: 'empty' });
+    await page.goto('/app/overview');
+
+    const strip = page.getByTestId('quick-start-strip');
+    await expect(strip).toBeVisible();
+    const dismiss = strip.getByRole('button', { name: /dismiss quick start/i });
+    await dismiss.focus();
+    await page.keyboard.press('Enter');
+    await expect(strip).toBeHidden();
+
+    await page.keyboard.press('Control+k');
+    const palette = page.getByRole('dialog', { name: /command palette/i });
+    await expect(palette).toBeVisible();
+    const input = palette.getByRole('textbox', { name: /search commands/i });
+    await expect(input).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    expect(await palette.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press('Tab');
+    expect(await palette.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(palette).toBeHidden();
+
+    await page.goto('/app/investigations');
+    await page.getByRole('button', { name: /run diagnosis/i }).click();
+    const diagnosisTab = page.getByRole('tab', { name: 'Diagnosis' });
+    if (await diagnosisTab.isVisible()) await diagnosisTab.click();
+    await page.getByRole('button', { name: /copy fix prompt/i }).click();
+    await expect(
+      page.locator('[role="status"]').filter({ hasText: 'Copied to clipboard' }).first()
+    ).toBeAttached();
+  });
+
   test('remaining primary authenticated routes have no automated WCAG A/AA violations', async ({
     page,
   }) => {

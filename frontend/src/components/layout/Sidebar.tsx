@@ -242,7 +242,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                 type="button"
                 aria-haspopup="listbox"
                 aria-expanded={workspaceMenuOpen}
-                aria-label={`Active workspace: ${workspace?.name ?? 'none selected'}${currentRole ? `, role ${currentRole}` : ''}`}
+                aria-label={`Active workspace: ${workspace?.name ?? 'none selected'}${currentRole ? ` ${currentRole}` : ''}`}
                 title={collapsed ? workspace?.name ?? 'Select workspace' : undefined}
                 onClick={() => setWorkspaceMenuOpen((open) => !open)}
                 className={cn(
@@ -263,14 +263,18 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                     {workspace?.name ?? 'No workspace'}
                   </span>
                   {currentRole ? (
-                    <span
+                    <>
+                      {' '}
+                      <span
+                      data-testid="workspace-role"
                       className={cn(
-                        'shrink-0 rounded-sm border border-hairline bg-overlay px-1 py-0.5 text-[10px] font-medium capitalize text-ink-muted',
+                        'shrink-0 rounded-sm border border-hairline bg-overlay px-1 py-0.5 text-[10px] font-medium capitalize text-ink-secondary',
                         collapsed && 'md:hidden'
                       )}
                     >
                       {currentRole}
                     </span>
+                    </>
                   ) : null}
                   {syncLabel ? (
                     <StatusDot
@@ -443,7 +447,19 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                 collapsed && 'md:mt-0 md:h-0 md:overflow-hidden md:opacity-0'
               )}
             >
-              {[workspace.type, currentRole, syncLabel].filter(Boolean).join(' · ')}
+              {workspace.type}
+              {currentRole ? (
+                <>
+                  {' · '}
+                  <span data-testid="workspace-role-label">{currentRole}</span>
+                </>
+              ) : null}
+              {syncLabel ? (
+                <>
+                  {' · '}
+                  <span data-testid="workspace-sync-status">{syncLabel}</span>
+                </>
+              ) : null}
             </p>
           ) : null}
           {switchError ? (

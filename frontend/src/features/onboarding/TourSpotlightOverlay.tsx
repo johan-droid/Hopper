@@ -408,7 +408,7 @@ export const TourSpotlightOverlay: React.FC = () => {
     if (h > 0 && Math.abs(h - popoverHeight) > 4) {
       setPopoverHeight(h);
     }
-  }, [activeStep, popoverHeight]);
+  }, [activeStep, popoverHeight, checkpointChoice]);
 
   // Keyboard handling (Escape closes the chapter navigator first, then the tour;
   // ArrowRight/ArrowLeft navigates when not typing)

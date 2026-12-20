@@ -118,7 +118,7 @@ export type SignatureDetail = z.infer<typeof SignatureDetailSchema>;
 // ---------------------------------------------------------------------------
 
 export const AdhocDiagnoseRequestSchema = z.object({
-  rawLog: z.string().trim().min(1, 'Paste a CI log to diagnose').max(300_000, 'Logs are capped at 300 KB'),
+  rawLog: z.string().trim().min(1, 'Paste a CI log to diagnose').max(500_000, 'Logs are capped at 500,000 characters'),
   jobName: z.string().trim().min(1).max(200).default('build'),
   stepName: z.string().trim().min(1).max(200).default('test'),
   modifiedFiles: z.array(z.string()).default([]),
@@ -277,6 +277,11 @@ export const DiagnosisHistoryItemSchema = z.object({
   likelyFlakyTest: z.string().nullable().optional(),
   suggestedNextCheck: z.string().nullable().optional(),
   localReproCommand: z.string().nullable().optional(),
+  source: z.enum(['ai', 'fallback', 'cache']).optional(),
+  confidence: z
+    .object({ level: z.string(), score: z.number(), reasoning: z.string().optional() })
+    .loose()
+    .optional(),
   llmModelUsed: z.string().optional(),
   promptTokens: z.number().optional(),
   completionTokens: z.number().optional(),
@@ -381,6 +386,13 @@ export const FailureDiagnosticReportSchema = z.object({
     )
     .default([]),
   suggestedNextCheck: z.string().nullable().optional(),
+  suggestedFix: z.string().nullable().optional(),
+  source: z.enum(['ai', 'fallback', 'cache']).optional(),
+  confidence: z
+    .object({ level: z.string(), score: z.number(), reasoning: z.string().optional() })
+    .loose()
+    .optional(),
+  fallbackReason: z.string().nullable().optional(),
   llmModelUsed: z.string().optional(),
   promptTokens: z.number().optional(),
   completionTokens: z.number().optional(),

@@ -202,23 +202,23 @@ export const PageHeader: React.FC<{
   breadcrumbs?: React.ReactNode;
   actions?: React.ReactNode;
 }> = ({ title, eyebrow, description, breadcrumbs, actions }) => (
-  <header className="mb-7 border-b border-hairline pb-5">
-    {breadcrumbs ? <div className="mb-3 text-xs text-ink-muted">{breadcrumbs}</div> : null}
+  <header className="mb-6 border-b border-hairline pb-4">
+    {breadcrumbs ? <div className="mb-2.5 text-xs text-ink-muted">{breadcrumbs}</div> : null}
     {eyebrow ? (
-      <p className="mb-2.5 flex items-center gap-2 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-ink-muted">
+      <p className="mb-2 flex items-center gap-2 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-ink-muted">
         <span aria-hidden className="inline-block h-1.5 w-1.5 bg-action" />
         {eyebrow}
       </p>
     ) : (
-      <span aria-hidden className="mb-2.5 block h-1.5 w-6 bg-action" />
+      <span aria-hidden className="mb-2 block h-1.5 w-6 bg-action" />
     )}
-    <div className="flex flex-wrap items-start justify-between gap-4">
+    <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-[30px] font-semibold leading-[1.08] tracking-display text-ink sm:text-[38px]">
+        <h1 className="text-[26px] font-semibold leading-[1.1] tracking-display text-ink sm:text-[32px]">
           {title}
         </h1>
         {description ? (
-          <p className="mt-2.5 max-w-2xl text-sm leading-relaxed text-ink-secondary">
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-secondary">
             {description}
           </p>
         ) : null}
@@ -447,28 +447,74 @@ export const MetricCard: React.FC<{
 /* Copy button                                                                */
 /* -------------------------------------------------------------------------- */
 
-export const CopyButton: React.FC<{ value: string; label?: string; size?: 'sm' | 'md' }> = ({
-  value,
-  label = 'Copy',
-  size = 'sm',
-}) => {
-  const [copied, setCopied] = React.useState(false);
+function legacyCopyText(value: string): boolean {
+  if (typeof document === 'undefined') return false;
+  const field = document.createElement('textarea');
+  field.value = value;
+  field.setAttribute('readonly', '');
+  field.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+  document.body.append(field);
+  field.select();
+  try {
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    field.remove();
+  }
+}
+
+export const CopyButton: React.FC<{
+  value: string;
+  label?: string;
+  size?: 'sm' | 'md';
+  className?: string;
+}> = ({ value, label = 'Copy', size = 'sm', className }) => {
+  const [status, setStatus] = React.useState<'idle' | 'copied' | 'failed'>('idle');
+  const timerRef = React.useRef<number | null>(null);
+
+  React.useEffect(
+    () => () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    },
+    []
+  );
 
   const copy = async () => {
+    let ok = false;
     try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+        ok = true;
+      } else {
+        ok = legacyCopyText(value);
+      }
     } catch {
-      setCopied(false);
+      ok = legacyCopyText(value);
     }
+    setStatus(ok ? 'copied' : 'failed');
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setStatus('idle'), 2000);
   };
 
+  const buttonLabel = status === 'copied' ? 'Copied' : status === 'failed' ? 'Copy failed' : label;
+
   return (
-    <Button size={size} variant="ghost" onClick={copy} aria-live="polite">
-      {copied ? <Check className="h-3 w-3 text-success" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />}
-      {copied ? 'Copied' : label}
-    </Button>
+    <span className={cn('inline-flex items-center gap-1.5', className)}>
+      <Button size={size} variant="ghost" type="button" onClick={copy}>
+        {status === 'copied' ? (
+          <Check className="h-3 w-3 text-success" aria-hidden />
+        ) : status === 'failed' ? (
+          <AlertCircle className="h-3 w-3 text-danger" aria-hidden />
+        ) : (
+          <Copy className="h-3 w-3" aria-hidden />
+        )}
+        {buttonLabel}
+      </Button>
+      <span role="status" aria-live="polite" className="sr-only">
+        {status === 'copied' ? 'Copied to clipboard' : status === 'failed' ? 'Copy failed' : ''}
+      </span>
+    </span>
   );
 };
 

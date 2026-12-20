@@ -252,12 +252,16 @@ test.describe('dashboard transformation & interactive system tour', () => {
     await expect(page).toHaveURL(/\/app\/overview$/);
   });
 
-  test('renders core authenticated routes without horizontal overflow across desktop, tablet, and 320px mobile', async ({
+  test('renders core authenticated routes without overflow, browser errors, or hydration mismatches across viewports', async ({
     page,
   }) => {
     test.setTimeout(90_000);
     const pageErrors: string[] = [];
+    const consoleErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') consoleErrors.push(message.text());
+    });
 
     await setupDashboardMock(page, { skipInitialWelcome: true });
 
@@ -337,6 +341,13 @@ test.describe('dashboard transformation & interactive system tour', () => {
       await page.screenshot({ path: `../docs/screenshots/dashboard-redesign/${slug}-mobile.png` });
     }
 
-    expect(pageErrors).toEqual([]);
+    expect(consoleErrors, 'Browser console errors on authenticated core routes').toEqual([]);
+    expect(pageErrors, 'Uncaught browser errors on authenticated core routes').toEqual([]);
+    expect(
+      [...consoleErrors, ...pageErrors].filter((message) =>
+        /hydration|did not match|server html|react error #418/i.test(message)
+      ),
+      'React hydration mismatches on authenticated core routes'
+    ).toEqual([]);
   });
 });

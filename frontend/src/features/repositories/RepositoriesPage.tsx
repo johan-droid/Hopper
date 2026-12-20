@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { parseEnumParam, parsePositivePage, patchSearchParams } from '../../lib/url-state';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useOnboarding } from '../onboarding/OnboardingProvider';
 import { GUIDANCE_IDS } from '../onboarding/tourDefinitions';
@@ -26,7 +26,8 @@ import { useToast } from '../../components/ui/feedback';
 import { pageCount, paginate } from '../../lib/filters';
 import { ROUTES } from '../../lib/routes';
 import { describeApiFailure } from '../../lib/api-errors';
-import { formatDate } from '../../lib/format';
+import { formatDate, formatRelativeTime } from '../../lib/format';
+import { describeSyncHealth } from '../../lib/sync-health';
 import type { Repository } from '../../api/schema';
 import { GitBranch, GitFork, Link2, RefreshCw } from 'lucide-react';
 
@@ -126,23 +127,47 @@ const RepositoriesPage: React.FC = () => {
     mutationFn: () => api.syncGitHub({ workspaceId: workspaceId ?? undefined }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.repositories(workspaceId) });
       toast.push({
         tone: 'neutral',
         title: 'GitHub sync queued',
-        description: 'Repository discovery is running in the background.',
+        description: 'Repository discovery is running in the background. The list updates automatically.',
       });
     },
     onError: (error: Error) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
+      const code = error instanceof ApiError ? error.code : undefined;
+      if (code === 'SYNC_ALREADY_ACTIVE') {
+        toast.push({
+          tone: 'neutral',
+          title: 'Sync already running',
+          description: 'Repository discovery is active. Wait for the current sync to finish.',
+        });
+        return;
+      }
+      if (code === 'SYNC_REAUTH_REQUIRED') {
+        toast.push({
+          tone: 'warning',
+          title: 'Reconnect GitHub required',
+          description: 'Your GitHub authorization expired. Use Reconnect GitHub to resume sync.',
+        });
+        return;
+      }
       toast.push({
         tone: 'danger',
-        title: 'GitHub Sync Failed',
+        title: 'GitHub sync could not start',
         description: error.message,
       });
     },
   });
 
   const syncActive = syncMutation.isPending || syncState?.status === 'queued' || syncState?.status === 'syncing';
+  const syncView = describeSyncHealth(syncState?.status, repositories.length > 0);
+  const syncTimeLabel = syncState?.completedAt
+    ? `Last synced ${formatRelativeTime(syncState.completedAt)}`
+    : syncState?.updatedAt
+      ? `Updated ${formatRelativeTime(syncState.updatedAt)}`
+      : 'No sync timestamp reported';
 
   const filtered = useMemo(
     () =>
@@ -173,6 +198,21 @@ const RepositoriesPage: React.FC = () => {
 
   const totalPages = pageCount(sorted.length, PAGE_SIZE);
   const visible = paginate(sorted, Math.min(page, totalPages), PAGE_SIZE);
+
+  const failureQueries = useQueries({
+    queries: repositories.map((repository) => ({
+      queryKey: queryKeys.repoFailures(repository.id),
+      queryFn: () => api.getRepositoryFailures(repository.id),
+      staleTime: 30_000,
+      retry: 1,
+    })),
+  });
+  const failureCountById = new Map(
+    repositories.map((repository, index) => [
+      repository.id,
+      failureQueries[index]?.data?.failures.length ?? null,
+    ])
+  );
 
   const toggleSort = (key: SortKey) => {
     const nextSort: SortState =
@@ -210,19 +250,30 @@ const RepositoriesPage: React.FC = () => {
         title="Repositories"
         description="Repositories visible in the active workspace, with connection state and branch defaults."
         actions={
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              data-tour="repo-sync-button"
-              onClick={() => syncMutation.mutate()}
-              loading={syncActive}
-              disabled={syncActive || syncState?.status === 'reauth_required'}
-              className="inline-flex items-center gap-1.5"
-            >
-              {!syncActive ? <RefreshCw className="h-3 w-3" aria-hidden /> : null}
-              {syncActive ? 'Syncing…' : 'Sync with GitHub'}
-            </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {syncState?.status === 'reauth_required' ? (
+              <Link
+                to={ROUTES.login}
+                data-tour="repo-sync-button"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-danger/40 bg-danger/10 px-3 text-xs font-medium text-ink hover:bg-danger/15"
+              >
+                <RefreshCw className="h-3 w-3" aria-hidden />
+                Reconnect GitHub
+              </Link>
+            ) : (
+              <Button
+                size="sm"
+                variant="secondary"
+                data-tour="repo-sync-button"
+                onClick={() => syncMutation.mutate()}
+                loading={syncActive}
+                disabled={syncActive}
+                className="inline-flex items-center gap-1.5"
+              >
+                {!syncActive ? <RefreshCw className="h-3 w-3" aria-hidden /> : null}
+                {syncActive ? 'Syncing…' : 'Sync with GitHub'}
+              </Button>
+            )}
             <Button size="sm" variant="ghost" onClick={() => void repositoriesQuery.refetch()} loading={repositoriesQuery.isFetching}>
               Refresh
             </Button>
@@ -317,6 +368,15 @@ const RepositoriesPage: React.FC = () => {
           }
         />
 
+        <div className="flex flex-wrap items-center gap-2 border-b border-hairline bg-inset/35 px-4 py-2.5 text-[11px] text-ink-muted">
+          <span data-testid="repo-sync-health">
+            <Badge tone={syncView.tone}>{syncView.label}</Badge>
+          </span>
+          <span>{syncTimeLabel}</span>
+          <span className="text-ink-faint">·</span>
+          <span>{syncActive ? 'Repository discovery is running; this table refreshes on completion.' : syncView.detail}</span>
+        </div>
+
         <DataTable<Repository>
           caption="Repositories in this workspace"
           columns={[
@@ -356,6 +416,30 @@ const RepositoriesPage: React.FC = () => {
               hideOnMobile: true,
               cell: (repository) => (
                 <span className="font-mono text-ink-secondary">{repository.default_branch}</span>
+              ),
+            },
+            {
+              id: 'failures',
+              header: 'Failures',
+              hideOnMobile: true,
+              cell: (repository) => {
+                const count = failureCountById.get(repository.id);
+                return (
+                  <span className="font-mono tabular-nums text-ink-secondary">
+                    {count === null || count === undefined ? '—' : count}
+                  </span>
+                );
+              },
+            },
+            {
+              id: 'sync',
+              header: 'Sync health',
+              hideOnMobile: true,
+              cell: () => (
+                <div className="flex flex-col gap-0.5">
+                  <Badge tone={syncView.tone}>{syncView.label}</Badge>
+                  <span className="text-[10px] text-ink-muted">{syncTimeLabel}</span>
+                </div>
               ),
             },
             {
@@ -409,13 +493,37 @@ const RepositoriesPage: React.FC = () => {
               className: 'text-right',
               cell: (repository) =>
                 inCurrentWorkspace(repository) ? (
-                  <Link
-                    to={ROUTES.repository(repository.id)}
-                    className="text-xs text-accent hover:underline"
+                  <div
+                    className="flex items-center justify-end gap-1.5"
                     onClick={(event) => event.stopPropagation()}
                   >
-                    Open
-                  </Link>
+                    {syncState?.status === 'reauth_required' ? (
+                      <Link
+                        to={ROUTES.login}
+                        className="inline-flex h-7 items-center rounded-md border border-danger/40 bg-danger/10 px-2 text-[11px] font-medium text-ink hover:bg-danger/15"
+                      >
+                        Reconnect
+                      </Link>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        loading={syncActive}
+                        disabled={syncActive}
+                        onClick={() => syncMutation.mutate()}
+                        aria-label={`Sync now for ${repository.full_name}`}
+                      >
+                        <RefreshCw className="h-3 w-3" aria-hidden />
+                        Sync now
+                      </Button>
+                    )}
+                    <Link
+                      to={ROUTES.repository(repository.id)}
+                      className="text-xs text-accent hover:underline"
+                    >
+                      Open
+                    </Link>
+                  </div>
                 ) : (
                   <div
                     className="flex items-center justify-end gap-1.5"

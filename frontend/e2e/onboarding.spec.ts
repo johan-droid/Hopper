@@ -25,9 +25,17 @@ const SESSION = {
 
 async function setupMockApi(
   page: Page,
-  options: { userId?: string; trackAdhoc?: { count: number }; emptyRepositories?: boolean } = {}
+  options: {
+    userId?: string;
+    trackAdhoc?: { count: number };
+    emptyRepositories?: boolean;
+    noWorkspaces?: boolean;
+  } = {}
 ) {
   const activeUserId = options.userId ?? SESSION.user.id;
+  const workspaces = options.noWorkspaces
+    ? []
+    : [{ id: 'ws-1', name: 'Personal Workspace', type: 'personal', is_public: false }];
   let onboardingRecords: any[] = [];
   let diagnoses: any[] = [];
   let repositories = options.emptyRepositories
@@ -58,7 +66,7 @@ async function setupMockApi(
           authenticated: true,
           user: { id: activeUserId, email: SESSION.user.email, login: 'octocat' },
           profile: { id: `prof-${activeUserId}`, user_id: activeUserId, username: 'octocat', role: 'owner', current_workspace_id: 'ws-1' },
-          workspaces: [{ id: 'ws-1', name: 'Personal Workspace', type: 'personal', is_public: false }],
+          workspaces,
         }),
       });
     }
@@ -69,7 +77,7 @@ async function setupMockApi(
         contentType: 'application/json',
         body: JSON.stringify({
           success: true,
-          workspaces: [{ id: 'ws-1', name: 'Personal Workspace', type: 'personal', is_public: false }],
+          workspaces,
         }),
       });
     }
@@ -403,7 +411,39 @@ test.describe('interactive onboarding & product tours', () => {
     await skipBtn.click();
 
     await page.getByRole('button', { name: /run diagnosis/i }).click();
+    const diagnosisTab = page.getByRole('tab', { name: 'Diagnosis' });
+    if (await diagnosisTab.isVisible()) await diagnosisTab.click();
     await expect(page.getByText('Diagnosis result')).toBeVisible();
+  });
+
+  test('Quick Start dismisses with keyboard and keeps progress synced', async ({ page }) => {
+    await setupMockApi(page, { emptyRepositories: true });
+    await page.goto('/app/overview');
+    const skipBtn = page.getByRole('button', { name: /skip for now/i });
+    if (await skipBtn.isVisible()) await skipBtn.click();
+
+    const strip = page.getByTestId('quick-start-strip');
+    await expect(strip).toBeVisible();
+    const dismiss = strip.getByRole('button', { name: /dismiss quick start/i });
+    await dismiss.focus();
+    await page.keyboard.press('Enter');
+    await expect(strip).toBeHidden();
+  });
+
+  test('a user without joined workspaces skips onboarding fetches and overlays', async ({ page }) => {
+    const onboardingRequests: string[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname.startsWith('/api/onboarding')) {
+        onboardingRequests.push(`${request.method()} ${new URL(request.url()).pathname}`);
+      }
+    });
+    await setupMockApi(page, { noWorkspaces: true });
+    await page.goto('/app/overview');
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
+    await expect(page.getByTestId('welcome-modal')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /start guided tour/i })).toHaveCount(0);
+    expect(onboardingRequests).toEqual([]);
   });
 
   test('mobile tour renders bottom sheet without horizontal overflow', async ({ page }) => {

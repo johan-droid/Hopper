@@ -432,4 +432,53 @@ test.describe('Feedback, Notifications & Security Disclosure E2E', () => {
     );
     expect(overflow).toBe(false);
   });
+
+  test('rejects MIME/extension mismatch, preserves long filename extension, and keeps receipt on partial upload failure', async ({
+    page,
+  }) => {
+    await setupFeedbackE2E(page, { isFeedbackAdmin: false, isSecurityReviewer: false });
+    await page.goto('/app/overview');
+    await page.getByRole('button', { name: 'Send feedback', exact: true }).last().click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('heading', { name: 'Send Feedback to Hopper' })).toBeVisible();
+
+    await page.locator('#fb-attachment-input').setInputFiles({
+      name: 'evidence.jpg',
+      mimeType: 'image/png',
+      buffer: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    });
+    await expect(dialog.getByText('File extension must match the image type (PNG, JPEG, or WEBP).')).toBeVisible();
+
+    const longName = `${'a'.repeat(180)}.png`;
+    await page.locator('#fb-attachment-input').setInputFiles({
+      name: longName,
+      mimeType: 'image/png',
+      buffer: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    });
+    const attachmentLine = dialog.getByText(/\.png \(0 KB\)/);
+    await expect(attachmentLine).toBeVisible();
+    const lineText = (await attachmentLine.textContent()) ?? '';
+    expect(lineText.endsWith('.png (0 KB)')).toBe(true);
+    expect(lineText.length).toBeLessThanOrEqual(170);
+
+    await page.route('**/api/feedback/*/attachments', (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: false,
+          error: { code: 'UPLOAD_FAILED', message: 'Storage temporarily unavailable.' },
+          requestId: 'req-attach-500',
+        }),
+      })
+    );
+
+    await dialog.getByLabel(/Title/i).fill('Attachment upload partial failure');
+    await dialog.getByLabel(/Description/i).fill('The report should remain visible even when screenshot storage fails.');
+    await dialog.getByRole('button', { name: 'Submit Feedback' }).click();
+
+    await expect(page.getByText('Submission Received')).toBeVisible();
+    await expect(page.getByText('HP-FB-99000001', { exact: true })).toBeVisible();
+    await expect(page.getByText(/Screenshot not uploaded/i).first()).toBeVisible();
+  });
 });
