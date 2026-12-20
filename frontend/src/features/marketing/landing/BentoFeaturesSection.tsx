@@ -39,9 +39,7 @@ export function BentoFeaturesSection() {
       >
         {/* ---------- TILE 1: Pre-LLM Secret Scrubbing ---------- */}
         <div
-          className="bento-tile"
-          lg:col-span-7
-          md:col-span-6
+          className="bento-tile md:col-span-6 lg:col-span-7"
         >
           <BentoCard>
             <div className="flex items-start justify-between">
@@ -100,9 +98,7 @@ export function BentoFeaturesSection() {
 
         {/* ---------- TILE 2: Flakiness & Signature Memory ---------- */}
         <div
-          className="bento-tile"
-          lg:col-span-5
-          md:col-span-3
+          className="bento-tile md:col-span-3 lg:col-span-5"
         >
           <BentoCard>
             <p
@@ -208,9 +204,7 @@ export function BentoFeaturesSection() {
 
         {/* ---------- TILE 3: Idempotent GitHub PR Comments ---------- */}
         <div
-          className="bento-tile"
-          lg:col-span-5
-          md:col-span-3
+          className="bento-tile md:col-span-3 lg:col-span-5"
         >
           <BentoCard>
             <p
@@ -266,9 +260,7 @@ export function BentoFeaturesSection() {
 
         {/* ---------- TILE 4: One-Click Copy Fix Prompt & 500k Sandbox ---------- */}
         <div
-          className="bento-tile"
-          lg:col-span-7
-          md:col-span-6
+          className="bento-tile md:col-span-6 lg:col-span-7"
         >
           <BentoCard>
             <p
@@ -349,9 +341,7 @@ export function BentoFeaturesSection() {
 
         {/* ---------- TILE 5: Honest AI & Fallback Provenance ---------- */}
         <div
-          className="bento-tile"
-          lg:col-span-4
-          md:col-span-3
+          className="bento-tile md:col-span-3 lg:col-span-4"
         >
           <BentoCard>
             <p
@@ -384,7 +374,13 @@ export function BentoFeaturesSection() {
                     {row.variant === 'emerald' ? 'Live AI' : row.variant === 'amber' ? 'Heuristic Fallback' : 'Tenant Cache'}
                   </span>
                   <span
-                    className={`rounded-full px-2.5 py-1 text-[var(--lp-${row.variant === 'emerald' ? 'accent' : row.variant === 'amber' ? 'warn' : 'text-secondary' }-text] text-xs font-medium`}
+                    className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                      row.variant === 'emerald'
+                        ? 'text-[var(--lp-accent-text)]'
+                        : row.variant === 'amber'
+                          ? 'text-[var(--lp-warn-text)]'
+                          : 'text-[var(--lp-text-secondary)]'
+                    }`}
                   >
                     {row.variant === 'emerald' ? '94% confidence' : row.variant === 'amber' ? 'explicit reason' : 'workspace-scoped'}
                   </span>
@@ -396,9 +392,7 @@ export function BentoFeaturesSection() {
 
         {/* ---------- TILE 6: Keyboard-First Cmd + K Navigation ---------- */}
         <div
-          className="bento-tile"
-          lg:col-span-4
-          md:col-span-3
+          className="bento-tile md:col-span-3 lg:col-span-4"
         >
           <BentoCard>
             <p
@@ -452,9 +446,7 @@ export function BentoFeaturesSection() {
 
         {/* ---------- TILE 7: Self-Healing Sync & Guarded Alerts ---------- */}
         <div
-          className="bento-tile"
-          lg:col-span-4
-          md:col-span-6
+          className="bento-tile md:col-span-6 lg:col-span-4"
         >
           <BentoCard>
             <p
@@ -484,7 +476,13 @@ export function BentoFeaturesSection() {
                 >
                   <span className="text-[var(--lp-text)]">{row.repo}</span>
                   <span
-                    className={`rounded-full px-2.5 py-1 text-[var(--lp-${row.status === 'Synced' ? 'accent' : row.status === 'Reconnect' ? 'warn' : 'text-secondary'} ] text-xs font-medium`}
+                    className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                      row.status === 'Synced'
+                        ? 'text-[var(--lp-accent-text)]'
+                        : row.status === 'Reconnect'
+                          ? 'text-[var(--lp-warn-text)]'
+                          : 'text-[var(--lp-text-secondary)]'
+                    }`}
                   >
                     {row.status}
                   </span>

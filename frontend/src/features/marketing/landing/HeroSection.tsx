@@ -141,8 +141,7 @@ export function HeroSection() {
             <div className="grid grid-cols-1 lg:grid-cols-12">
               {/* Left: Log Pane */}
               <div
-                lg:col-span-6
-                className="bg-[var(--lp-terminal)] text-[var(--lp-text-muted)] p-5 sm:p-6 border-b lg:border-b-0 lg:border-r border-[var(--lp-border)] overflow-x-auto"
+                className="lg:col-span-6 bg-[var(--lp-terminal)] text-[var(--lp-text-muted)] p-5 sm:p-6 border-b lg:border-b-0 lg:border-r border-[var(--lp-border)] overflow-x-auto"
               >
                 <p className="text-[11px] font-mono text-[var(--lp-text-muted)] uppercase tracking-[0.1em] mb-3">Log excerpt</p>
                 <pre
@@ -166,7 +165,7 @@ export function HeroSection() {
               </div>
 
               {/* Right: Diagnosis Pane */}
-              <div lg:col-span-6 className="p-5 sm:p-6 flex flex-col justify-between gap-5">
+              <div className="lg:col-span-6 p-5 sm:p-6 flex flex-col justify-between gap-5">
                 {/* Root Cause */}
                 <div>
                   <p className="text-[11px] font-mono uppercase tracking-[0.1em] text-[var(--lp-text-muted)] mb-2">Root Cause</p>
