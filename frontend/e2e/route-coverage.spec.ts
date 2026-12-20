@@ -67,6 +67,7 @@ test.describe('Authenticated route behaviour', () => {
     ).toBeVisible();
 
     await page.getByRole('button', { name: /run diagnosis/i }).click();
+    await expect(page.getByTestId('split-inspector')).toBeVisible();
     const diagnosisTab = page.getByRole('tab', { name: 'Diagnosis' });
     if (await diagnosisTab.isVisible()) await diagnosisTab.click();
     await expect(page.getByRole('heading', { name: 'Diagnosis result' })).toBeVisible();

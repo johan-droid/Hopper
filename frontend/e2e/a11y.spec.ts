@@ -72,6 +72,7 @@ test.describe('Accessibility audit (axe-core)', () => {
 
     await page.goto('/app/investigations');
     await page.getByRole('button', { name: /run diagnosis/i }).click();
+    await expect(page.getByTestId('split-inspector')).toBeVisible();
     const diagnosisTab = page.getByRole('tab', { name: 'Diagnosis' });
     if (await diagnosisTab.isVisible()) await diagnosisTab.click();
     await page.getByRole('button', { name: /copy fix prompt/i }).click();

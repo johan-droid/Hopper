@@ -119,6 +119,7 @@ test.describe('Auth & Dashboard tactile hyper-animation suite', () => {
     }
     await expect(page.getByRole('heading', { level: 1, name: 'Investigations' })).toBeVisible();
     await page.getByRole('button', { name: /run diagnosis/i }).click();
+    await expect(page.getByTestId('split-inspector')).toBeVisible();
 
     // Click first cited evidence button -> flashes left log line
     const evidenceBtn = page.locator('[data-testid="split-inspector"] button').filter({ hasText: /^L\d+/ }).first();

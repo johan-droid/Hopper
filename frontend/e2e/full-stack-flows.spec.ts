@@ -395,6 +395,7 @@ test.describe('Full-stack integrated user flows', () => {
   test('renders single failure detail page with verified log and AI diagnosis', async ({ page }) => {
     await page.goto(`/app/failures/${FAILURE_ID}`);
     await expect(page.getByRole('heading', { name: /CI Suite/i })).toBeVisible();
+    await expect(page.getByTestId('split-inspector')).toBeVisible();
     const diagnosisTab = page.getByRole('tab', { name: 'Diagnosis' });
     if (await diagnosisTab.isVisible()) await diagnosisTab.click();
     await expect(page.getByText('Token expiry check failed under clock drift.')).toBeVisible();
