@@ -34,7 +34,7 @@ test.describe('Outstanding product experience acceptance', () => {
     await page.goto('/app/overview');
     await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
     await page.screenshot({
-      path: '../docs/design/screenshots/theme-parity/overview-light.png',
+      path: 'test-results/screenshots/theme-parity/overview-light.png',
       fullPage: false,
     });
 
@@ -43,7 +43,7 @@ test.describe('Outstanding product experience acceptance', () => {
     await page.getByRole('menuitemradio', { name: 'Dark' }).click();
     await expect(html).toHaveAttribute('data-theme', 'dark');
     await page.screenshot({
-      path: '../docs/design/screenshots/theme-parity/overview-dark.png',
+      path: 'test-results/screenshots/theme-parity/overview-dark.png',
       fullPage: false,
     });
 

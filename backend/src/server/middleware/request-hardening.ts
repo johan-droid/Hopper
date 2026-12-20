@@ -44,35 +44,73 @@ export function sanitizePrototypeMiddleware(req: Request, _res: Response, next: 
   next();
 }
 
-function getAllowedOriginsSet(): Set<string> {
+export function normalizeOrigin(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '*') return null;
+  try {
+    const parsed = new URL(trimmed);
+    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.origin === 'null') {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+export function parseAllowedOriginsEnv(
+  raw: string | undefined,
+  options: { rejectWildcard?: boolean; strict?: boolean } = {}
+): string[] {
   const origins = new Set<string>();
-  const rawList = (process.env.CORS_ALLOWED_ORIGINS || '')
+  const entries = (raw || '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  for (const origin of rawList) {
-    origins.add(origin);
+
+  for (const entry of entries) {
+    if (entry.includes('*')) {
+      if (options.rejectWildcard) {
+        throw new Error(
+          '[Hopper] CORS_ALLOWED_ORIGINS must not contain wildcard entries (wildcard CORS is refused)'
+        );
+      }
+      continue;
+    }
+    const normalized = normalizeOrigin(entry);
+    if (!normalized) {
+      if (options.strict) {
+        throw new Error(`[Hopper] Invalid origin in CORS_ALLOWED_ORIGINS: ${entry}`);
+      }
+      continue;
+    }
+    origins.add(normalized);
   }
+  return Array.from(origins);
+}
+
+function getAllowedOriginsSet(): Set<string> {
+  const origins = new Set<string>(parseAllowedOriginsEnv(process.env.CORS_ALLOWED_ORIGINS));
   for (const candidate of [process.env.FRONTEND_URL, process.env.APP_URL]) {
     if (candidate) {
-      try {
-        origins.add(new URL(candidate).origin);
-      } catch {
-        // Ignore malformed env fallback
-      }
+      const normalized = normalizeOrigin(candidate);
+      if (normalized) origins.add(normalized);
     }
   }
   if (process.env.VERCEL_URL) {
-    origins.add(`https://${process.env.VERCEL_URL.replace(/^https?:\/\//, '')}`);
+    const normalized = normalizeOrigin(`https://${process.env.VERCEL_URL.replace(/^https?:\/\//, '')}`);
+    if (normalized) origins.add(normalized);
   }
   return origins;
 }
 
 function isOriginAllowed(origin: string, isProduction: boolean): boolean {
-  if (!isProduction && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+  const normalized = normalizeOrigin(origin);
+  if (!normalized) return false;
+  if (!isProduction && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalized)) {
     return true;
   }
-  return getAllowedOriginsSet().has(origin);
+  return getAllowedOriginsSet().has(normalized);
 }
 
 /**

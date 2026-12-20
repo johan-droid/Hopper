@@ -26,6 +26,8 @@ import { securityHeadersMiddleware } from './middleware/security.js';
 import {
   sanitizePrototypeMiddleware,
   csrfOriginProtectionMiddleware,
+  normalizeOrigin,
+  parseAllowedOriginsEnv,
 } from './middleware/request-hardening.js';
 import { ApiError, errorHandlerMiddleware } from './middleware/error-handler.js';
 import { checkTenantRateLimit } from '../queue/coordination.js';
@@ -111,7 +113,11 @@ export function validateRuntimeConfig(): RuntimeConfig {
         '[Hopper] JWT verification requires JWT_SECRET, SUPABASE_JWT_SECRET, or SUPABASE_JWT_PUBLIC_KEY in production'
       );
     }
-    if (!process.env.CORS_ALLOWED_ORIGINS) {
+    const parsedProdOrigins = parseAllowedOriginsEnv(process.env.CORS_ALLOWED_ORIGINS, {
+      rejectWildcard: true,
+      strict: true,
+    });
+    if (parsedProdOrigins.length === 0) {
       throw new Error(
         '[Hopper] CORS_ALLOWED_ORIGINS must be configured in production (wildcard CORS is refused)'
       );
@@ -178,10 +184,10 @@ export function validateRuntimeConfig(): RuntimeConfig {
     );
   }
 
-  const allowedOrigins = (process.env.CORS_ALLOWED_ORIGINS || '')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
+  const allowedOrigins = parseAllowedOriginsEnv(process.env.CORS_ALLOWED_ORIGINS, {
+    rejectWildcard: isProduction,
+    strict: isProduction,
+  });
 
   return { isProduction, isTest, aiProvider, allowedOrigins, warnings, requestBodyLimit };
 }
@@ -226,16 +232,19 @@ export function createApp(options: CreateAppOptions = {}) {
         : `hopper-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
     res.setHeader('x-request-id', requestId);
 
-    const origin = req.headers.origin as string | undefined;
+    const rawOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+    const normalizedOrigin = rawOrigin ? normalizeOrigin(rawOrigin) : null;
+    if (rawOrigin) {
+      res.append('Vary', 'Origin');
+    }
     const allowed =
-      !!origin &&
-      (config.allowedOrigins.includes(origin) ||
+      !!normalizedOrigin &&
+      (config.allowedOrigins.includes(normalizedOrigin) ||
         (!config.isProduction &&
-          /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)));
+          /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalizedOrigin)));
 
-    if (allowed && origin) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
-      res.setHeader('Vary', 'Origin');
+    if (allowed && normalizedOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', normalizedOrigin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader(
         'Access-Control-Allow-Methods',
@@ -246,6 +255,9 @@ export function createApp(options: CreateAppOptions = {}) {
         'Content-Type, Authorization, X-Requested-With, Accept, x-hopper-org, x-workspace-id, x-request-id, x-github-event, x-github-delivery, x-hub-signature-256'
       );
       res.setHeader('Access-Control-Expose-Headers', 'x-request-id');
+      if (req.method === 'OPTIONS') {
+        res.setHeader('Access-Control-Max-Age', '600');
+      }
     }
 
     if (req.method === 'OPTIONS') {
@@ -469,7 +481,10 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.get('/', (req: Request, res: Response) => {
-    const frontendUrl = process.env.FRONTEND_URL || process.env.VERCEL_URL || 'http://localhost:5173';
+    const vercelOrigin = process.env.VERCEL_URL
+      ? `https://${process.env.VERCEL_URL.replace(/^https?:\/\//, '')}`
+      : undefined;
+    const frontendUrl = process.env.FRONTEND_URL || vercelOrigin || 'http://localhost:5173';
     // If opened directly in a browser (which includes text/html in the Accept header), redirect to the frontend landing page
     if (req.headers.accept?.includes('text/html')) {
       return res.redirect(frontendUrl);

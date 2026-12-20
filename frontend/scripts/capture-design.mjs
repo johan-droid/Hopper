@@ -1,6 +1,6 @@
 /**
  * One-off design capture: drives the real production build in Chromium and
- * writes screenshots to docs/design/screenshots/after.
+ * writes screenshots to frontend/test-results/screenshots/after.
  *
  * Every /api/** response is a Playwright fixture, so the images verify layout,
  * hierarchy, layering and overflow — not backend behaviour. Each capture also
@@ -10,7 +10,7 @@ import { chromium } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 
 const BASE = 'http://127.0.0.1:4173';
-const OUT = new URL('../../docs/design/screenshots/after/', import.meta.url).pathname;
+const OUT = new URL('../test-results/screenshots/after/', import.meta.url).pathname;
 
 const WORKSPACES = [
   {

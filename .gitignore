@@ -37,6 +37,10 @@ dist/
 coverage/
 frontend/test-results/
 
+# Generated ad-hoc screenshots (keep app assets and visual baselines)
+docs/screenshots/
+docs/design/screenshots/
+
 # Secret & credential files
 *.secret*
 *.credentials*

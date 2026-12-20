@@ -161,12 +161,30 @@ describe('GitHub Webhook Gateway & Auth', () => {
       });
       expect(preflight.status).toBe(204);
       expect(preflight.headers.get('access-control-allow-origin')).toBe('http://localhost:5173');
+      expect(preflight.headers.get('access-control-allow-credentials')).toBe('true');
+      expect(preflight.headers.get('access-control-max-age')).toBe('600');
+      expect(preflight.headers.get('vary')).toContain('Origin');
 
       const res = await fetch(`http://127.0.0.1:${port}/api/health`, {
         headers: { Origin: 'http://localhost:5173' },
       });
       expect(res.status).toBe(200);
       expect(res.headers.get('access-control-allow-origin')).toBe('http://localhost:5173');
+
+      const disallowed = await fetch(`http://127.0.0.1:${port}/api/health`, {
+        headers: { Origin: 'https://evil.example' },
+      });
+      expect(disallowed.status).toBe(200);
+      expect(disallowed.headers.get('access-control-allow-origin')).toBeNull();
+      expect(disallowed.headers.get('vary')).toContain('Origin');
+
+      const sessionRes = await fetch(`http://127.0.0.1:${port}/api/auth/session`, {
+        headers: { Origin: 'http://localhost:5173' },
+      });
+      const sessionVary = sessionRes.headers.get('vary') || '';
+      expect(sessionVary).toContain('Origin');
+      expect(sessionVary).toContain('Authorization');
+      expect(sessionVary).toContain('Cookie');
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

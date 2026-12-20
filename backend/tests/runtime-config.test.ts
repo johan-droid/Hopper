@@ -96,4 +96,37 @@ describe('Production runtime configuration', () => {
     });
     expect(() => validateRuntimeConfig()).toThrow(/SEC-003/);
   });
+
+  it('refuses wildcard and blank CORS_ALLOWED_ORIGINS in production', () => {
+    setProductionEnv({
+      AI_PROVIDER: 'groq',
+      GROQ_API_KEY: 'fixture-groq-provider-key',
+      CORS_ALLOWED_ORIGINS: '*',
+    });
+    expect(() => validateRuntimeConfig()).toThrow(/wildcard/i);
+
+    setProductionEnv({
+      AI_PROVIDER: 'groq',
+      GROQ_API_KEY: 'fixture-groq-provider-key',
+      CORS_ALLOWED_ORIGINS: 'https://app.hopper.example, *',
+    });
+    expect(() => validateRuntimeConfig()).toThrow(/wildcard/i);
+
+    setProductionEnv({
+      AI_PROVIDER: 'groq',
+      GROQ_API_KEY: 'fixture-groq-provider-key',
+      CORS_ALLOWED_ORIGINS: '   ,  ',
+    });
+    expect(() => validateRuntimeConfig()).toThrow(/CORS_ALLOWED_ORIGINS must be configured/i);
+  });
+
+  it('normalizes trailing slashes in CORS_ALLOWED_ORIGINS', () => {
+    setProductionEnv({
+      AI_PROVIDER: 'groq',
+      GROQ_API_KEY: 'fixture-groq-provider-key',
+      CORS_ALLOWED_ORIGINS: 'https://app.hopper.example/, https://admin.hopper.example',
+    });
+    const config = validateRuntimeConfig();
+    expect(config.allowedOrigins).toEqual(['https://app.hopper.example', 'https://admin.hopper.example']);
+  });
 });

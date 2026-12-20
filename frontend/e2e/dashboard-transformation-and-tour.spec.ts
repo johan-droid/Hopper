@@ -321,7 +321,7 @@ test.describe('dashboard transformation & interactive system tour', () => {
         .waitForFunction(() => document.querySelectorAll('.animate-pulse').length === 0, { timeout: 2500 })
         .catch(() => undefined);
       await page.waitForTimeout(200);
-      await page.screenshot({ path: `../docs/screenshots/dashboard-redesign/${slug}-desktop.png` });
+      await page.screenshot({ path: `test-results/screenshots/dashboard-redesign/${slug}-desktop.png` });
     }
 
     await page.setViewportSize({ width: 375, height: 812 });
@@ -338,7 +338,7 @@ test.describe('dashboard transformation & interactive system tour', () => {
         .waitForFunction(() => document.querySelectorAll('.animate-pulse').length === 0, { timeout: 2500 })
         .catch(() => undefined);
       await page.waitForTimeout(200);
-      await page.screenshot({ path: `../docs/screenshots/dashboard-redesign/${slug}-mobile.png` });
+      await page.screenshot({ path: `test-results/screenshots/dashboard-redesign/${slug}-mobile.png` });
     }
 
     expect(consoleErrors, 'Browser console errors on authenticated core routes').toEqual([]);

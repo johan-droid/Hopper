@@ -10,7 +10,7 @@ import sys
 import time
 from playwright.sync_api import sync_playwright
 
-SCREENSHOT_DIR = os.path.abspath('docs/screenshots')
+SCREENSHOT_DIR = os.path.abspath('frontend/test-results/screenshots')
 os.makedirs(SCREENSHOT_DIR, exist_ok=True)
 
 FRONTEND_URL = 'http://localhost:5173'

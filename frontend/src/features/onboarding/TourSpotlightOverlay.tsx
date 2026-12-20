@@ -296,11 +296,15 @@ export const TourSpotlightOverlay: React.FC = () => {
           r.bottom > 0 &&
           r.top < window.innerHeight;
         if (isVisibleInViewport) {
+          const top = Math.max(0, r.top - PADDING);
+          const left = Math.max(0, r.left - PADDING);
+          const right = Math.min(window.innerWidth, r.right + PADDING);
+          const bottom = Math.min(window.innerHeight, r.bottom + PADDING);
           setTargetRect({
-            top: Math.max(0, r.top - PADDING),
-            left: Math.max(0, r.left - PADDING),
-            width: r.width + PADDING * 2,
-            height: r.height + PADDING * 2,
+            top,
+            left,
+            width: Math.max(0, right - left),
+            height: Math.max(0, bottom - top),
           });
           return true;
         }

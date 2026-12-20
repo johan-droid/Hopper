@@ -586,7 +586,7 @@ export function createAuthRouter(
    */
   router.get('/session', optionalAuth(userProfileRepo), async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'private, no-store');
-    res.setHeader('Vary', 'Authorization, Cookie');
+    res.append('Vary', 'Authorization, Cookie');
 
     if (!req.user) {
       res.json({
@@ -624,7 +624,7 @@ export function createAuthRouter(
   router.get('/me', auth, async (req: Request, res: Response, next: NextFunction) => {
     try {
       res.setHeader('Cache-Control', 'private, no-store');
-      res.setHeader('Vary', 'Authorization, Cookie');
+      res.append('Vary', 'Authorization, Cookie');
       const payload = await buildSessionPayload(req);
       res.json(payload);
     } catch (err) {

@@ -97,8 +97,7 @@ The local development environment is 100% self-contained (requiring only Postgre
 > diagnosis surfaces. All API calls, workspace scoping, test suites and the
 > honest-unavailable pattern are preserved; no data is fabricated and no
 > animation dependency was added. See `docs/design/EXISTING_UI_AUDIT.md` §9,
-> `docs/design/HOPPER_DESIGN_SYSTEM.md` §2–§5, and the before/after captures in
-> `docs/design/screenshots/`.
+> `docs/design/HOPPER_DESIGN_SYSTEM.md` §2–§5 (historical documentation screenshots were removed to keep the repository compact; Playwright captures write to gitignored `frontend/test-results/screenshots/`).
 
 ---
 
