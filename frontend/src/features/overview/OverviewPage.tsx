@@ -14,7 +14,6 @@ import {
   EmptyState,
   ErrorState,
   InlineNotice,
-  MetricCard,
   PageHeader,
   SearchInput,
   Select,
@@ -24,7 +23,7 @@ import { AreaChart, StackedBand } from '../../components/ui/Chart';
 import { DataTable } from '../../components/ui/DataTable';
 import { SlidingPillGroup } from '../../components/ui/MotionPrimitives';
 import { bucketByDay } from '../../lib/filters';
-import { flakinessLabel, formatNumber, formatRelativeTime, shortSha } from '../../lib/format';
+import { flakinessLabel, formatDuration, formatNumber, formatRelativeTime, shortSha } from '../../lib/format';
 import { parseEnumParam, patchSearchParams } from '../../lib/url-state';
 import { ROUTES } from '../../lib/routes';
 import { describeApiFailure } from '../../lib/api-errors';
@@ -36,6 +35,14 @@ import {
 import { describeSyncHealth } from '../../lib/sync-health';
 import type { Tone } from '../../components/ui/primitives';
 import { computeHealthSummary, splitByWindow } from './health';
+import {
+  computeDelta,
+  dailySeries,
+  meanFailureDuration,
+  repoPulse,
+  topSignatures,
+} from './dashboard-data';
+import { HealthHero, KpiTile, RepoPulseCard, TopSignaturesCard } from './DashboardWidgets';
 import type { DiagnosisHistoryItem, WorkflowFailure } from '../../api/schema';
 import { GettingStartedChecklist } from '../onboarding/GettingStartedChecklist';
 import { ContextualHelp } from '../onboarding/ContextualHelp';
@@ -135,6 +142,15 @@ const OverviewPage: React.FC = () => {
 
   const loadingFeed = repositoriesQuery.isLoading || failureQueries.some((query) => query.isLoading);
 
+  const failuresByRepo = useMemo(() => {
+    const map = new Map<string, WorkflowFailure[]>();
+    failureQueries.forEach((query, index) => {
+      const repository = sampledRepos[index];
+      if (repository) map.set(repository.id, query.data?.failures ?? []);
+    });
+    return map;
+  }, [failureQueries, sampledRepos]);
+
   const diagnosisByFailure = useMemo(() => {
     const map = new Map<string, DiagnosisHistoryItem>();
     for (const diagnosis of diagnoses) {
@@ -166,6 +182,18 @@ const OverviewPage: React.FC = () => {
       value: bucket.count,
     }));
   }, [windowSplit]);
+
+  const dayStrip = useMemo(() => dailySeries(failures, windowDays), [failures, windowDays]);
+  const failureDelta = useMemo(
+    () => computeDelta(summary.recentCount, summary.previousCount),
+    [summary.recentCount, summary.previousCount]
+  );
+  const signatureRows = useMemo(() => topSignatures(diagnoses, 5), [diagnoses]);
+  const repoRows = useMemo(
+    () => repoPulse(sampledRepos, failuresByRepo, windowDays),
+    [sampledRepos, failuresByRepo, windowDays]
+  );
+  const meanDuration = useMemo(() => meanFailureDuration(recentFailures), [recentFailures]);
 
   const categorySegments = useMemo(() => {
     const total = diagnoses.length;
@@ -357,45 +385,64 @@ const OverviewPage: React.FC = () => {
         />
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Workspace metrics" data-tour="overview-health">
-        <MetricCard
+      <HealthHero
+        summary={summary}
+        windowDays={windowDays}
+        strip={dayStrip}
+        loading={loadingFeed || diagnosesQuery.isLoading}
+        delta={failureDelta}
+      />
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Workspace metrics">
+        <KpiTile
+          testId="kpi-recent-failures"
           stagger={0}
           label={`Recent failures (${windowDays}d)`}
           value={loadingFeed ? '…' : formatNumber(recentFailures.length)}
+          tone={recentFailures.length > 0 ? 'warning' : 'success'}
+          delta={loadingFeed ? undefined : failureDelta}
+          spark={dayStrip.map((point) => point.value)}
           hint={
             loadingFeed
               ? 'Loading failure feed'
               : `${activeRepositories} active of ${repositories.length} repositories`
           }
-          tone={recentFailures.length > 0 ? 'warning' : 'neutral'}
         />
-        <MetricCard
+        <KpiTile
+          testId="kpi-diagnosed-rate"
           stagger={1}
           label="Diagnosed rate"
-          value={diagnosesQuery.isLoading ? '…' : diagnosedRate === null ? undefined : `${diagnosedRate}%`}
-          unavailableReason={
-            !diagnosesQuery.isLoading && diagnosedRate === null ? 'No failures in this window.' : undefined
-          }
-          hint={
-            diagnosedRate === null
-              ? undefined
-              : `${matchedDiagnoses} of ${recentFailures.length} failures have a stored diagnosis`
+          value={
+            diagnosesQuery.isLoading ? '…' : diagnosedRate === null ? 'n/a' : `${diagnosedRate}%`
           }
           tone={diagnosedRate !== null && diagnosedRate < 100 ? 'warning' : 'neutral'}
+          hint={
+            diagnosedRate === null
+              ? 'No failures in this window.'
+              : `${matchedDiagnoses} of ${recentFailures.length} failures have a stored diagnosis`
+          }
         />
-        <MetricCard
+        <KpiTile
+          testId="kpi-flaky-signatures"
           stagger={2}
           label="Flaky signatures detected"
           value={diagnosesQuery.isLoading ? '…' : formatNumber(flakySignatureCount)}
-          hint={`${formatNumber(diagnoses.length)} stored diagnoses · score at or above 60`}
           tone={flakySignatureCount > 0 ? 'warning' : 'neutral'}
+          hint={`${formatNumber(diagnoses.length)} stored diagnoses · score at or above 60`}
         />
-        <MetricCard
+        <KpiTile
+          testId="kpi-sync-health"
           stagger={3}
           label="Repository sync health"
           value={syncStatusQuery.isLoading ? '…' : syncView.label}
-          hint={syncStatusQuery.isLoading ? 'Loading sync state' : syncLastLabel}
           tone={syncView.tone}
+          hint={
+            syncStatusQuery.isLoading
+              ? 'Loading sync state'
+              : meanDuration !== null
+                ? `${syncLastLabel} · mean failed run ${formatDuration(meanDuration)}`
+                : syncLastLabel
+          }
         />
       </div>
 
@@ -696,6 +743,21 @@ const OverviewPage: React.FC = () => {
             />
           )}
         </Card>
+      </div>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-12">
+        <TopSignaturesCard
+          rows={signatureRows}
+          loading={diagnosesQuery.isLoading}
+          className="lg:col-span-7"
+        />
+        <RepoPulseCard
+          rows={repoRows}
+          windowDays={windowDays}
+          note={samplingNote}
+          loading={repositoriesQuery.isLoading || failureQueries.some((query) => query.isLoading)}
+          className="lg:col-span-5"
+        />
       </div>
 
       <GettingStartedChecklist
