@@ -193,7 +193,7 @@ if [[ -n "${SESSION_COOKIE:-}" ]]; then
     -H "Origin: $WEB_BASE" \
     -H "Cookie: $SESSION_COOKIE" \
     -H "Content-Type: application/json" \
-    -d '{"rawLog":"Run npm test\nAuthorization: Bearer ghp_1234567890abcdef1234567890abcdef1234\nError: Cannot find module '\''./missing-config'\''\nProcess completed with exit code 1."}')
+    -d '{"rawLog":"Run npm test\nAuthorization: Bearer ghp_dummyToken\nError: Cannot find module '\''./missing-config'\''\nProcess completed with exit code 1."}')
   assert_status "POST /api/diagnose/adhoc succeeds with Origin" "200" "$code" "$TMP_DIR/diagnose.out"
 
   if jq -e '(.rootCause | type == "string") and (.suggestedFix | type == "string") and (.source | IN("ai","fallback","cache")) and (.evidence | type == "array") and (has("requestId"))' "$TMP_DIR/diagnose.out" >/dev/null 2>&1; then

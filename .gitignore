@@ -1,26 +1,44 @@
+# Dependencies
 node_modules/
 dist/
-.env
-.env.*
+
+# Environment files — block all .env files except the example
+.env*
 !.env.example
+
+# Logs
 *.log
 .DS_Store
+
+# Runtime
 .runtime/
-*.pem
-id_rsa
-id_ed25519
 .system_generated/
+
+# Private keys & certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+
+# Vercel local artifacts
+.vercel/
+
+# Backup & temporary files
 .env.backup
 .env.*.bak
-.env.local
-.vercel/
 .env*.bak
-*.key
-.vercel
-.env*
+
+# Next.js build output
 .next/
 *.tsbuildinfo
+
+# Coverage & test results
 coverage/
-docs/design/screenshots/after/
 frontend/test-results/
 
+# Secret & credential files
+*.secret*
+*.credentials*
+*.sql.bak
+*.dump

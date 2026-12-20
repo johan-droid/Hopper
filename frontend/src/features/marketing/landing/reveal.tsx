@@ -1,5 +1,6 @@
 'use client';
 
+
 import { useEffect, useState, type ReactNode } from 'react';
 import { useInViewOnce } from '../../../components/ui/motion';
 

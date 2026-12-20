@@ -13,6 +13,15 @@ const nextConfig = {
       'react-router-dom': './src/lib/router-compat.tsx',
     },
   },
+  // Enable JSX runtime configuration for Webpack
+  jsc: {
+    // Disable the namespace check that webpack doesn't support by default
+    transform: {
+      react: {
+        throwIfNamespace: false,
+      },
+    },
+  },
   async rewrites() {
     return [
       {
