@@ -162,4 +162,40 @@ test.describe('Auth & Dashboard tactile hyper-animation suite', () => {
     await page.keyboard.press('Escape');
     expect(errors).toEqual([]);
   });
+
+  test('Light-mode overview & sidebar pass axe contrast and clicking one nav item pulses only that item', async ({
+    page,
+    isMobile,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+    await page.addInitScript(() => {
+      localStorage.setItem('hopper.ui', JSON.stringify({ state: { theme: 'light' }, version: 0 }));
+    });
+    await setupMockApp(page, { onboardingComplete: true });
+    await page.goto('/app/overview');
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await waitForFiniteAnimations(page);
+
+    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+    expect(results.violations, 'axe violations on /app/overview (light)').toEqual([]);
+
+    if (!isMobile) {
+      const nav = page.locator('aside nav');
+      const sidebarBg = await page.locator('aside.hop-sidebar').evaluate(
+        (el) => getComputedStyle(el).backgroundColor
+      );
+      expect(sidebarBg).toBe('rgb(255, 255, 255)');
+
+      const targetLink = nav.getByRole('link', { name: 'Investigations' });
+      const otherLink = nav.getByRole('link', { name: 'Overview' });
+      await targetLink.dispatchEvent('pointerdown', { button: 0, pointerType: 'mouse' });
+      await expect(targetLink.locator('.hp-pulse-ring')).toHaveCount(1);
+      await expect(otherLink.locator('.hp-pulse-ring')).toHaveCount(0);
+    }
+
+    expect(errors).toEqual([]);
+  });
 });

@@ -194,7 +194,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
           origin="top-right"
           role="menu"
           ariaLabel="Theme preference"
-          className="hp-pop-in w-44 overflow-hidden py-1"
+          className="w-44 overflow-hidden py-1"
         >
           {THEME_OPTIONS.map((option) => {
             const active = theme === option.value;
@@ -209,7 +209,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
                   setTheme(option.value);
                   setThemeMenuOpen(false);
                 }}
-                className="flex w-full items-center justify-between px-3 py-2 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
+                className="hp-row-press flex w-full items-center justify-between px-3 py-2 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
               >
                 <span className="flex items-center gap-2">
                   <Icon className="h-3.5 w-3.5" aria-hidden />
@@ -254,7 +254,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
             onClick={() => setUserMenuOpen((open) => !open)}
             aria-haspopup="menu"
             aria-expanded={userMenuOpen}
-            className="flex h-8 items-center gap-2 rounded-md border border-hairline bg-raised/60 px-2 text-xs text-ink-secondary transition-colors duration-fast hover:border-ink-muted/50 hover:text-ink"
+            className="hp-press flex h-8 items-center gap-2 rounded-md border border-hairline bg-raised/60 px-2 text-xs text-ink-secondary transition-colors duration-fast hover:border-ink-muted/50 hover:text-ink"
           >
             {user?.avatar_url || user?.avatarUrl ? (
               <img
@@ -279,7 +279,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
             origin="top-right"
             role="menu"
             ariaLabel="Account menu"
-            className="hp-pop-in w-60 overflow-hidden py-1"
+            className="w-60 overflow-hidden py-1"
           >
             <div className="border-b border-hairline px-3 py-2">
               <p className="truncate text-xs font-medium text-ink">
@@ -296,7 +296,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
             <button
               type="button"
               role="menuitem"
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
+              className="hp-row-press flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
               onClick={() => {
                 setUserMenuOpen(false);
                 void handleSyncGitHub();
@@ -308,7 +308,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
             <button
               type="button"
               role="menuitem"
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
+              className="hp-row-press flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
               onClick={() => {
                 setUserMenuOpen(false);
                 navigate(ROUTES.settings);
@@ -320,7 +320,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
             <button
               type="button"
               role="menuitem"
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
+              className="hp-row-press flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
               onClick={() => {
                 setUserMenuOpen(false);
                 setCommandPaletteOpen(true);
@@ -332,7 +332,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
             <button
               type="button"
               role="menuitem"
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
+              className="hp-row-press flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
               onClick={() => {
                 setUserMenuOpen(false);
                 startTour(GUIDANCE_IDS.workspaceTour, { isManual: true, startAt: 0 });
@@ -344,7 +344,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
             <button
               type="button"
               role="menuitem"
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
+              className="hp-row-press flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-ink-secondary transition-colors duration-instant hover:bg-overlay hover:text-ink"
               onClick={() => {
                 setUserMenuOpen(false);
                 setHelpOpen(true);
@@ -356,7 +356,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
             <button
               type="button"
               role="menuitem"
-              className="flex w-full items-center gap-2 border-t border-hairline px-3 py-2 text-left text-xs text-danger transition-colors duration-instant hover:bg-overlay"
+              className="hp-row-press flex w-full items-center gap-2 border-t border-hairline px-3 py-2 text-left text-xs text-danger transition-colors duration-instant hover:bg-overlay"
               onClick={handleSignOut}
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden />

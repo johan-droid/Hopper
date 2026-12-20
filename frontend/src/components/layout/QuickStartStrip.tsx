@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -35,6 +35,15 @@ export const QuickStartStrip: React.FC = () => {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncReauth, setSyncReauth] = useState(false);
   const [collapsing, setCollapsing] = useState(false);
+  const dismissTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (dismissTimerRef.current !== null) {
+        window.clearTimeout(dismissTimerRef.current);
+      }
+    };
+  }, []);
 
   const repositoryCount = repositoriesQuery.data?.repositories.length ?? 0;
   const diagnosisCount = diagnosesQuery.data?.diagnoses.length ?? 0;
@@ -84,7 +93,11 @@ export const QuickStartStrip: React.FC = () => {
       return;
     }
     setCollapsing(true);
-    window.setTimeout(() => {
+    if (dismissTimerRef.current !== null) {
+      window.clearTimeout(dismissTimerRef.current);
+    }
+    dismissTimerRef.current = window.setTimeout(() => {
+      dismissTimerRef.current = null;
       dismissChecklist();
     }, 220);
   };
@@ -149,14 +162,14 @@ export const QuickStartStrip: React.FC = () => {
             {progress.githubState === 'reauth_required' || syncReauth ? (
               <Link
                 to={ROUTES.login}
-                className="inline-flex h-7 items-center rounded-md border border-hairline-strong bg-raised px-2.5 text-[11px] font-medium text-ink hover:bg-overlay"
+                className="hp-press inline-flex h-7 items-center rounded-md border border-hairline-strong bg-raised px-2.5 text-[11px] font-medium text-ink hover:bg-overlay"
               >
                 Reconnect GitHub
               </Link>
             ) : progress.githubComplete ? (
               <Link
                 to={ROUTES.repositories}
-                className="inline-flex h-7 items-center rounded-md border border-hairline bg-raised px-2.5 text-[11px] font-medium text-ink-secondary hover:bg-overlay hover:text-ink"
+                className="hp-press inline-flex h-7 items-center rounded-md border border-hairline bg-raised px-2.5 text-[11px] font-medium text-ink-secondary hover:bg-overlay hover:text-ink"
               >
                 View repositories
               </Link>
@@ -175,7 +188,7 @@ export const QuickStartStrip: React.FC = () => {
             {!progress.githubComplete && progress.githubState !== 'reauth_required' && !syncReauth ? (
               <Link
                 to={ROUTES.integrations}
-                className="text-[10px] text-ink-muted hover:text-ink hover:underline"
+                className="hp-press rounded px-1 py-0.5 text-[10px] text-ink-muted hover:text-ink hover:underline"
               >
                 Manage install
               </Link>
@@ -211,7 +224,7 @@ export const QuickStartStrip: React.FC = () => {
             {progress.diagnosisComplete ? (
               <Link
                 to={ROUTES.diagnoses}
-                className="text-[10px] text-ink-muted hover:text-ink hover:underline"
+                className="hp-press rounded px-1 py-0.5 text-[10px] text-ink-muted hover:text-ink hover:underline"
               >
                 Diagnosis history
               </Link>

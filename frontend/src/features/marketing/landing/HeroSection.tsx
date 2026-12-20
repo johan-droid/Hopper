@@ -2,9 +2,11 @@
 
 import { ArrowRight } from 'lucide-react';
 import { ROUTES } from '../../../lib/routes';
+import { useSession } from '../../auth/useSession';
 import { InteractiveInspectorPreview } from './InteractiveInspectorPreview';
 
 export function HeroSection() {
+  const { isAuthenticated } = useSession();
   return (
     <section
       id="top"
@@ -35,15 +37,15 @@ export function HeroSection() {
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <a
-              href={ROUTES.login}
-              className="h-11 px-6 rounded-xl bg-[var(--lp-accent)] text-[var(--lp-accent-fg)] hover:bg-[var(--lp-accent-hover)] font-semibold text-sm inline-flex items-center gap-2 transition-colors duration-150"
+              href={isAuthenticated ? ROUTES.overview : ROUTES.login}
+              className="hp-press h-11 px-6 rounded-xl bg-[var(--lp-accent)] text-[var(--lp-accent-fg)] hover:bg-[var(--lp-accent-hover)] font-semibold text-sm inline-flex items-center gap-2"
             >
-              <span>Connect GitHub</span>
+              <span>{isAuthenticated ? 'Open Dashboard' : 'Connect GitHub'}</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </a>
             <a
               href="#inspector-preview"
-              className="h-11 px-6 rounded-xl border border-[var(--lp-border)] bg-[var(--lp-surface)] hover:border-[var(--lp-border-strong)] font-medium text-sm text-[var(--lp-text)] inline-flex items-center transition-colors duration-150"
+              className="hp-press h-11 px-6 rounded-xl border border-[var(--lp-border)] bg-[var(--lp-surface)] hover:border-[var(--lp-border-strong)] font-medium text-sm text-[var(--lp-text)] inline-flex items-center"
             >
               Try Live Preview
             </a>

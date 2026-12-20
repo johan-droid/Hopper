@@ -62,7 +62,7 @@ test.describe('public routes', () => {
     const surface = () =>
       root.evaluate((el) => getComputedStyle(el).backgroundColor);
 
-    await page.getByRole('button', { name: /switch to white theme/i }).click();
+    await page.getByRole('button', { name: 'Toggle theme' }).click();
     await expect(root).toHaveAttribute('data-theme', 'light');
     await expect.poll(surface).toBe('rgb(250, 250, 250)');
 
@@ -73,7 +73,7 @@ test.describe('public routes', () => {
     await page.reload();
     await expect(root).toHaveAttribute('data-theme', 'light');
 
-    await page.getByRole('button', { name: /switch to black theme/i }).click();
+    await page.getByRole('button', { name: 'Toggle theme' }).click();
     await expect(root).toHaveAttribute('data-theme', 'dark');
   });
 
@@ -117,7 +117,7 @@ test.describe('public routes', () => {
 
     await page.goto('/login');
     await expect(page.locator('[data-auth-state]')).toHaveAttribute('data-theme', 'light');
-    await expect(page.getByRole('button', { name: /switch to black theme/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Toggle theme' })).toBeVisible();
 
     expect(errors.filter((text) => /#418|hydrat|did not match/i.test(text))).toEqual([]);
   });
@@ -147,7 +147,7 @@ test.describe('public routes', () => {
   test('theme toggle switches instantly under reduced motion', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/login');
-    await page.getByRole('button', { name: /switch to white theme/i }).click();
+    await page.getByRole('button', { name: 'Toggle theme' }).click();
     await expect(page.locator('[data-auth-state]')).toHaveAttribute('data-theme', 'light');
   });
 

@@ -23,6 +23,7 @@ import { ROUTES } from '../../lib/routes';
 import { GithubIcon } from '../../components/ui/primitives';
 import { TactileButton } from '../../components/ui/MotionPrimitives';
 import { HopperBadge } from '../marketing/brand';
+import { ThemeToggle } from '../marketing/ThemeToggle';
 import { AuthPipelinePreview } from './AuthPipelinePreview';
 
 export const LoginPage: React.FC = () => {
@@ -152,6 +153,7 @@ export const LoginPage: React.FC = () => {
             <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Back to Hopper</span>
           </Link>
+          <ThemeToggle />
         </header>
 
         <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-10">

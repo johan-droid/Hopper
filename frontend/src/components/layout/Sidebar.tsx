@@ -29,6 +29,74 @@ import {
   X,
 } from 'lucide-react';
 
+interface SidebarNavItemProps {
+  to: string;
+  end?: boolean;
+  label: string;
+  icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+  isUtilityGroup: boolean;
+  collapsed: boolean;
+  onCloseMobile: () => void;
+}
+
+const SidebarNavItem: React.FC<SidebarNavItemProps> = ({
+  to,
+  end,
+  label,
+  icon: Icon,
+  isUtilityGroup,
+  collapsed,
+  onCloseMobile,
+}) => {
+  const { pulses, triggerPulse, removePulse } = useClickPulse();
+
+  return (
+    <li>
+      <NavLink
+        to={to}
+        end={end}
+        data-tour={to === ROUTES.investigations ? 'nav-investigations' : undefined}
+        onPointerDown={triggerPulse}
+        onClick={onCloseMobile}
+        title={collapsed ? label : undefined}
+        className={({ isActive }) =>
+          cn(
+            'hp-press group relative z-10 flex items-center gap-2.5 rounded-md px-2.5 text-xs',
+            isUtilityGroup ? 'py-1.5' : 'py-2',
+            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--hp-accent)]',
+            isActive
+              ? 'font-semibold text-ink'
+              : 'text-ink-secondary hover:bg-overlay/60 hover:text-ink'
+          )
+        }
+      >
+        {({ isActive }) => (
+          <>
+            <ClickPulseOverlay pulses={pulses} onDone={removePulse} />
+            <Icon
+              className={cn(
+                'h-4 w-4 shrink-0 transition-colors duration-fast ease-standard',
+                isActive ? 'text-accent' : 'text-ink-muted group-hover:text-ink-secondary'
+              )}
+              aria-hidden
+            />
+            <span
+              className={cn(
+                'truncate whitespace-nowrap transition-[opacity,transform] duration-fast ease-standard',
+                collapsed
+                  ? 'md:pointer-events-none md:w-0 md:-translate-x-1 md:overflow-hidden md:opacity-0'
+                  : 'translate-x-0 opacity-100'
+              )}
+            >
+              {label}
+            </span>
+          </>
+        )}
+      </NavLink>
+    </li>
+  );
+};
+
 export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void }> = ({
   mobileOpen,
   onCloseMobile,
@@ -37,7 +105,6 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
   const collapsed = useUiStore((state) => state.sidebarCollapsed);
   const toggleSidebar = useUiStore((state) => state.toggleSidebar);
   const openFeedbackModal = useUiStore((state) => state.openFeedbackModal);
-  const { pulses: navPulses, triggerPulse: triggerNavPulse, removePulse: removeNavPulse } = useClickPulse();
   const { pulses: wsPulses, triggerPulse: triggerWsPulse, removePulse: removeWsPulse } = useClickPulse();
   const { startTour } = useOnboarding();
   const { workspace, workspaces, setWorkspaceId, loading, profile, switchError } = useWorkspace();
@@ -187,7 +254,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                 Hopper
               </span>
               <span className="block truncate font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-ink-muted">
-                Field guide
+                CI Diagnostics
               </span>
             </span>
           </NavLink>
@@ -307,7 +374,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                 origin="top-left"
                 role="listbox"
                 ariaLabel="Workspaces"
-                className="hp-pop-in w-60 py-1"
+                className="w-60 py-1"
               >
                 <div className="border-b border-hairline px-3 pb-1.5 pt-1 text-[10px] font-medium text-ink-muted">
                   Switch workspace
@@ -355,7 +422,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                       setWsNameTouched(false);
                       setCreateOpen(true);
                     }}
-                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-accent transition-colors duration-instant hover:bg-overlay"
+                    className="hp-row-press flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-accent transition-colors duration-instant hover:bg-overlay"
                   >
                     <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden />
                     <span>New workspace</span>
@@ -509,63 +576,25 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                   collapsed && 'md:h-0 md:mb-0 md:overflow-hidden md:opacity-0'
                 )}
               >
-                <span aria-hidden className="inline-block h-1.5 w-1.5 shrink-0 bg-lh-lime" />
+                <span aria-hidden className="inline-block h-1.5 w-1.5 shrink-0 rounded-sm bg-accent" />
                 <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-ink-muted">
                   {group.label}
                 </span>
                 <span aria-hidden className="hop-field-rule h-px flex-1 opacity-70" />
               </div>
               <ul className="space-y-0.5">
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <li key={item.to}>
-                      <NavLink
-                        to={item.to}
-                        end={item.end}
-                        data-tour={item.to === ROUTES.investigations ? 'nav-investigations' : undefined}
-                        onPointerDown={triggerNavPulse}
-                        onClick={onCloseMobile}
-                        title={collapsed ? item.label : undefined}
-                        className={({ isActive }) =>
-                          cn(
-                            'hp-press group relative z-10 flex items-center gap-2.5 rounded-md px-2.5 text-xs',
-                            isUtilityGroup ? 'py-1.5' : 'py-2',
-                            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--hp-accent)]',
-                            isActive
-                              ? 'font-semibold text-ink'
-                              : 'text-ink-secondary hover:bg-overlay/60 hover:text-ink'
-                          )
-                        }
-                      >
-                        {({ isActive }) => (
-                          <>
-                            <ClickPulseOverlay pulses={navPulses} onDone={removeNavPulse} />
-                            <Icon
-                              className={cn(
-                                'h-4 w-4 shrink-0 transition-colors duration-fast ease-standard',
-                                isActive
-                                  ? 'text-lh-lime'
-                                  : 'text-ink-muted group-hover:text-ink-secondary'
-                              )}
-                              aria-hidden
-                            />
-                            <span
-                              className={cn(
-                                'truncate whitespace-nowrap transition-[opacity,transform] duration-fast ease-standard',
-                                collapsed
-                                  ? 'md:pointer-events-none md:w-0 md:-translate-x-1 md:overflow-hidden md:opacity-0'
-                                  : 'translate-x-0 opacity-100'
-                              )}
-                            >
-                              {item.label}
-                            </span>
-                          </>
-                        )}
-                      </NavLink>
-                    </li>
-                  );
-                })}
+                {group.items.map((item) => (
+                  <SidebarNavItem
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    label={item.label}
+                    icon={item.icon}
+                    isUtilityGroup={isUtilityGroup}
+                    collapsed={collapsed}
+                    onCloseMobile={onCloseMobile}
+                  />
+                ))}
               </ul>
             </div>
             );
@@ -581,7 +610,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
               onCloseMobile();
               startTour(GUIDANCE_IDS.workspaceTour, { isManual: true, startAt: 0 });
             }}
-            className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-xs text-ink-secondary transition-colors hover:bg-overlay/60 hover:text-ink"
+            className="hp-press flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-xs text-ink-secondary transition-colors hover:bg-overlay/60 hover:text-ink"
           >
             <Compass className="h-4 w-4 shrink-0 text-accent" aria-hidden />
             <span className={cn('truncate', collapsed && 'md:sr-only')}>Guided Tour</span>
@@ -593,7 +622,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
               onCloseMobile();
               openFeedbackModal('bug_report');
             }}
-            className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-xs text-ink-secondary transition-colors hover:bg-overlay/60 hover:text-ink"
+            className="hp-press flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-xs text-ink-secondary transition-colors hover:bg-overlay/60 hover:text-ink"
           >
             <MessageSquarePlus className="h-4 w-4 shrink-0 text-accent" aria-hidden />
             <span className={cn('truncate', collapsed && 'md:sr-only')}>Send Feedback</span>
@@ -605,7 +634,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
               onClick={onCloseMobile}
               className={({ isActive }) =>
                 cn(
-                  'flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-xs transition-colors',
+                  'hp-press flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-xs transition-colors',
                   isActive
                     ? 'hop-nav-active font-semibold text-ink'
                     : 'text-ink-secondary hover:bg-overlay/60 hover:text-ink'
@@ -625,8 +654,8 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
           )}
         >
           <span className="flex items-center gap-1.5">
-            <span aria-hidden className="h-1.5 w-1.5 bg-lh-lime" />
-            Hopper Field Guide
+            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />
+            Hopper
           </span>
           <span className="rounded-sm border border-hairline bg-overlay/60 px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
             ⌘K

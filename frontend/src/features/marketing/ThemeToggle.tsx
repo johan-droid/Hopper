@@ -1,22 +1,26 @@
 'use client';
 
-
 import { useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { Monitor, Moon, Sun } from 'lucide-react';
 import { useUiStore } from '../../store/useAppStore';
 import { useResolvedTheme } from '../../lib/theme';
+import { ClickPulseOverlay, useClickPulse } from '../../components/ui/MotionPrimitives';
 
 /**
- * The paper/forest theme control shared by the landing navigation and the auth
- * gateway. The reveal origin is written to the document root so the View
- * Transition in landing.css can read it without a React-managed style.
+ * Sleek theme control shared by the auth gateway and public views.
+ * Writes the circular View Transition origin to the document root so the reveal
+ * animation in motion.css expands from the button without React-managed styles.
  */
 export function ThemeToggle() {
   const setTheme = useUiStore((state) => state.setTheme);
   const preference = useUiStore((state) => state.theme);
   const resolvedTheme = useResolvedTheme();
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const { pulses: togglePulses, triggerPulse: triggerTogglePulse, removePulse: removeTogglePulse } =
+    useClickPulse();
+  const { pulses: sysPulses, triggerPulse: triggerSysPulse, removePulse: removeSysPulse } =
+    useClickPulse();
   const isDark = resolvedTheme === 'dark';
 
   const toggleTheme = () => {
@@ -46,31 +50,39 @@ export function ThemeToggle() {
   };
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-1.5">
       <button
         ref={buttonRef}
         type="button"
+        onPointerDown={triggerTogglePulse}
         onClick={toggleTheme}
-        aria-label={isDark ? 'Switch to white theme' : 'Switch to black theme'}
-        className="inline-flex h-9 items-center justify-center gap-2 rounded-[3px] border border-hairline px-2 text-xs font-medium text-ink-secondary transition-colors duration-fast ease-standard hover:border-accent/50 hover:text-ink sm:px-3"
+        aria-label="Toggle theme"
+        aria-pressed={isDark}
+        title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+        className="hp-press inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-text-secondary)] hover:border-[var(--hp-border-strong)] hover:text-[var(--hp-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hp-accent)]"
       >
+        <ClickPulseOverlay pulses={togglePulses} onDone={removeTogglePulse} />
         {isDark ? (
-          <Sun className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <Sun key="sun" className="hp-icon-pop h-4 w-4 shrink-0" aria-hidden="true" />
         ) : (
-          <Moon className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <Moon key="moon" className="hp-icon-pop h-4 w-4 shrink-0" aria-hidden="true" />
         )}
-        <span className="hidden sm:inline">{isDark ? 'White theme' : 'Black theme'}</span>
       </button>
       <button
         type="button"
         aria-label="Use system theme"
         aria-pressed={preference === 'system'}
+        title="Follow system theme"
+        onPointerDown={triggerSysPulse}
         onClick={() => setTheme('system')}
-        className={`inline-flex h-9 items-center justify-center gap-2 rounded-[3px] border border-hairline px-2 text-xs font-medium text-ink-secondary transition-colors duration-fast ease-standard hover:border-accent/50 hover:text-ink sm:px-3 ${
-          preference === 'system' ? 'bg-accent/10 text-ink' : ''
+        className={`hp-press inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hp-accent)] ${
+          preference === 'system'
+            ? 'border-[var(--hp-accent-border)] bg-[var(--hp-accent-soft)] text-[var(--hp-text)]'
+            : 'border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-text-secondary)] hover:border-[var(--hp-border-strong)] hover:text-[var(--hp-text)]'
         }`}
       >
-        <Monitor className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <ClickPulseOverlay pulses={sysPulses} onDone={removeSysPulse} />
+        <Monitor className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span className="hidden sm:inline">System</span>
       </button>
     </div>

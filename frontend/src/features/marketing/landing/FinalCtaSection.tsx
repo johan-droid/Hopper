@@ -29,14 +29,14 @@ export function FinalCtaSection() {
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <a
               href={isAuthenticated ? ROUTES.overview : ROUTES.login}
-              className="inline-flex h-11 items-center gap-2 rounded-xl bg-[var(--lp-accent)] px-6 text-sm font-semibold text-[var(--lp-accent-fg)] transition-colors duration-150 hover:bg-[var(--lp-accent-hover)]"
+              className="hp-press inline-flex h-11 items-center gap-2 rounded-xl bg-[var(--lp-accent)] px-6 text-sm font-semibold text-[var(--lp-accent-fg)] hover:bg-[var(--lp-accent-hover)]"
             >
               <span>{isAuthenticated ? 'Open Dashboard' : 'Get started with GitHub'}</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </a>
             <a
               href={isAuthenticated ? ROUTES.investigations : ROUTES.login}
-              className="inline-flex h-11 items-center rounded-xl border border-[var(--lp-border)] bg-[var(--lp-surface)] px-6 text-sm font-medium text-[var(--lp-text)] transition-colors duration-150 hover:border-[var(--lp-border-strong)]"
+              className="hp-press inline-flex h-11 items-center rounded-xl border border-[var(--lp-border)] bg-[var(--lp-surface)] px-6 text-sm font-medium text-[var(--lp-text)] hover:border-[var(--lp-border-strong)]"
             >
               Open Log Sandbox
             </a>

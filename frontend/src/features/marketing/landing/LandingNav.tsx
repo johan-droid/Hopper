@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Menu, Moon, Sun, X } from 'lucide-react';
+import { ClickPulseOverlay, useClickPulse } from '../../../components/ui/MotionPrimitives';
 import { HopperBadge } from '../brand';
 import { ROUTES } from '../../../lib/routes';
 import { useResolvedTheme } from '../../../lib/theme';
@@ -24,6 +25,8 @@ export function LandingNav() {
   const setTheme = useUiStore((state) => state.setTheme);
   const resolvedTheme = useResolvedTheme();
   const isDark = resolvedTheme === 'dark';
+  const { pulses: themePulses, triggerPulse: triggerThemePulse, removePulse: removeThemePulse } =
+    useClickPulse();
 
   const toggleTheme = () => {
     const next = isDark ? 'light' : 'dark';
@@ -106,15 +109,17 @@ export function LandingNav() {
           <button
             ref={themeBtnRef}
             type="button"
+            onPointerDown={triggerThemePulse}
             onClick={toggleTheme}
             aria-label="Toggle theme"
             aria-pressed={isDark}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--lp-border)] bg-[var(--lp-surface)] text-[var(--lp-text-secondary)] transition-colors duration-150 hover:border-[var(--lp-border-strong)] hover:text-[var(--lp-text)]"
+            className="hp-press inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--lp-border)] bg-[var(--lp-surface)] text-[var(--lp-text-secondary)] hover:border-[var(--lp-border-strong)] hover:text-[var(--lp-text)]"
           >
+            <ClickPulseOverlay pulses={themePulses} onDone={removeThemePulse} />
             {isDark ? (
-              <Sun className="h-4 w-4" aria-hidden="true" />
+              <Sun key="sun" className="hp-icon-pop h-4 w-4" aria-hidden="true" />
             ) : (
-              <Moon className="h-4 w-4" aria-hidden="true" />
+              <Moon key="moon" className="hp-icon-pop h-4 w-4" aria-hidden="true" />
             )}
           </button>
 
@@ -122,7 +127,7 @@ export function LandingNav() {
             {isAuthenticated ? (
               <a
                 href={ROUTES.overview}
-                className="inline-flex h-9 items-center justify-center rounded-lg bg-[var(--lp-accent)] px-4 text-sm font-semibold text-[var(--lp-accent-fg)] transition-colors duration-150 hover:bg-[var(--lp-accent-hover)] whitespace-nowrap"
+                className="hp-press inline-flex h-9 items-center justify-center rounded-lg bg-[var(--lp-accent)] px-4 text-sm font-semibold text-[var(--lp-accent-fg)] hover:bg-[var(--lp-accent-hover)] whitespace-nowrap"
               >
                 Open Dashboard
               </a>
@@ -130,13 +135,13 @@ export function LandingNav() {
               <>
                 <a
                   href={ROUTES.login}
-                  className="inline-flex h-9 items-center justify-center rounded-lg px-3 py-2 text-sm font-medium text-[var(--lp-text-secondary)] transition-colors duration-150 hover:text-[var(--lp-text)] whitespace-nowrap"
+                  className="hp-press inline-flex h-9 items-center justify-center rounded-lg px-3 py-2 text-sm font-medium text-[var(--lp-text-secondary)] hover:text-[var(--lp-text)] whitespace-nowrap"
                 >
                   Sign in
                 </a>
                 <a
                   href={ROUTES.login}
-                  className="inline-flex h-9 items-center justify-center rounded-lg bg-[var(--lp-accent)] px-4 text-sm font-semibold text-[var(--lp-accent-fg)] transition-colors duration-150 hover:bg-[var(--lp-accent-hover)] whitespace-nowrap"
+                  className="hp-press inline-flex h-9 items-center justify-center rounded-lg bg-[var(--lp-accent)] px-4 text-sm font-semibold text-[var(--lp-accent-fg)] hover:bg-[var(--lp-accent-hover)] whitespace-nowrap"
                 >
                   Get Started
                 </a>
@@ -151,7 +156,7 @@ export function LandingNav() {
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={menuOpen}
             aria-controls="mobile-menu"
-            className="inline-flex md:hidden h-9 w-9 items-center justify-center rounded-lg border border-[var(--lp-border)] bg-[var(--lp-surface)] text-[var(--lp-text)] transition-colors duration-150 hover:border-[var(--lp-border-strong)]"
+            className="hp-press inline-flex md:hidden h-9 w-9 items-center justify-center rounded-lg border border-[var(--lp-border)] bg-[var(--lp-surface)] text-[var(--lp-text)] hover:border-[var(--lp-border-strong)]"
           >
             {menuOpen ? (
               <X className="h-4 w-4" aria-hidden="true" />

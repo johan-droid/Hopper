@@ -14,7 +14,7 @@ export default function LandingPage() {
 
   return (
     <div
-      className="hop-landing lp-root min-h-screen w-full overflow-x-clip bg-[var(--lp-bg)] text-[var(--lp-text)] antialiased"
+      className="lp-root min-h-screen w-full overflow-x-clip bg-[var(--lp-bg)] text-[var(--lp-text)] antialiased"
       data-theme={resolvedTheme}
     >
       <a href="#main-content" className="lp-skip-link">

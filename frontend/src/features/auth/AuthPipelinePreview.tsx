@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, type KeyboardEvent } from 'react';
+import React, { useLayoutEffect, useState, type KeyboardEvent } from 'react';
 import { Lock, ShieldCheck, Layers } from 'lucide-react';
-import { SlidingPillGroup } from '../../components/ui/MotionPrimitives';
+import { ClickPulseOverlay, SlidingPillGroup, useClickPulse } from '../../components/ui/MotionPrimitives';
 
 interface StagePreset {
   id: 'hmac' | 'scrub' | 'diagnose';
@@ -61,9 +61,45 @@ const TRUST_PILLS = [
   { icon: Layers, label: 'Workspace-Scoped Isolation' },
 ] as const;
 
+const StageTab: React.FC<{
+  stage: StagePreset;
+  selected: boolean;
+  pillMeasured: boolean;
+  onSelect: () => void;
+  onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => void;
+}> = ({ stage, selected, pillMeasured, onSelect, onKeyDown }) => {
+  const { pulses, triggerPulse, removePulse } = useClickPulse();
+  return (
+    <button
+      id={`auth-stage-tab-${stage.id}`}
+      type="button"
+      role="tab"
+      aria-selected={selected}
+      aria-controls={`auth-stage-panel-${stage.id}`}
+      tabIndex={selected ? 0 : -1}
+      onPointerDown={triggerPulse}
+      onClick={onSelect}
+      onKeyDown={onKeyDown}
+      className={`hp-press rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hp-accent)] ${
+        selected
+          ? `text-[var(--hp-accent-fg)] ${pillMeasured ? '' : 'bg-[var(--hp-accent)]'}`
+          : 'text-[var(--hp-text-secondary)] hover:text-[var(--hp-text)]'
+      }`}
+    >
+      <ClickPulseOverlay pulses={pulses} onDone={removePulse} />
+      {stage.tabLabel}
+    </button>
+  );
+};
+
 export const AuthPipelinePreview: React.FC = () => {
   const [activeId, setActiveId] = useState<StagePreset['id']>('hmac');
+  const [pillMeasured, setPillMeasured] = useState(false);
   const activeStage = PIPELINE_STAGES.find((stage) => stage.id === activeId) ?? PIPELINE_STAGES[0];
+
+  useLayoutEffect(() => {
+    setPillMeasured(true);
+  }, []);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const count = PIPELINE_STAGES.length;
@@ -101,29 +137,16 @@ export const AuthPipelinePreview: React.FC = () => {
         className="inline-flex flex-wrap gap-1 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-elevated)] p-1"
       >
         <div role="tablist" aria-label="Pipeline preview stages" className="relative z-10 flex flex-wrap gap-1">
-          {PIPELINE_STAGES.map((stage, index) => {
-            const selected = stage.id === activeId;
-            return (
-              <button
-                key={stage.id}
-                id={`auth-stage-tab-${stage.id}`}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                aria-controls={`auth-stage-panel-${stage.id}`}
-                tabIndex={selected ? 0 : -1}
-                onClick={() => setActiveId(stage.id)}
-                onKeyDown={(e) => handleKeyDown(e, index)}
-                className={`hp-press rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hp-accent)] ${
-                  selected
-                    ? 'text-[var(--hp-accent-fg)]'
-                    : 'text-[var(--hp-text-secondary)] hover:text-[var(--hp-text)]'
-                }`}
-              >
-                {stage.tabLabel}
-              </button>
-            );
-          })}
+          {PIPELINE_STAGES.map((stage, index) => (
+            <StageTab
+              key={stage.id}
+              stage={stage}
+              selected={stage.id === activeId}
+              pillMeasured={pillMeasured}
+              onSelect={() => setActiveId(stage.id)}
+              onKeyDown={(e) => handleKeyDown(e, index)}
+            />
+          ))}
         </div>
       </SlidingPillGroup>
 

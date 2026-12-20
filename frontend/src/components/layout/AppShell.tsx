@@ -53,7 +53,7 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
             <div className="mx-auto flex w-full max-w-[1560px] flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
               <span className="inline-flex items-center gap-2">
                 <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />
-                Hopper field guide: CI failure diagnosis
+                Hopper: CI failure diagnosis
               </span>
               <span className="text-ink-faint">
                 Signed webhooks · Scrubbed logs · SHA-256 signatures

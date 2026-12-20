@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, Copy, FileText, ShieldCheck } from 'lucide-react';
+import { ClickPulseOverlay, SlidingPillGroup, useClickPulse } from '../../../components/ui/MotionPrimitives';
 import { INSPECTOR_PRESETS, type InspectorPreset } from './landing-presets';
 
 type CopyKind = 'prompt' | 'markdown';
@@ -34,8 +35,17 @@ export function InteractiveInspectorPreview() {
     state: 'idle',
     message: '',
   });
+  const [pillMeasured, setPillMeasured] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const { pulses: promptPulses, triggerPulse: triggerPromptPulse, removePulse: removePromptPulse } =
+    useClickPulse();
+  const { pulses: mdPulses, triggerPulse: triggerMdPulse, removePulse: removeMdPulse } =
+    useClickPulse();
+
+  useLayoutEffect(() => {
+    setPillMeasured(true);
+  }, []);
 
   const activePreset =
     INSPECTOR_PRESETS.find((preset) => preset.id === activeId) ?? INSPECTOR_PRESETS[0];
@@ -100,46 +110,54 @@ export function InteractiveInspectorPreview() {
             </span>
           </div>
 
-          <div
-            role="tablist"
-            aria-label="CI failure preset examples"
-            className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--lp-border)] bg-[var(--lp-surface)] p-1"
+          <SlidingPillGroup
+            activeKey={activePreset.id}
+            orientation="horizontal"
+            pillClassName="rounded-md bg-[var(--lp-elevated)] shadow-sm ring-1 ring-[var(--lp-border-strong)]"
+            className="rounded-lg border border-[var(--lp-border)] bg-[var(--lp-surface)] p-1"
           >
-            {INSPECTOR_PRESETS.map((preset, index) => {
-              const isSelected = preset.id === activePreset.id;
-              return (
-                <button
-                  key={preset.id}
-                  ref={(el) => {
-                    tabRefs.current[index] = el;
-                  }}
-                  id={`inspector-tab-${preset.id}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  aria-controls={`inspector-panel-${preset.id}`}
-                  tabIndex={isSelected ? 0 : -1}
-                  onClick={() => setActiveId(preset.id)}
-                  onKeyDown={(e) => handleTabKeyDown(e, index)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-150 whitespace-nowrap ${
-                    isSelected
-                      ? 'bg-[var(--lp-elevated)] text-[var(--lp-text)] shadow-sm ring-1 ring-[var(--lp-border-strong)]'
-                      : 'text-[var(--lp-text-muted)] hover:text-[var(--lp-text)]'
-                  }`}
-                >
-                  {preset.tabLabel}
-                </button>
-              );
-            })}
-          </div>
+            <div
+              role="tablist"
+              aria-label="CI failure preset examples"
+              className="relative z-10 flex flex-wrap items-center gap-1"
+            >
+              {INSPECTOR_PRESETS.map((preset, index) => {
+                const isSelected = preset.id === activePreset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    ref={(el) => {
+                      tabRefs.current[index] = el;
+                    }}
+                    id={`inspector-tab-${preset.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    aria-controls={`inspector-panel-${preset.id}`}
+                    tabIndex={isSelected ? 0 : -1}
+                    onClick={() => setActiveId(preset.id)}
+                    onKeyDown={(e) => handleTabKeyDown(e, index)}
+                    className={`hp-press rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
+                      isSelected
+                        ? `text-[var(--lp-text)] ${pillMeasured ? '' : 'bg-[var(--lp-elevated)] shadow-sm ring-1 ring-[var(--lp-border-strong)]'}`
+                        : 'text-[var(--lp-text-muted)] hover:text-[var(--lp-text)]'
+                    }`}
+                  >
+                    {preset.tabLabel}
+                  </button>
+                );
+              })}
+            </div>
+          </SlidingPillGroup>
         </div>
 
         {/* Split Body */}
         <div
+          key={activePreset.id}
           id={`inspector-panel-${activePreset.id}`}
           role="tabpanel"
           aria-labelledby={`inspector-tab-${activePreset.id}`}
-          className="grid grid-cols-1 lg:grid-cols-12"
+          className="hp-enter grid grid-cols-1 lg:grid-cols-12"
         >
           {/* Left Log Pane (always dark for legibility in both themes) */}
           <div className="lp-terminal-surface min-w-0 border-b border-[var(--lp-border)] p-5 sm:p-6 lg:col-span-6 lg:border-b-0 lg:border-r">
@@ -269,11 +287,13 @@ export function InteractiveInspectorPreview() {
             <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-[var(--lp-border)]">
               <button
                 type="button"
+                onPointerDown={triggerPromptPulse}
                 onClick={() => handleCopy('prompt', activePreset.fixPrompt)}
-                className="inline-flex h-9 items-center gap-2 rounded-lg bg-[var(--lp-accent)] px-3.5 text-xs font-semibold text-[var(--lp-accent-fg)] transition-colors duration-150 hover:bg-[var(--lp-accent-hover)]"
+                className="hp-press inline-flex h-9 items-center gap-2 rounded-lg bg-[var(--lp-accent)] px-3.5 text-xs font-semibold text-[var(--lp-accent-fg)] hover:bg-[var(--lp-accent-hover)]"
               >
+                <ClickPulseOverlay pulses={promptPulses} onDone={removePromptPulse} />
                 {copyStatus.kind === 'prompt' && copyStatus.state === 'copied' ? (
-                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Check key="copied" className="hp-icon-pop h-3.5 w-3.5" aria-hidden="true" />
                 ) : (
                   <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
@@ -284,11 +304,17 @@ export function InteractiveInspectorPreview() {
 
               <button
                 type="button"
+                onPointerDown={triggerMdPulse}
                 onClick={() => handleCopy('markdown', activePreset.markdownSummary)}
-                className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--lp-border)] bg-[var(--lp-elevated)] px-3.5 text-xs font-medium text-[var(--lp-text)] transition-colors duration-150 hover:border-[var(--lp-border-strong)]"
+                className="hp-press inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--lp-border)] bg-[var(--lp-elevated)] px-3.5 text-xs font-medium text-[var(--lp-text)] hover:border-[var(--lp-border-strong)]"
               >
+                <ClickPulseOverlay pulses={mdPulses} onDone={removeMdPulse} />
                 {copyStatus.kind === 'markdown' && copyStatus.state === 'copied' ? (
-                  <Check className="h-3.5 w-3.5 text-[var(--lp-accent-text)]" aria-hidden="true" />
+                  <Check
+                    key="copied"
+                    className="hp-icon-pop h-3.5 w-3.5 text-[var(--lp-accent-text)]"
+                    aria-hidden="true"
+                  />
                 ) : (
                   <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
@@ -301,13 +327,9 @@ export function InteractiveInspectorPreview() {
                 role="status"
                 aria-live="polite"
                 aria-atomic="true"
-                className="font-mono text-xs text-[var(--lp-accent-text)]"
+                className="sr-only"
               >
-                {copyStatus.state === 'error' ? (
-                  <span className="text-[var(--lp-danger-text)]">{copyStatus.message}</span>
-                ) : (
-                  copyStatus.message
-                )}
+                {copyStatus.message}
               </span>
             </div>
           </div>

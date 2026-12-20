@@ -427,7 +427,7 @@
     }
   }
   .dropdown-enter {
-    animation: dropdown-enter var(--motion-dropdown) var(--ease-enter) both;
+    animation: dropdown-enter 180ms var(--ease-spring, var(--ease-enter)) both;
   }
   .dropdown-exit {
     animation: dropdown-exit var(--motion-instant) var(--ease-exit) both;

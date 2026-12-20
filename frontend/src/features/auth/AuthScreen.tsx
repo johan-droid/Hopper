@@ -10,20 +10,13 @@ import { TactileButton } from '../../components/ui/MotionPrimitives';
 import {
   initiateGitHubOAuth,
   retrySignOut,
+  sanitizeRedirectPath,
   signInWithDevAccount,
   useSessionStore,
 } from './useSession';
 import { describeAuthError, describeOAuthCallbackError } from './auth-errors';
 import { useResolvedTheme } from '../../lib/theme';
 import { AuthPipelinePreview } from './AuthPipelinePreview';
-
-/** Only allow same-site relative redirect targets. */
-function sanitizeRedirectPath(candidate: string | null): string {
-  if (candidate && candidate.startsWith('/') && !candidate.startsWith('//')) {
-    return candidate;
-  }
-  return '/app';
-}
 
 const COPY = {
   signin: {
@@ -85,7 +78,7 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
       if (!result.serverRevoked) {
         setError(
           result.message ??
-            'Server-side session revocation still could not be confirmed. Retry again.'
+          'Server-side session revocation still could not be confirmed. Retry again.'
         );
       } else {
         setError(null);
@@ -111,9 +104,8 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
 
     setPhase('exchanging');
     setError(null);
-    const callbackUrl = `/api/auth/github/callback?code=${encodeURIComponent(code)}${
-      params.get('state') ? `&state=${encodeURIComponent(params.get('state') as string)}` : ''
-    }`;
+    const callbackUrl = `/api/auth/github/callback?code=${encodeURIComponent(code)}${params.get('state') ? `&state=${encodeURIComponent(params.get('state') as string)}` : ''
+      }`;
 
     fetch(callbackUrl, { headers: { Accept: 'application/json' } })
       .then(async (res) => {

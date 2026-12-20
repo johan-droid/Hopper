@@ -210,8 +210,35 @@
   background-image: radial-gradient(rgba(244, 244, 246, 0.14) 1px, transparent 1px);
 }
 
-/* 11. MANDATORY Accessibility Reduced Motion Override */
+/* 11. Theme View Transition Reveal (circular clip-path from toggle origin) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+  animation: lh-theme-reveal 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  clip-path: circle(var(--lh-reveal-r, 0px) at var(--lh-reveal-x, 50%) var(--lh-reveal-y, 50%));
+}
+
+@keyframes lh-theme-reveal {
+  from {
+    clip-path: circle(0px at var(--lh-reveal-x, 50%) var(--lh-reveal-y, 50%));
+  }
+}
+
+/* 12. MANDATORY Accessibility Reduced Motion Override */
 @media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
   .hp-press,
   .hp-row-press,
   .hp-enter,

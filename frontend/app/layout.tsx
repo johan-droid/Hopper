@@ -4,8 +4,6 @@ import { SpeedInsights } from '@vercel/speed-insights/next';
 import '../src/styles/globals.css';
 import '../src/styles/tokens.css';
 import '../src/styles/motion.css';
-import '../src/features/marketing/tokens.css';
-import '../src/features/marketing/landing.css';
 import '../src/features/marketing/landing/landing-theme.css';
 import { Providers } from './providers';
 

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Search } from 'lucide-react';
+import { ClickPulseOverlay, useClickPulse } from '../../../components/ui/MotionPrimitives';
 import { BentoCard } from './BentoCard';
 import { SectionTitle } from './SectionTitle';
 import {
@@ -16,6 +17,7 @@ import {
 export function BentoFeaturesSection() {
   const [tileCopyStatus, setTileCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { pulses, triggerPulse, removePulse } = useClickPulse();
 
   useEffect(() => {
     return () => {
@@ -244,11 +246,13 @@ export function BentoFeaturesSection() {
                   </span>
                   <button
                     type="button"
+                    onPointerDown={triggerPulse}
                     onClick={handleCopyPrompt}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-[#10B981]/35 bg-[#10B981]/15 px-2.5 py-1 text-[11px] font-medium text-[#6EE7B7] transition-colors hover:bg-[#10B981]/25"
+                    className="hp-press inline-flex items-center gap-1.5 rounded-md border border-[#10B981]/35 bg-[#10B981]/15 px-2.5 py-1 text-[11px] font-medium text-[#6EE7B7] hover:bg-[#10B981]/25"
                   >
+                    <ClickPulseOverlay pulses={pulses} onDone={removePulse} />
                     {tileCopyStatus === 'copied' ? (
-                      <Check className="h-3 w-3" aria-hidden="true" />
+                      <Check key="copied" className="hp-icon-pop h-3 w-3" aria-hidden="true" />
                     ) : (
                       <Copy className="h-3 w-3" aria-hidden="true" />
                     )}
