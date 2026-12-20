@@ -5,7 +5,7 @@
 - **Status:** **RESOLVED** (2026-12-20).
 - **Scope:** `backend/src/db/client.ts`, `backend/src/db/migrator.ts`, migration CLI, database regression tests, environment templates, Vercel environment register, and `smoke-test-prod.sh`.
 - **Resolution:** Runtime connections now prefer pooled `DATABASE_URL` and fail closed in production if it is missing. Migrations and optional seed data use an independent short-lived pool that prefers `DIRECT_URL` and requires it in production. The CLI no longer checks database health through the runtime pool before starting a migration. Environment examples distinguish runtime credentials from migration/admin credentials and document the production encryption key, optional metrics token, AI overall deadline, and optional Next.js API origin.
-- **Verification:** `npm run lint`; backend 66 files / 479 tests; frontend 13 files / 104 tests; `npm run build`; Playwright 172 passed / 4 skipped; `npm --prefix backend run lifecycle` 8/8; `bash -n smoke-test-prod.sh`. Live smoke execution is pending a production API URL.
+- **Verification:** `npm run lint`; backend 66 files / 479 tests; frontend 13 files / 104 tests; `npm run build`; Playwright 172 passed / 4 skipped; `npm --prefix backend run lifecycle` 8/8; `bash -n smoke-test-prod.sh`; live production smoke via authenticated Vercel CLI mode passed 10 checks with 0 failures, and `/api/health` reported `healthy`. Authenticated metrics/diagnosis/logout checks were skipped because production secrets and a throwaway session cookie were unavailable; side-effecting cron calls were not run.
 
 ## ISSUE-044: Wave 4 Remaining Routes, Uploads, DB/Migrator, Observability & CLI Hardening
 

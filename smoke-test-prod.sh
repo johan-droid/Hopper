@@ -7,6 +7,7 @@ set -euo pipefail
 # Optional:
 #   METRICS_TOKEN="..."        # Or falls back to CRON_SECRET if set
 #   CRON_SECRET="..."
+#   VERCEL_CURL=1              # Use authenticated Vercel CLI when deployment protection is enabled
 #   RUN_SIDE_EFFECT_CRONS=1    # Opt-in ONLY: runs queue-drain & alert-dispatch (has real side effects!)
 #   SESSION_COOKIE="hopper_session=..."  # Throwaway test login cookie for Phase C
 
@@ -23,6 +24,9 @@ PROTECTED_CHECK_PATH="${PROTECTED_CHECK_PATH:-/api/workspaces}"
 
 command -v curl >/dev/null || { echo "Missing curl"; exit 1; }
 command -v jq   >/dev/null || { echo "Missing jq"; exit 1; }
+if [[ "${VERCEL_CURL:-0}" == "1" ]]; then
+  command -v vercel >/dev/null || { echo "Missing Vercel CLI (required when VERCEL_CURL=1)"; exit 1; }
+fi
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
@@ -44,6 +48,45 @@ assert_status() {
 
 req() {
   local timeout="$1" out="$2"; shift 2
+  if [[ "${VERCEL_CURL:-0}" == "1" ]]; then
+    local request_url="" argument
+    local -a curl_args=()
+    for argument in "$@"; do
+      if [[ "$argument" =~ ^https?:// ]]; then
+        if [[ -n "$request_url" ]]; then
+          echo "Multiple request URLs passed to Vercel CLI mode" >&2
+          return 1
+        fi
+        request_url="$argument"
+      else
+        curl_args+=("$argument")
+      fi
+    done
+    if [[ -z "$request_url" ]]; then
+      echo "No request URL passed to Vercel CLI mode" >&2
+      return 1
+    fi
+    if [[ "$request_url" =~ ^(https?://[^/]+)(/.*)?$ ]]; then
+      local deployment_url="${BASH_REMATCH[1]}"
+      local request_path="${BASH_REMATCH[2]:-/}"
+    else
+      echo "Invalid request URL for Vercel CLI: $request_url" >&2
+      return 1
+    fi
+
+    local metadata_file="${out}.meta"
+    vercel curl --deployment "$deployment_url" "$request_path" -- \
+      --max-time "$timeout" -sS -o "$out" -w 'HOPPER_HTTP_STATUS:%{http_code}\n' "${curl_args[@]}" >"$metadata_file"
+    local status
+    status="$(sed -n 's/^HOPPER_HTTP_STATUS://p' "$metadata_file" | tail -n 1)"
+    if [[ -z "$status" ]]; then
+      echo "Vercel CLI did not report an HTTP status: $(head -c 200 "$metadata_file")" >&2
+      return 1
+    fi
+    printf '%s' "$status"
+    return 0
+  fi
+
   curl -sS --max-time "$timeout" -o "$out" -w "%{http_code}" "$@"
 }
 
@@ -92,9 +135,10 @@ code=$(req 20 "$TMP_DIR/webhook_bad.out" -X POST "$API_BASE$WEBHOOK_PATH" \
   -d '{"action":"completed"}')
 assert_status "Webhook rejects forged HMAC signature" "401" "$code" "$TMP_DIR/webhook_bad.out"
 
-cors_hdr=$(curl -sS --max-time 15 -I -X OPTIONS "$API_BASE$HEALTH_PATH" \
+code=$(req 15 "$TMP_DIR/cors.out" -I -X OPTIONS "$API_BASE$HEALTH_PATH" \
   -H "Origin: https://evil.example.com" \
-  -H "Access-Control-Request-Method: POST" | tr -d '\r' | grep -i '^access-control-allow-origin:' || true)
+  -H "Access-Control-Request-Method: POST")
+cors_hdr=$(tr -d '\r' < "$TMP_DIR/cors.out" | grep -i '^access-control-allow-origin:' || true)
 if [[ -z "$cors_hdr" || ( "$cors_hdr" != *"evil.example.com"* && "$cors_hdr" != *"*"* ) ]]; then
   echo "PASS [CORS] Untrusted origin not reflected"
   PASS=$((PASS + 1))
