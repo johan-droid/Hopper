@@ -136,6 +136,19 @@ test.describe('Landing Bento Box UI spec', () => {
 
         const tiles = page.locator('[data-bento-tile]');
         await expect(tiles).toHaveCount(7);
+        await expect(tiles.first()).toBeVisible();
+        await expect
+          .poll(
+            () =>
+              tiles.evaluateAll((els) =>
+                els.every((el) => {
+                  const r = el.getBoundingClientRect();
+                  return r.width > 100 && r.height > 120;
+                })
+              ),
+            { message: `bento tiles settled at ${vp.width}x${vp.height} (${theme})` }
+          )
+          .toBe(true);
         const rects = await tiles.evaluateAll((els) =>
           els.map((el) => {
             const r = el.getBoundingClientRect();
