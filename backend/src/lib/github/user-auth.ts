@@ -228,18 +228,74 @@ export async function verifyGitHubToken(token: string): Promise<GitHubUserProfil
   return fetchGitHubUser(token);
 }
 
+export interface SignedOAuthStateOptions {
+  ageVerified?: boolean;
+}
+
+export interface ParsedOAuthState {
+  valid: boolean;
+  ageVerified: boolean;
+}
+
 /**
  * Generates a stateless, tamper-proof, timestamped OAuth state parameter.
- * Format: `${nonce}.${timestamp}.${hmac}`
+ * Legacy format: `${nonce}.${timestamp}.${hmac}`
+ * With age attestation: `${nonce}.${timestamp}.a1.${hmac}`
  * Valid across all serverless function instances without shared memory.
  */
-export function generateSignedOAuthState(secretOverride?: string): string {
+export function generateSignedOAuthState(
+  secretOverride?: string,
+  options?: SignedOAuthStateOptions
+): string {
   const secret = secretOverride || process.env.JWT_SECRET || process.env.SUPABASE_JWT_SECRET || DEFAULT_DEV_JWT_SECRET;
   const nonce = crypto.randomBytes(16).toString('hex');
   const timestamp = Math.floor(Date.now() / 1000);
-  const data = `${nonce}.${timestamp}`;
+  const data = options?.ageVerified ? `${nonce}.${timestamp}.a1` : `${nonce}.${timestamp}`;
   const hmac = crypto.createHmac('sha256', secret).update(data).digest('hex');
   return `${data}.${hmac}`;
+}
+
+/**
+ * Parses and verifies a stateless signed OAuth state parameter.
+ * Enforces maximum age (10 minutes) and HMAC integrity via timingSafeEqual.
+ */
+export function parseSignedOAuthState(
+  state: string,
+  maxAgeSeconds = 600,
+  secretOverride?: string
+): ParsedOAuthState {
+  if (!state || typeof state !== 'string') return { valid: false, ageVerified: false };
+  const parts = state.split('.');
+  if (parts.length !== 3 && parts.length !== 4) return { valid: false, ageVerified: false };
+
+  const hasAgeFlag = parts.length === 4;
+  if (hasAgeFlag && parts[2] !== 'a1') return { valid: false, ageVerified: false };
+
+  const nonce = parts[0];
+  const timestampStr = parts[1];
+  const signature = hasAgeFlag ? parts[3] : parts[2];
+  const timestamp = parseInt(timestampStr, 10);
+  if (isNaN(timestamp)) return { valid: false, ageVerified: false };
+
+  const now = Math.floor(Date.now() / 1000);
+  // Replay & expiry check (10 min max age, 30s clock drift into future)
+  if (now - timestamp > maxAgeSeconds || timestamp > now + 30) {
+    return { valid: false, ageVerified: false };
+  }
+
+  const secret = secretOverride || process.env.JWT_SECRET || process.env.SUPABASE_JWT_SECRET || DEFAULT_DEV_JWT_SECRET;
+  const data = hasAgeFlag ? `${nonce}.${timestamp}.a1` : `${nonce}.${timestamp}`;
+  const expectedHmac = crypto.createHmac('sha256', secret).update(data).digest('hex');
+
+  const expectedBuffer = Buffer.from(expectedHmac, 'utf8');
+  const signatureBuffer = Buffer.from(signature, 'utf8');
+
+  if (expectedBuffer.length !== signatureBuffer.length) {
+    return { valid: false, ageVerified: false };
+  }
+
+  const valid = crypto.timingSafeEqual(expectedBuffer, signatureBuffer);
+  return { valid, ageVerified: valid && hasAgeFlag };
 }
 
 /**
@@ -247,32 +303,7 @@ export function generateSignedOAuthState(secretOverride?: string): string {
  * Enforces maximum age (10 minutes) and HMAC integrity via timingSafeEqual.
  */
 export function verifySignedOAuthState(state: string, maxAgeSeconds = 600, secretOverride?: string): boolean {
-  if (!state || typeof state !== 'string') return false;
-  const parts = state.split('.');
-  if (parts.length !== 3) return false;
-
-  const [nonce, timestampStr, signature] = parts;
-  const timestamp = parseInt(timestampStr, 10);
-  if (isNaN(timestamp)) return false;
-
-  const now = Math.floor(Date.now() / 1000);
-  // Replay & expiry check (10 min max age, 30s clock drift into future)
-  if (now - timestamp > maxAgeSeconds || timestamp > now + 30) {
-    return false;
-  }
-
-  const secret = secretOverride || process.env.JWT_SECRET || process.env.SUPABASE_JWT_SECRET || DEFAULT_DEV_JWT_SECRET;
-  const data = `${nonce}.${timestamp}`;
-  const expectedHmac = crypto.createHmac('sha256', secret).update(data).digest('hex');
-
-  const expectedBuffer = Buffer.from(expectedHmac, 'utf8');
-  const signatureBuffer = Buffer.from(signature, 'utf8');
-
-  if (expectedBuffer.length !== signatureBuffer.length) {
-    return false;
-  }
-
-  return crypto.timingSafeEqual(expectedBuffer, signatureBuffer);
+  return parseSignedOAuthState(state, maxAgeSeconds, secretOverride).valid;
 }
 
 /**

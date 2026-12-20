@@ -24,18 +24,16 @@ Hopper ingests failing continuous-integration runs, slices and sanitizes raw ter
 
 ## Legal Risks Audit (2026)
 
-This project underwent a legal compliance audit for 6 key areas:
+Status of the 6 reviewed compliance areas in this codebase:
 
-| Risk | Status | Fix |
-|------|--------|-----|
-| COPPA age gate at signup | ✅ Fixed | Age verification checkbox added to `/signup` screen |
-| Google Fonts CSP (GDPR) | ✅ Fixed | Removed Google Fonts domains from Vercel CSP |
-| CIPA session replay | ✅ Clean | No session replay scripts in codebase |
-| CAN-SPAM marketing emails | ✅ Clean | No email marketing functionality |
-| California auto-renewal law | ✅ Clean | No checkout/subscription/billing |
-| DMCA registered agent | ✅ Fixed | Copyright agent contact in footer |
-
-Full audit report: `LEGAL_RISKS_AUDIT.md`
+| Risk | Status | Details |
+|------|--------|---------|
+| COPPA age gate at signup | ✅ Enforced | 13+ checkbox on `/signup` passed via signed HMAC OAuth state, persisted in `user_profiles.age_attested_at` (migration `0031`), with post-OAuth `AgeAttestationGate` modal (`POST /api/auth/age-attestation`) for direct `/login` sign-ups |
+| Google Fonts CSP (GDPR) | ✅ Clean | Self-hosted `Inter` and `JetBrains Mono` via `next/font/local` + strict `font-src 'self' data:` CSP |
+| CIPA session replay | ✅ Clean | No session replay SDKs in codebase (Vercel Speed Insights collects Web Vitals perf telemetry only when hosted on Vercel) |
+| CAN-SPAM marketing emails | ✅ Clean | No email sending or marketing email functionality |
+| California auto-renewal law | ✅ Clean | Free product — no checkout, subscriptions, or billing |
+| DMCA registered agent | ⚠️ Action required | `/dmca` policy page and footer link added (no fake placeholder address). Register a real Designated Agent at `dmca.copyright.gov` and set `NEXT_PUBLIC_DMCA_AGENT_*` before accepting public content in production |
 
 
 ## How It Works

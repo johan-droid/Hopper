@@ -27,7 +27,7 @@ const COPY = {
     exchangingCta: 'Finishing sign-in…',
     successCta: 'Signed in',
     footnote:
-      'Identity authentication only (read:user, user:email). Repository access is granted separately via GitHub App installation.',
+      'Identity authentication only (read:user, user:email). Repository access is granted separately via GitHub App installation. Not intended for children under 13; by continuing, you confirm you are 13+.',
   },
   signup: {
     headline: 'Create your Hopper account.',
@@ -139,7 +139,9 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
     setError(null);
     setPhase('redirecting');
     try {
-      await initiateGitHubOAuth(redirectRef.current);
+      await initiateGitHubOAuth(redirectRef.current, {
+        ageVerified: mode === 'signup' ? ageVerified : false,
+      });
     } catch (err) {
       setPhase('error');
       setError(err instanceof Error ? err.message : 'Unable to start GitHub OAuth.');

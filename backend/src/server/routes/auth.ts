@@ -6,6 +6,7 @@
 
 import crypto from 'node:crypto';
 import { Router, Request, Response, NextFunction } from 'express';
+import { z } from 'zod';
 import {
   getGitHubOAuthUrl,
   exchangeCodeForToken,
@@ -15,7 +16,7 @@ import {
   createSyntheticGitHubToken,
   githubIdToUuid,
   generateSignedOAuthState,
-  verifySignedOAuthState,
+  parseSignedOAuthState,
   SYNTHETIC_GITHUB_USER_ID,
   GitHubUserProfile,
 } from '../../lib/github/user-auth.js';
@@ -143,7 +144,8 @@ export function createAuthRouter(
   router.get('/github', async (req: Request, res: Response, next: NextFunction) => {
     try {
       await enforceAuthRateLimit(req, 'oauth_start', 30);
-      const state = generateSignedOAuthState();
+      const ageVerified = req.query.ageVerified === 'true';
+      const state = generateSignedOAuthState(undefined, { ageVerified });
       res.cookie(OAUTH_STATE_COOKIE, state, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
@@ -199,11 +201,12 @@ export function createAuthRouter(
         throw ApiError.badRequest('Missing GitHub authorization code');
       }
 
+      const parsedState = state ? parseSignedOAuthState(state) : { valid: false, ageVerified: false };
       if (
         !state ||
         !stateCookie ||
         !constantTimeStringEqual(state, stateCookie) ||
-        !verifySignedOAuthState(state)
+        !parsedState.valid
       ) {
         await recordTelemetryEvent({
           eventName: 'security.oauth_state_invalid',
@@ -247,6 +250,7 @@ export function createAuthRouter(
         fullName: ghUser.name,
         avatarUrl: ghUser.avatarUrl,
         bio: ghUser.company || undefined,
+        ageAttested: parsedState.ageVerified,
       });
 
       // 4. Resolve or create the default personal workspace (idempotent; also
@@ -539,11 +543,40 @@ export function createAuthRouter(
       authenticated: true,
       user: req.user,
       profile: currentProfile,
+      ageAttested: Boolean(currentProfile.age_attested_at),
       currentWorkspaceId: currentWorkspace.id,
       currentWorkspace,
       workspaces,
     };
   };
+
+  /**
+   * POST /api/auth/age-attestation
+   * Records explicit 13+ age confirmation on the authenticated user's profile.
+   */
+  const ageAttestationSchema = z.object({ confirmed: z.literal(true) }).strict();
+  router.post('/age-attestation', auth, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = ageAttestationSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw ApiError.badRequest('Explicit 13+ age confirmation is required.');
+      }
+      if (!req.userProfileId) {
+        throw ApiError.unauthorized('Authentication required');
+      }
+      const updated = await userProfileRepo.recordAgeAttestation(req.userProfileId);
+      if (!updated) {
+        throw ApiError.notFound('User profile not found');
+      }
+      res.json({
+        success: true,
+        ageAttested: Boolean(updated.age_attested_at),
+        ageAttestedAt: updated.age_attested_at ?? null,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
 
   /**
    * GET /api/auth/session

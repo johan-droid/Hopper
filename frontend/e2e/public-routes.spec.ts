@@ -157,6 +157,14 @@ test.describe('public routes', () => {
     await expect(page.getByRole('button', { name: /continue with github/i })).toBeVisible();
   });
 
+  test('/dmca renders copyright policy and links from the landing footer', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('link', { name: 'DMCA & Copyright' }).click();
+    await expect(page).toHaveURL(/\/dmca$/);
+    await expect(page.getByRole('heading', { level: 1, name: /dmca & copyright policy/i })).toBeVisible();
+    await expect(page.getByText(/filing a dmca takedown notice/i)).toBeVisible();
+  });
+
   test('unknown route renders the not-found page', async ({ page }) => {
     await page.goto('/this-route-does-not-exist');
     await expect(page.getByText('404', { exact: true })).toBeVisible();

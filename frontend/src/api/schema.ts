@@ -217,6 +217,7 @@ export const UserProfileSchema = z.object({
   avatar_url: z.string().nullable().optional(),
   bio: z.string().nullable().optional(),
   current_workspace_id: z.string().nullable().optional(),
+  age_attested_at: z.string().nullable().optional(),
   created_at: z.string().optional(),
   updated_at: z.string().optional(),
 });

@@ -78,9 +78,9 @@ export class UserProfileRepository {
     const sql = `
       INSERT INTO user_profiles (
         user_id, username, email, email_verified, github_user_id, auth_provider,
-        full_name, avatar_url, bio, role, current_workspace_id
+        full_name, avatar_url, bio, role, current_workspace_id, age_attested_at
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, 'developer'), $11)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, 'developer'), $11, CASE WHEN $12::boolean THEN NOW() ELSE NULL END)
       ON CONFLICT (user_id) DO UPDATE SET
         username = COALESCE(EXCLUDED.username, user_profiles.username),
         email = COALESCE(EXCLUDED.email, user_profiles.email),
@@ -91,6 +91,7 @@ export class UserProfileRepository {
         bio = COALESCE(EXCLUDED.bio, user_profiles.bio),
         role = CASE WHEN $10::text IS NULL THEN user_profiles.role ELSE EXCLUDED.role END,
         current_workspace_id = COALESCE(EXCLUDED.current_workspace_id, user_profiles.current_workspace_id),
+        age_attested_at = COALESCE(user_profiles.age_attested_at, EXCLUDED.age_attested_at),
         updated_at = NOW()
       RETURNING *
     `;
@@ -108,8 +109,21 @@ export class UserProfileRepository {
       // silently reset an existing privilege level.
       input.role ?? null,
       input.currentWorkspaceId || null,
+      Boolean(input.ageAttested),
     ]);
     return res.rows[0];
+  }
+
+  async recordAgeAttestation(profileId: string): Promise<UserProfile | null> {
+    const res = await this.db.query<UserProfile>(
+      `UPDATE user_profiles
+       SET age_attested_at = COALESCE(age_attested_at, NOW()),
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [profileId]
+    );
+    return res.rows[0] || null;
   }
 
   /**

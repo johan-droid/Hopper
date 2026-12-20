@@ -201,6 +201,7 @@ export interface UserProfile {
   is_feedback_admin?: boolean;
   is_security_reviewer?: boolean;
   current_workspace_id: string | null;
+  age_attested_at?: Date | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -269,4 +270,5 @@ export interface UpsertUserProfileInput {
   bio?: string | null;
   role?: UserRole;
   currentWorkspaceId?: string | null;
+  ageAttested?: boolean;
 }

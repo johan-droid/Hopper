@@ -112,6 +112,14 @@ export function LandingFooter() {
                     Feedback &amp; Support
                   </a>
                 </li>
+                <li>
+                  <a
+                    href="/dmca"
+                    className="transition-colors hover:text-[var(--lp-text)]"
+                  >
+                    DMCA &amp; Copyright
+                  </a>
+                </li>
               </ul>
             </nav>
           </div>

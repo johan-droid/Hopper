@@ -275,7 +275,8 @@ export const LoginPage: React.FC = () => {
                 requests read-only profile information (
                 <code className="font-mono text-[11px] text-[var(--hp-text)]">read:user</code>,{' '}
                 <code className="font-mono text-[11px] text-[var(--hp-text)]">user:email</code>).
-                Repository permissions are managed separately via the Hopper GitHub App.
+                Repository permissions are managed separately via the Hopper GitHub App. Not
+                intended for children under 13; by continuing, you confirm you are 13+.
               </div>
             </div>
           </div>

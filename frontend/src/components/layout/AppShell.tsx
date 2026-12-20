@@ -10,6 +10,7 @@ import { TourSpotlightOverlay } from '../../features/onboarding/TourSpotlightOve
 import { HelpHubModal } from '../../features/onboarding/HelpHubModal';
 import { FeedbackWidget } from '../../features/feedback/FeedbackWidget';
 import { QuickStartStrip } from './QuickStartStrip';
+import { AgeAttestationGate } from '../../features/auth/AgeAttestationGate';
 
 export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -67,6 +68,7 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
         <TourSpotlightOverlay />
         <HelpHubModal />
         <FeedbackWidget />
+        <AgeAttestationGate />
       </div>
     </OnboardingProvider>
   );

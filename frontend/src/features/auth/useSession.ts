@@ -41,6 +41,7 @@ export interface HopperSession {
   token_type: string;
   user: HopperUser;
   expires_at?: number;
+  ageAttested?: boolean;
 }
 
 interface SessionState {
@@ -49,6 +50,7 @@ interface SessionState {
   user: HopperUser | null;
   pendingSignOutRetry: boolean;
   setSession: (session: HopperSession | null) => void;
+  setAgeAttested: (attested: boolean) => void;
   setStatus: (status: SessionStatus) => void;
   setPendingSignOutRetry: (pending: boolean) => void;
 }
@@ -64,6 +66,10 @@ export const useSessionStore = create<SessionState>((set) => ({
       user: session?.user ?? null,
       status: session ? 'authenticated' : 'anonymous',
     }),
+  setAgeAttested: (ageAttested) =>
+    set((state) => ({
+      session: state.session ? { ...state.session, ageAttested } : null,
+    })),
   setStatus: (status) => set({ status }),
   setPendingSignOutRetry: (pendingSignOutRetry) => set({ pendingSignOutRetry }),
 }));
@@ -197,6 +203,9 @@ export async function completeCookieSession(): Promise<HopperSession | null> {
     authSession.profile,
     resolvedWorkspaceId
   );
+  if (typeof authSession.ageAttested === 'boolean') {
+    session.ageAttested = authSession.ageAttested;
+  }
   useSessionStore.getState().setSession(session);
   return session;
 }
@@ -273,6 +282,9 @@ export function useSessionBootstrap(): void {
             authSession.profile,
             resolvedWorkspaceId
           );
+          if (typeof authSession.ageAttested === 'boolean') {
+            hopperSession.ageAttested = authSession.ageAttested;
+          }
 
           const previousUserId = useSessionStore.getState().user?.id;
           if (previousUserId && previousUserId !== hopperSession.user.id) {
@@ -394,11 +406,21 @@ export function useSession() {
  * Initiates authoritative GitHub OAuth flow via Hopper's native backend `/api/auth/github` gateway.
  * Requests minimal identity scopes (`read:user,user:email`); repository permissions remain separate.
  */
-export async function initiateGitHubOAuth(redirectNext?: string): Promise<void> {
+export async function initiateGitHubOAuth(
+  redirectNext?: string,
+  options?: { ageVerified?: boolean }
+): Promise<void> {
   if (typeof window === 'undefined') return;
   const safeNext = sanitizeRedirectPath(redirectNext);
-  const query = safeNext !== ROUTES.overview ? `?redirect=${encodeURIComponent(safeNext)}` : '';
-  window.location.href = `/api/auth/github${query}`;
+  const params = new URLSearchParams();
+  if (safeNext !== ROUTES.overview) {
+    params.set('redirect', safeNext);
+  }
+  if (options?.ageVerified) {
+    params.set('ageVerified', 'true');
+  }
+  const query = params.toString();
+  window.location.href = `/api/auth/github${query ? `?${query}` : ''}`;
 }
 
 /**

@@ -420,6 +420,7 @@ export const api = {
     authenticated: boolean;
     user: Record<string, any> | null;
     profile: UserProfile | null;
+    ageAttested?: boolean;
     currentWorkspaceId?: string | null;
     currentWorkspace?: Workspace | null;
     workspaces: Workspace[];
@@ -432,6 +433,7 @@ export const api = {
         authenticated: z.boolean(),
         user: z.record(z.string(), z.any()).nullable().optional().default(null),
         profile: UserProfileSchema.nullable().optional().default(null),
+        ageAttested: z.boolean().optional(),
         currentWorkspaceId: z.string().nullable().optional(),
         currentWorkspace: WorkspaceSchema.nullable().optional(),
         workspaces: z.array(WorkspaceSchema).optional().default([]),
@@ -443,6 +445,7 @@ export const api = {
     authenticated?: boolean;
     user: Record<string, any>;
     profile: UserProfile | null;
+    ageAttested?: boolean;
     currentWorkspaceId?: string | null;
     currentWorkspace?: Workspace | null;
     workspaces: Workspace[];
@@ -455,9 +458,25 @@ export const api = {
         authenticated: z.boolean().optional(),
         user: z.record(z.string(), z.any()),
         profile: UserProfileSchema.nullable(),
+        ageAttested: z.boolean().optional(),
         currentWorkspaceId: z.string().nullable().optional(),
         currentWorkspace: WorkspaceSchema.nullable().optional(),
         workspaces: z.array(WorkspaceSchema).optional().default([]),
+      })
+    ),
+
+  submitAgeAttestation: (): Promise<{
+    success: boolean;
+    ageAttested: boolean;
+    ageAttestedAt: string | null;
+  }> =>
+    request(
+      '/api/auth/age-attestation',
+      { method: 'POST', body: JSON.stringify({ confirmed: true }) },
+      z.object({
+        success: z.boolean(),
+        ageAttested: z.boolean(),
+        ageAttestedAt: z.string().nullable(),
       })
     ),
 
