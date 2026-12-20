@@ -437,7 +437,7 @@ test.describe('Full-stack integrated user flows', () => {
     // Native dialog uses the shared modal motion token and locks page scroll.
     await expect
       .poll(() => nativeDialog.evaluate((el) => getComputedStyle(el).animationName))
-      .toContain('native-dialog-enter');
+      .toContain('hp-pop-in');
     await expect
       .poll(() => page.evaluate(() => document.documentElement.style.overflow))
       .toBe('hidden');

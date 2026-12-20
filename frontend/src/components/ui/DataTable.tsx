@@ -99,7 +99,7 @@ export function DataTable<T>({
                 className={cn(
                   'border-b border-hairline/50 last:border-0',
                   interactive &&
-                    'cursor-pointer transition-colors duration-fast ease-standard hover:bg-accent/[0.045] focus-visible:bg-accent/[0.07] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent'
+                    'group hp-row-press cursor-pointer hover:bg-[var(--hp-accent-soft)] focus-visible:bg-[var(--hp-accent-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--hp-accent)]'
                 )}
               >
                 {columns.map((column) => (

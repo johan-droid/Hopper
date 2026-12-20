@@ -2,13 +2,20 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Github, Loader2 } from 'lucide-react';
-import { HopperBadge, HopperMark } from '../marketing/brand';
+import { ArrowLeft, ArrowRight, Github, RefreshCw, Terminal } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { HopperBadge } from '../marketing/brand';
 import { ThemeToggle } from '../marketing/ThemeToggle';
-import { initiateGitHubOAuth, retrySignOut, useSessionStore } from './useSession';
+import { TactileButton } from '../../components/ui/MotionPrimitives';
+import {
+  initiateGitHubOAuth,
+  retrySignOut,
+  signInWithDevAccount,
+  useSessionStore,
+} from './useSession';
 import { describeAuthError, describeOAuthCallbackError } from './auth-errors';
 import { useResolvedTheme } from '../../lib/theme';
-import { useQueryClient } from '@tanstack/react-query';
+import { AuthPipelinePreview } from './AuthPipelinePreview';
 
 /** Only allow same-site relative redirect targets. */
 function sanitizeRedirectPath(candidate: string | null): string {
@@ -20,38 +27,32 @@ function sanitizeRedirectPath(candidate: string | null): string {
 
 const COPY = {
   signin: {
-    headlineLead: 'Sign in to ',
-    headlineMark: 'Hopper.',
-    sentence: 'One GitHub account, every failed run diagnosed the moment it goes red.',
+    headline: 'Sign in to Hopper.',
+    sentence: 'Diagnose red CI builds in seconds.',
     cta: 'Continue with GitHub',
-    busyCta: 'Redirecting to GitHub',
+    busyCta: 'Redirecting to GitHub…',
     exchangingCta: 'Finishing sign-in…',
     successCta: 'Signed in',
-    footnote: 'Identity authentication only (read:user, user:email). Repository access is granted separately via GitHub App installation.',
+    footnote:
+      'Identity authentication only (read:user, user:email). Repository access is granted separately via GitHub App installation.',
   },
   signup: {
-    headlineLead: 'Create your ',
-    headlineMark: 'Hopper account.',
-    sentence: 'Connect GitHub once and every failed run comes back as a diagnosis, not a log.',
+    headline: 'Create your Hopper account.',
+    sentence: 'Diagnose red CI builds in seconds.',
     cta: 'Continue with GitHub',
-    busyCta: 'Redirecting to GitHub',
+    busyCta: 'Redirecting to GitHub…',
     exchangingCta: 'Finishing sign-up…',
     successCta: 'Signed in',
-    footnote: 'Identity authentication only (read:user, user:email). Repository access is granted separately via GitHub App installation. This product is not intended for children under 13. By signing up, you confirm you are 13+.',
+    footnote:
+      'Identity authentication only (read:user, user:email). Repository access is granted separately via GitHub App installation. This product is not intended for children under 13. By signing up, you confirm you are 13+.',
   },
 } as const;
 
 type AuthPhase = 'idle' | 'redirecting' | 'exchanging' | 'success' | 'error';
 
-const index = (value: number): CSSProperties =>
-  ({ '--seq-index': value }) as unknown as CSSProperties;
+const stagger = (value: number): CSSProperties =>
+  ({ '--stagger': value }) as CSSProperties;
 
-/**
- * The gateway screen on the public brand surface: the action sits on paper
- * beside the handshake specimen panel. A toggle swaps the paper (white) theme
- * for forest black, revealing the new theme as a circle from the button where
- * the browser supports View Transitions, and switching instantly otherwise.
- */
 export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
   const copy = COPY[mode];
   const [phase, setPhase] = useState<AuthPhase>('idle');
@@ -60,17 +61,35 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
   const redirectRef = useRef('/app');
   const busy = phase === 'redirecting' || phase === 'exchanging' || phase === 'success';
   const label =
-    phase === 'exchanging' ? copy.exchangingCta : phase === 'success' ? copy.successCta : busy ? copy.busyCta : copy.cta;
+    phase === 'exchanging'
+      ? copy.exchangingCta
+      : phase === 'success'
+        ? copy.successCta
+        : busy
+          ? copy.busyCta
+          : copy.cta;
   const [ageVerified, setAgeVerified] = useState(false);
+  const [devOpen, setDevOpen] = useState(false);
+  const [devLogin, setDevLogin] = useState('dev-user');
+  const [devBusy, setDevBusy] = useState(false);
   const queryClient = useQueryClient();
   const pendingSignOutRetry = useSessionStore((state) => state.pendingSignOutRetry);
   const [retryBusy, setRetryBusy] = useState(false);
+  const isDev = process.env.NODE_ENV === 'development';
 
   const handleRetrySignOut = async () => {
     if (retryBusy) return;
     setRetryBusy(true);
     try {
-      await retrySignOut(queryClient);
+      const result = await retrySignOut(queryClient);
+      if (!result.serverRevoked) {
+        setError(
+          result.message ??
+            'Server-side session revocation still could not be confirmed. Retry again.'
+        );
+      } else {
+        setError(null);
+      }
     } finally {
       setRetryBusy(false);
     }
@@ -105,7 +124,7 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
               status: res.status,
               code: data.error?.code,
               message: data.error?.message || data.message,
-            }),
+            })
           );
         }
         return res.json();
@@ -135,181 +154,207 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
     }
   };
 
+  const handleDevLogin = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!isDev || devBusy) return;
+    setError(null);
+    setDevBusy(true);
+    try {
+      await signInWithDevAccount(devLogin.trim() || undefined);
+      window.location.replace(redirectRef.current);
+    } catch (err) {
+      setPhase('error');
+      setError(err instanceof Error ? err.message : 'Development sign-in failed.');
+    } finally {
+      setDevBusy(false);
+    }
+  };
+
   return (
     <div
-      className="hop-landing relative flex min-h-screen flex-col bg-lh-surface text-lh-on-surface antialiased"
+      className="grid min-h-screen w-full grid-cols-1 overflow-x-clip bg-[var(--hp-bg)] text-[var(--hp-text)] antialiased lg:grid-cols-12"
       data-theme={resolvedTheme}
       data-auth-state={phase}
     >
-      <div aria-hidden="true" className="lh-grid pointer-events-none absolute inset-0" />
-
-      <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-5 sm:px-6 sm:py-6">
-        <Link
-          href="/"
-          className="flex items-center gap-2.5 text-[1.0625rem] font-semibold tracking-[-0.03em] whitespace-nowrap text-lh-on-surface"
-        >
-          <HopperBadge className="h-9 w-9 shrink-0" />
-          Hopper
-        </Link>
-        <div className="flex items-center gap-2 sm:gap-4">
-          <ThemeToggle />
+      {/* LEFT STAGE */}
+      <div className="flex min-h-screen flex-col justify-between bg-[var(--hp-bg)] px-5 py-6 sm:px-8 lg:col-span-5 lg:border-r lg:border-[var(--hp-border)] lg:px-10">
+        {/* Top bar */}
+        <header className="flex items-center justify-between gap-3">
           <Link
-            href={mode === 'signin' ? '/signup' : '/login'}
-            className="text-sm whitespace-nowrap text-lh-on-surface-2 underline decoration-lh-rule/30 underline-offset-4 transition-colors duration-fast hover:text-lh-on-surface hover:decoration-lh-rule"
+            href="/"
+            className="hp-press inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--hp-text-secondary)] hover:bg-[var(--hp-elevated)] hover:text-[var(--hp-text)] whitespace-nowrap"
           >
-            {mode === 'signin' ? 'Need an account?' : 'Already have an account?'}
+            <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Back to Hopper</span>
           </Link>
-        </div>
-      </header>
+          <ThemeToggle />
+        </header>
 
-      <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 px-4 pb-8 sm:px-6 sm:pb-12">
-        <section className="grid w-full items-stretch gap-6 lg:min-h-[calc(100dvh-10rem)] lg:grid-cols-12 lg:gap-8">
-          {/* The action: the only filled control on the screen. */}
-          <div className="flex flex-col justify-center py-6 lg:col-span-7 lg:py-10">
-            <h1
-              className="seq-enter max-w-[16ch] text-[clamp(2.4rem,5.2vw,3.6rem)] leading-[1.02] font-semibold tracking-[-0.04em] text-balance break-words text-lh-on-surface"
-              style={index(1)}
-            >
-              {copy.headlineLead}
-              <span className="lh-highlight">{copy.headlineMark}</span>
-            </h1>
-            <p
-              className="seq-enter mt-6 max-w-[44ch] text-lg leading-relaxed text-lh-on-surface-2"
-              style={index(2)}
-            >
-              {copy.sentence}
-            </p>
+        {/* Center Auth Form */}
+        <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-10">
+          <div className="hp-enter" style={stagger(0)}>
+            <span className="inline-flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] shadow-sm">
+              <HopperBadge className="h-9 w-9" />
+            </span>
+          </div>
 
-            <div className={mode === 'signup' ? 'mt-6' : 'hidden'}>
-              <label className="flex items-center gap-2 cursor-pointer">
+          <h1
+            className="hp-enter mt-5 text-3xl font-semibold tracking-[-0.03em] text-[var(--hp-text)]"
+            style={stagger(1)}
+          >
+            {copy.headline}
+          </h1>
+
+          <p
+            className="hp-enter mt-2 text-sm leading-relaxed text-[var(--hp-text-secondary)]"
+            style={stagger(2)}
+          >
+            {copy.sentence}
+          </p>
+
+          {mode === 'signup' ? (
+            <div className="hp-enter mt-5" style={stagger(2)}>
+              <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2.5 text-xs text-[var(--hp-text-secondary)]">
                 <input
                   type="checkbox"
                   checked={ageVerified}
                   onChange={(e) => setAgeVerified(e.target.checked)}
-                  className="rounded border-lh-on-panel border"
+                  className="h-4 w-4 rounded border-[var(--hp-border-strong)] accent-[var(--hp-accent)]"
                 />
-                I am 13 years of age or older
+                <span>I am 13 years of age or older</span>
               </label>
             </div>
+          ) : null}
 
-            {pendingSignOutRetry ? (
-              <div role="status" aria-live="polite" className="mt-6 rounded-[3px] border border-lh-alert/40 bg-lh-alert/10 px-4 py-3 text-sm text-lh-alert">
-                <p className="font-medium">Finish signing out</p>
-                <p className="mt-1">
-                  Your local session is cleared. Hopper could not confirm that the server session was revoked.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => void handleRetrySignOut()}
-                  disabled={retryBusy}
-                  className="mt-3 inline-flex items-center gap-2 rounded-[3px] border border-lh-on-panel/20 px-3 py-1.5 text-sm"
-                >
-                  {retryBusy ? 'Retrying…' : 'Retry Sign Out'}
-                </button>
-              </div>
-            ) : null}
-
-            <button
-              type="button"
-              onClick={handleSignIn}
-              disabled={busy || mode === 'signup' && !ageVerified}
-              aria-busy={busy}
-              className="seq-enter lh-btn lh-btn-primary mt-8 w-full disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
-              style={index(3)}
+          {pendingSignOutRetry ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="hp-alert-enter mt-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
             >
-              {/* Two labels share one grid cell so the button never changes width. */}
-              <span className="grid">
-                <span
-                  className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-2.5 transition-opacity duration-fast ${
-                    busy ? 'opacity-0' : 'opacity-100'
-                  }`}
-                  aria-hidden={busy}
-                >
-                  <Github className="h-4 w-4" aria-hidden="true" />
-                  {copy.cta}
-                </span>
-                <span
-                  className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-2.5 transition-opacity duration-fast ${
-                    busy ? 'opacity-100' : 'opacity-0'
-                  }`}
-                  aria-hidden={!busy}
-                >
-                  {phase === 'success' ? (
-                    <Github className="h-4 w-4" aria-hidden="true" />
-                  ) : (
-                    <Loader2
-                      className="h-4 w-4 animate-spin motion-reduce:animate-none"
-                      aria-hidden="true"
-                    />
-                  )}
-                  {label}
-                </span>
-              </span>
-            </button>
-
-            {error && (
-              <p
-                key={error}
-                role="alert"
-                className="notice-enter mt-5 max-w-[42ch] rounded-[3px] border border-lh-alert/40 bg-lh-alert/10 px-4 py-3 text-sm text-lh-alert"
-              >
-                {error}
+              <p className="font-semibold">Finish signing out</p>
+              <p className="mt-1 text-xs leading-relaxed">
+                Your local session is cleared. Hopper could not confirm that the server session was
+                revoked.
               </p>
-            )}
+              <TactileButton
+                type="button"
+                loading={retryBusy}
+                leadingIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
+                onClick={() => void handleRetrySignOut()}
+                className="mt-3 h-8 rounded-lg border border-amber-500/40 bg-[var(--hp-surface)] px-3 text-xs font-medium text-[var(--hp-text)] hover:border-amber-500/60"
+              >
+                {retryBusy ? 'Retrying…' : 'Retry Sign Out'}
+              </TactileButton>
+            </div>
+          ) : null}
 
+          {error ? (
             <p
-              className="seq-enter mt-6 max-w-[44ch] text-xs leading-relaxed text-lh-on-surface-3"
-              style={index(4)}
+              key={error}
+              role="alert"
+              className="hp-alert-enter mt-6 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs leading-relaxed text-rose-700 dark:text-rose-200"
             >
+              {error}
+            </p>
+          ) : null}
+
+          <div className="hp-enter mt-6" style={stagger(3)}>
+            <TactileButton
+              type="button"
+              loading={busy}
+              aria-busy={busy}
+              leadingIcon={<Github className="h-4 w-4 shrink-0" aria-hidden="true" />}
+              onClick={() => void handleSignIn()}
+              disabled={busy || (mode === 'signup' && !ageVerified)}
+              className="group h-11 w-full rounded-xl bg-[var(--hp-accent)] px-5 text-sm font-semibold text-[var(--hp-accent-fg)] hover:bg-[var(--hp-accent-hover)]"
+            >
+              <span>{label}</span>
+              {!busy ? (
+                <ArrowRight
+                  className="h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-1"
+                  aria-hidden="true"
+                />
+              ) : null}
+            </TactileButton>
+          </div>
+
+          <div
+            className="hp-enter mt-6 border-t border-[var(--hp-border)] pt-5 text-center"
+            style={stagger(4)}
+          >
+            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--hp-text-muted)]">
+              — Zero setup required to test —
+            </p>
+            <p className="mt-2 text-xs leading-relaxed text-[var(--hp-text-secondary)]">
+              Your personal workspace provisions automatically on first sign-in.
+            </p>
+            <p className="mt-3 text-xs leading-relaxed text-[var(--hp-text-muted)]">
               {copy.footnote}
             </p>
-            <p className="mt-3 text-xs text-lh-on-surface-3">
-              Hopper CI/CD failure diagnosis, Apache-2.0.
-            </p>
           </div>
 
-          {/* The handshake specimen: one dark plate in both themes. */}
-          <div
-            className="seq-enter lh-panel relative flex flex-col overflow-hidden p-6 sm:p-8 lg:col-span-5"
-            style={index(2)}
-          >
-            <div aria-hidden="true" className="lh-grid-dark pointer-events-none absolute inset-0" />
-            <p className="lh-meta-dark relative">One handshake</p>
-            <div className="relative flex flex-1 items-center justify-center py-6">
-              <HopperMark
-                variant="dark"
-                aria-hidden="true"
-                className="pixelated h-auto w-full max-w-[15rem] sm:max-w-[17rem]"
-              />
-            </div>
-
-            <div className="relative border-t border-lh-on-panel/15 pt-6">
-              <dl>
-                <dt className="text-sm font-medium text-lh-on-panel">What you grant</dt>
-                <dd className="mt-3 flex flex-wrap gap-2">
-                  <code className="border border-lh-lime/40 bg-lh-lime/10 px-2 py-1 font-mono text-xs text-lh-lime">
-                    read:user
-                  </code>
-                  <code className="border border-lh-lime/40 bg-lh-lime/10 px-2 py-1 font-mono text-xs text-lh-lime">
-                    user:email
-                  </code>
-                </dd>
-                <dd className="mt-4 max-w-[38ch] text-sm leading-relaxed text-lh-on-panel-2">
-                  Your account identity and email. Nothing reads your code.
-                </dd>
-              </dl>
-
-              <dl className="mt-6 border-t border-lh-on-panel/15 pt-6">
-                <dt className="text-sm font-medium text-lh-on-panel">What stays private</dt>
-                <dd className="mt-3 max-w-[38ch] text-sm leading-relaxed text-lh-on-panel-2">
-                  Repositories come from the GitHub App you install later, per repository.
-                  Revoke access any time.
-                </dd>
-              </dl>
-            </div>
+          <div className="hp-enter mt-5 text-center" style={stagger(4)}>
+            <Link
+              href={mode === 'signin' ? '/signup' : '/login'}
+              className="text-xs font-medium text-[var(--hp-text-secondary)] underline decoration-[var(--hp-border-strong)] underline-offset-4 transition-colors hover:text-[var(--hp-text)]"
+            >
+              {mode === 'signin' ? 'Need an account?' : 'Already have an account?'}
+            </Link>
           </div>
-        </section>
-      </main>
+
+          {isDev ? (
+            <div className="mt-6 border-t border-[var(--hp-border)] pt-4">
+              <button
+                type="button"
+                aria-expanded={devOpen}
+                onClick={() => setDevOpen((prev) => !prev)}
+                className="hp-press inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2 text-xs font-medium text-[var(--hp-text-muted)] hover:text-[var(--hp-text)]"
+              >
+                <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Development sign-in</span>
+              </button>
+              <div className="hp-collapse" data-collapsed={!devOpen}>
+                <div>
+                  <form onSubmit={handleDevLogin} className="mt-3 flex gap-2">
+                    <label htmlFor="dev-login-input" className="sr-only">
+                      Development username
+                    </label>
+                    <input
+                      id="dev-login-input"
+                      type="text"
+                      value={devLogin}
+                      onChange={(e) => setDevLogin(e.target.value)}
+                      className="h-9 flex-1 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 font-mono text-xs text-[var(--hp-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hp-accent)]"
+                      placeholder="dev-user"
+                    />
+                    <TactileButton
+                      type="submit"
+                      loading={devBusy}
+                      className="h-9 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-elevated)] px-3 text-xs font-medium text-[var(--hp-text)]"
+                    >
+                      Sign in
+                    </TactileButton>
+                  </form>
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </main>
+
+        <footer className="text-center text-xs text-[var(--hp-text-muted)] lg:text-left">
+          Hopper CI/CD failure diagnosis · Apache-2.0
+        </footer>
+      </div>
+
+      {/* RIGHT STAGE (Desktop) */}
+      <aside
+        aria-label="Hopper pipeline overview"
+        className="relative hidden overflow-hidden bg-[var(--hp-surface)] px-10 py-12 lg:col-span-7 lg:flex lg:items-center lg:justify-center"
+      >
+        <div aria-hidden="true" className="hp-auth-dots pointer-events-none absolute inset-0" />
+        <AuthPipelinePreview />
+      </aside>
     </div>
   );
 }

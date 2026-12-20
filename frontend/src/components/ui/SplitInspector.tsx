@@ -1,5 +1,6 @@
 import React, { useId, useState } from 'react';
 import { cn } from '../../lib/cn';
+import { SlidingPillGroup } from './MotionPrimitives';
 
 type InspectorTab = 'left' | 'right';
 
@@ -39,46 +40,48 @@ export const SplitInspector: React.FC<SplitInspectorProps> = ({
 
   const tabClass = (active: boolean) =>
     cn(
-      'inline-flex min-h-8 flex-1 items-center justify-center rounded-md px-3 text-xs font-medium transition-colors duration-fast ease-standard',
+      'hp-press relative z-10 inline-flex min-h-8 flex-1 items-center justify-center rounded-md px-3 text-xs font-medium',
       active
-        ? 'bg-action text-action-contrast'
-        : 'text-ink-secondary hover:bg-overlay hover:text-ink'
+        ? 'text-[var(--hp-accent-fg)]'
+        : 'text-ink-secondary hover:text-ink'
     );
 
   return (
     <div className={cn('min-w-0', className)} data-testid="split-inspector">
-      <div
-        role="tablist"
-        aria-label="Inspector panes"
-        className="mb-3 flex gap-1 rounded-lg border border-hairline bg-inset/70 p-1 lg:hidden"
+      <SlidingPillGroup
+        activeKey={tab}
+        orientation="horizontal"
+        className="mb-3 rounded-lg border border-hairline bg-inset/70 p-1 lg:hidden"
       >
-        <button
-          id={`${id}-tab-left`}
-          type="button"
-          role="tab"
-          aria-selected={tab === 'left'}
-          aria-controls={leftId}
-          tabIndex={tab === 'left' ? 0 : -1}
-          onClick={() => setTab('left')}
-          onKeyDown={onTabKeyDown}
-          className={tabClass(tab === 'left')}
-        >
-          {leftLabel}
-        </button>
-        <button
-          id={`${id}-tab-right`}
-          type="button"
-          role="tab"
-          aria-selected={tab === 'right'}
-          aria-controls={rightId}
-          tabIndex={tab === 'right' ? 0 : -1}
-          onClick={() => setTab('right')}
-          onKeyDown={onTabKeyDown}
-          className={tabClass(tab === 'right')}
-        >
-          {rightLabel}
-        </button>
-      </div>
+        <div role="tablist" aria-label="Inspector panes" className="relative z-10 flex gap-1">
+          <button
+            id={`${id}-tab-left`}
+            type="button"
+            role="tab"
+            aria-selected={tab === 'left'}
+            aria-controls={leftId}
+            tabIndex={tab === 'left' ? 0 : -1}
+            onClick={() => setTab('left')}
+            onKeyDown={onTabKeyDown}
+            className={tabClass(tab === 'left')}
+          >
+            {leftLabel}
+          </button>
+          <button
+            id={`${id}-tab-right`}
+            type="button"
+            role="tab"
+            aria-selected={tab === 'right'}
+            aria-controls={rightId}
+            tabIndex={tab === 'right' ? 0 : -1}
+            onClick={() => setTab('right')}
+            onKeyDown={onTabKeyDown}
+            className={tabClass(tab === 'right')}
+          >
+            {rightLabel}
+          </button>
+        </div>
+      </SlidingPillGroup>
 
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-start">
         <div

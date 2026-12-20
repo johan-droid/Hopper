@@ -21,6 +21,7 @@ import {
   PageHeader,
   Select,
   Skeleton,
+  StatusDot,
 } from '../../components/ui/primitives';
 import { DataTable, Pagination } from '../../components/ui/DataTable';
 import { LogViewer } from '../../components/ui/LogViewer';
@@ -153,13 +154,16 @@ const RepositoryDetailPage: React.FC = () => {
                 />
                 {repository.is_active ? 'Active' : 'Inactive'}
               </Badge>
-              <span data-testid="repo-sync-health">
-                <Badge tone={syncView.tone}>{syncView.label}</Badge>
+              <span data-testid="repo-sync-health" className="inline-flex items-center gap-1.5">
+                <StatusDot tone={syncView.tone} pulse={syncActive} />
+                <Badge key={syncView.label} tone={syncView.tone} className="hp-icon-pop">
+                  {syncView.label}
+                </Badge>
               </span>
               {syncState?.status === 'reauth_required' ? (
                 <Link
                   to={ROUTES.login}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-danger/40 bg-danger/10 px-3 text-xs font-medium text-ink hover:bg-danger/15"
+                  className="hp-press inline-flex h-8 items-center gap-1.5 rounded-md border border-danger/40 bg-danger/10 px-3 text-xs font-medium text-ink hover:bg-danger/15"
                 >
                   <RefreshCw className="h-3 w-3" aria-hidden />
                   Reconnect GitHub

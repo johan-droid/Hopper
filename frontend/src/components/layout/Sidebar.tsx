@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { cn } from '../../lib/cn';
 import { NAV_GROUPS, UTILITY_NAV_GROUPS, ROUTES } from '../../lib/routes';
 import { useUiStore } from '../../store/useAppStore';
@@ -11,6 +11,7 @@ import {
   useWorkspaceMembersQuery,
 } from '../../api/hooks';
 import { Button, IconButton, Input, Spinner, StatusDot } from '../ui/primitives';
+import { ClickPulseOverlay, SlidingPillGroup, useClickPulse } from '../ui/MotionPrimitives';
 import { NativeModal } from '../ui/NativeModal';
 import { MotionDropdown } from '../ui/motion';
 import { HopperBadge } from '../../features/marketing/brand';
@@ -23,7 +24,6 @@ import {
   Layers,
   MessageSquarePlus,
   PanelLeftClose,
-  PanelLeftOpen,
   Plus,
   ShieldAlert,
   X,
@@ -33,9 +33,12 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
   mobileOpen,
   onCloseMobile,
 }) => {
+  const location = useLocation();
   const collapsed = useUiStore((state) => state.sidebarCollapsed);
   const toggleSidebar = useUiStore((state) => state.toggleSidebar);
   const openFeedbackModal = useUiStore((state) => state.openFeedbackModal);
+  const { pulses: navPulses, triggerPulse: triggerNavPulse, removePulse: removeNavPulse } = useClickPulse();
+  const { pulses: wsPulses, triggerPulse: triggerWsPulse, removePulse: removeWsPulse } = useClickPulse();
   const { startTour } = useOnboarding();
   const { workspace, workspaces, setWorkspaceId, loading, profile, switchError } = useWorkspace();
   const capabilitiesQuery = useFeedbackCapabilitiesQuery(true);
@@ -204,11 +207,13 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
               className="hidden md:inline-flex"
               onClick={toggleSidebar}
             >
-              {collapsed ? (
-                <PanelLeftOpen className="h-4 w-4" aria-hidden />
-              ) : (
-                <PanelLeftClose className="h-4 w-4" aria-hidden />
-              )}
+              <PanelLeftClose
+                className={cn(
+                  'h-4 w-4 transition-transform duration-200 [transition-timing-function:var(--ease-spring)]',
+                  collapsed && 'rotate-180'
+                )}
+                aria-hidden
+              />
             </IconButton>
           </div>
         </div>
@@ -244,14 +249,16 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                 aria-expanded={workspaceMenuOpen}
                 aria-label={`Active workspace: ${workspace?.name ?? 'none selected'}${currentRole ? ` ${currentRole}` : ''}`}
                 title={collapsed ? workspace?.name ?? 'Select workspace' : undefined}
+                onPointerDown={triggerWsPulse}
                 onClick={() => setWorkspaceMenuOpen((open) => !open)}
                 className={cn(
-                  'flex w-full items-center justify-between gap-2 rounded-md border border-hairline bg-inset px-2 py-1.5 text-left text-xs text-ink',
-                  'transition-[border-color,background-color] duration-fast ease-standard hover:border-ink-muted/50 hover:bg-overlay/60',
-                  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
+                  'hp-press flex w-full items-center justify-between gap-2 rounded-md border border-hairline bg-inset px-2 py-1.5 text-left text-xs text-ink',
+                  'hover:border-ink-muted/50 hover:bg-overlay/60',
+                  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--hp-accent)]',
                   collapsed && 'md:justify-center md:px-0'
                 )}
               >
+                <ClickPulseOverlay pulses={wsPulses} onDone={removeWsPulse} />
                 <span className="flex min-w-0 items-center gap-2">
                   <Layers className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
                   <span
@@ -300,7 +307,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                 origin="top-left"
                 role="listbox"
                 ariaLabel="Workspaces"
-                className="w-60 py-1"
+                className="hp-pop-in w-60 py-1"
               >
                 <div className="border-b border-hairline px-3 pb-1.5 pt-1 text-[10px] font-medium text-ink-muted">
                   Switch workspace
@@ -322,7 +329,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                           workspaceTriggerRef.current?.focus();
                         }}
                         className={cn(
-                          'flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors duration-instant',
+                          'hp-row-press flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs',
                           selected
                             ? 'bg-accent/10 font-medium text-ink'
                             : 'text-ink-secondary hover:bg-overlay hover:text-ink'
@@ -332,7 +339,9 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                         <span className="rounded-sm border border-hairline px-1 py-0.5 text-[10px] text-ink-muted">
                           {item.type}
                         </span>
-                        {selected ? <Check className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden /> : null}
+                        {selected ? (
+                          <Check className="hp-icon-pop h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
+                        ) : null}
                       </button>
                     );
                   })
@@ -477,6 +486,12 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
         </div>
 
         <nav aria-label="Primary" data-tour="sidebar-nav" className="flex-1 overflow-y-auto px-2 py-3">
+          <SlidingPillGroup
+            activeKey={`${location.pathname}-${collapsed ? 'c' : 'e'}`}
+            activeSelector='[aria-current="page"]'
+            orientation="vertical"
+            pillClassName="bg-[var(--hp-accent-soft)]"
+          >
           {[...NAV_GROUPS, ...UTILITY_NAV_GROUPS].map((group) => {
             const isUtilityGroup = group.label === 'Manage';
             return (
@@ -509,27 +524,23 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
                         to={item.to}
                         end={item.end}
                         data-tour={item.to === ROUTES.investigations ? 'nav-investigations' : undefined}
+                        onPointerDown={triggerNavPulse}
                         onClick={onCloseMobile}
                         title={collapsed ? item.label : undefined}
                         className={({ isActive }) =>
                           cn(
-                            'group relative flex items-center gap-2.5 rounded-md px-2.5 text-xs transition-[color,background-color] duration-fast ease-standard',
+                            'hp-press group relative z-10 flex items-center gap-2.5 rounded-md px-2.5 text-xs',
                             isUtilityGroup ? 'py-1.5' : 'py-2',
-                            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
+                            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--hp-accent)]',
                             isActive
-                              ? 'hop-nav-active font-semibold text-ink'
+                              ? 'font-semibold text-ink'
                               : 'text-ink-secondary hover:bg-overlay/60 hover:text-ink'
                           )
                         }
                       >
                         {({ isActive }) => (
                           <>
-                            {isActive ? (
-                              <span
-                                aria-hidden
-                                className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 bg-lh-lime"
-                              />
-                            ) : null}
+                            <ClickPulseOverlay pulses={navPulses} onDone={removeNavPulse} />
                             <Icon
                               className={cn(
                                 'h-4 w-4 shrink-0 transition-colors duration-fast ease-standard',
@@ -559,6 +570,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
             </div>
             );
           })}
+          </SlidingPillGroup>
         </nav>
 
         <div className="space-y-1 border-t border-hairline px-2 py-2">

@@ -411,6 +411,7 @@ test.describe('interactive onboarding & product tours', () => {
     await skipBtn.click();
 
     await page.getByRole('button', { name: /run diagnosis/i }).click();
+    await expect(page.getByTestId('split-inspector')).toBeVisible();
     const diagnosisTab = page.getByRole('tab', { name: 'Diagnosis' });
     if (await diagnosisTab.isVisible()) await diagnosisTab.click();
     await expect(page.getByText('Diagnosis result')).toBeVisible();

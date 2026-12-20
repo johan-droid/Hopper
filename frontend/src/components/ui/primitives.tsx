@@ -1,6 +1,7 @@
 import React from 'react';
 import { cn } from '../../lib/cn';
 import { AlertCircle, Check, Copy, Loader2, RefreshCw, Search } from 'lucide-react';
+import { ClickPulseOverlay, useClickPulse } from './MotionPrimitives';
 
 /* -------------------------------------------------------------------------- */
 /* Buttons                                                                    */
@@ -36,25 +37,34 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { className, variant = 'secondary', size = 'md', loading, children, disabled, ...props },
+  { className, variant = 'secondary', size = 'md', loading, children, disabled, onPointerDown, ...props },
   ref
 ) {
+  const { pulses, triggerPulse, removePulse } = useClickPulse();
+
   return (
     <button
       ref={ref}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
+      onPointerDown={(event) => {
+        if (!disabled && !loading) triggerPulse(event);
+        onPointerDown?.(event);
+      }}
       className={cn(
-        'inline-flex items-center justify-center rounded-md font-medium transition-[color,background-color,border-color,transform,box-shadow] duration-instant ease-standard',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
-        'motion-safe:active:scale-[0.98] disabled:cursor-not-allowed disabled:active:scale-100',
+        'hp-press inline-flex items-center justify-center rounded-md font-medium',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hp-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
+        'disabled:cursor-not-allowed disabled:transform-none',
         BUTTON_VARIANTS[variant],
         BUTTON_SIZES[size],
         className
       )}
       {...props}
     >
-      {loading ? <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden /> : null}
+      <ClickPulseOverlay pulses={pulses} onDone={removePulse} />
+      {loading ? (
+        <Loader2 className="hp-icon-pop h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden />
+      ) : null}
       {children}
     </button>
   );
@@ -66,23 +76,31 @@ export interface IconButtonProps extends React.ButtonHTMLAttributes<HTMLButtonEl
 }
 
 export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
-  { className, label, size = 'md', children, ...props },
+  { className, label, size = 'md', children, onPointerDown, disabled, ...props },
   ref
 ) {
+  const { pulses, triggerPulse, removePulse } = useClickPulse();
+
   return (
     <button
       ref={ref}
       type="button"
+      disabled={disabled}
       aria-label={label}
       title={label}
+      onPointerDown={(event) => {
+        if (!disabled) triggerPulse(event);
+        onPointerDown?.(event);
+      }}
       className={cn(
-        'inline-flex items-center justify-center rounded-md text-ink-secondary transition-[color,background-color,transform] duration-instant ease-standard',
-        'hover:bg-overlay hover:text-ink motion-safe:active:scale-[0.96] disabled:cursor-not-allowed disabled:text-ink-muted disabled:active:scale-100',
+        'hp-press inline-flex items-center justify-center rounded-md text-ink-secondary',
+        'hover:bg-overlay hover:text-ink disabled:cursor-not-allowed disabled:text-ink-muted',
         size === 'sm' ? 'h-7 w-7' : 'h-8 w-8',
         className
       )}
       {...props}
     >
+      <ClickPulseOverlay pulses={pulses} onDone={removePulse} />
       {children}
     </button>
   );
@@ -135,15 +153,22 @@ export const StatusDot: React.FC<{ tone?: Tone; pulse?: boolean; className?: str
   pulse,
   className,
 }) => (
-  <span
-    aria-hidden
-    className={cn(
-      'inline-block h-1.5 w-1.5 shrink-0 rounded-full transition-colors duration-fast',
-      DOT_COLORS[tone],
-      pulse && 'motion-safe:animate-pulse',
-      className
-    )}
-  />
+  <span aria-hidden className={cn('relative inline-flex h-1.5 w-1.5 shrink-0 items-center justify-center', className)}>
+    {pulse ? (
+      <span
+        className={cn(
+          'hp-live-ping absolute inline-flex h-full w-full rounded-full opacity-75',
+          DOT_COLORS[tone]
+        )}
+      />
+    ) : null}
+    <span
+      className={cn(
+        'relative inline-block h-1.5 w-1.5 rounded-full transition-colors duration-fast',
+        DOT_COLORS[tone]
+      )}
+    />
+  </span>
 );
 
 /* -------------------------------------------------------------------------- */
@@ -385,6 +410,7 @@ export const InlineNotice: React.FC<{
   <div
     className={cn(
       'rounded-md border px-4 py-3 text-xs leading-relaxed',
+      (tone === 'danger' || tone === 'warning') && 'hp-alert-enter',
       TONE_CLASSES[tone],
       className
     )}
@@ -412,13 +438,20 @@ export const MetricCard: React.FC<{
   value?: React.ReactNode;
   hint?: React.ReactNode;
   tone?: Tone;
+  /** Optional stagger index (0..7) for entrance animation. */
+  stagger?: number;
   /**
    * Set when the API cannot supply this metric. The card then reports
    * "Unavailable" instead of rendering a placeholder number.
    */
   unavailableReason?: string;
-}> = ({ label, value, hint, tone = 'neutral', unavailableReason }) => (
-  <div className="surface relative overflow-hidden rounded-lg px-4 py-3.5">
+}> = ({ label, value, hint, tone = 'neutral', stagger, unavailableReason }) => (
+  <div
+    style={stagger !== undefined ? ({ '--stagger': stagger } as React.CSSProperties) : undefined}
+    className={cn(
+      'surface hp-enter relative overflow-hidden rounded-lg px-4 py-3.5 transition-colors duration-fast hover:border-[var(--hp-border-strong)]'
+    )}
+  >
     {/* Tone rail: the metric's state is readable before the label is scanned. */}
     <span aria-hidden className={cn('metric-rail', METRIC_RAIL[tone])} />
     <div className="flex items-center justify-between gap-2">
@@ -503,11 +536,11 @@ export const CopyButton: React.FC<{
     <span className={cn('inline-flex items-center gap-1.5', className)}>
       <Button size={size} variant="ghost" type="button" onClick={copy}>
         {status === 'copied' ? (
-          <Check className="h-3 w-3 text-success" aria-hidden />
+          <Check key="check" className="hp-icon-pop h-3 w-3 text-success" aria-hidden />
         ) : status === 'failed' ? (
-          <AlertCircle className="h-3 w-3 text-danger" aria-hidden />
+          <AlertCircle key="error" className="hp-icon-pop h-3 w-3 text-danger" aria-hidden />
         ) : (
-          <Copy className="h-3 w-3" aria-hidden />
+          <Copy key="copy" className="h-3 w-3" aria-hidden />
         )}
         {buttonLabel}
       </Button>

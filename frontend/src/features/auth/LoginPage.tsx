@@ -2,6 +2,15 @@ import React, { useState, useEffect } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
+import {
   completeCookieSession,
   initiateGitHubOAuth,
   retrySignOut,
@@ -11,22 +20,10 @@ import {
 } from './useSession';
 import { describeAuthError, describeOAuthCallbackError } from './auth-errors';
 import { ROUTES } from '../../lib/routes';
-import {
-  Button,
-  Card,
-  InlineNotice,
-} from '../../components/ui/primitives';
-import { DotGridBackground } from '../../components/ui/DotGridBackground';
 import { GithubIcon } from '../../components/ui/primitives';
-import {
-  Zap,
-  ShieldCheck,
-  ArrowLeft,
-  AlertCircle,
-  Loader2,
-  CheckCircle2,
-  RefreshCw,
-} from 'lucide-react';
+import { TactileButton } from '../../components/ui/MotionPrimitives';
+import { HopperBadge } from '../marketing/brand';
+import { AuthPipelinePreview } from './AuthPipelinePreview';
 
 export const LoginPage: React.FC = () => {
   const { isAuthenticated } = useSession();
@@ -40,13 +37,11 @@ export const LoginPage: React.FC = () => {
   const [authStep, setAuthStep] = useState<'idle' | 'redirecting' | 'exchanging' | 'success'>('idle');
   const [error, setError] = useState<string | null>(null);
 
-  // Safely sanitize target destination against open-redirect vulnerabilities
   const rawFrom = (location.state as { from?: string } | null)?.from;
   const from = sanitizeRedirectPath(rawFrom);
 
   // Catch OAuth codes, errors, or cancellations in query params. A raw
-  // `?token=` is not accepted: the callback sets an HttpOnly cookie, so a
-  // URL-supplied token would only be a session-fixation vector.
+  // `?token=` is not accepted: the callback sets an HttpOnly cookie.
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const code = params.get('code');
@@ -54,7 +49,6 @@ export const LoginPage: React.FC = () => {
     const oauthError = params.get('error');
     const oauthErrorDescription = params.get('error_description');
 
-    // Handle OAuth cancellation or provider-level errors
     if (oauthError) {
       setBusy(false);
       setAuthStep('idle');
@@ -62,7 +56,6 @@ export const LoginPage: React.FC = () => {
       return;
     }
 
-    // Authorization code exchange
     if (code) {
       setBusy(true);
       setAuthStep('exchanging');
@@ -106,7 +99,6 @@ export const LoginPage: React.FC = () => {
     }
   }, [location.search, navigate, from]);
 
-  // Already authenticated: redirect directly to application destination
   if (isAuthenticated && authStep !== 'exchanging') {
     return <Navigate to={from} replace />;
   }
@@ -148,153 +140,158 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="relative min-h-screen w-full flex flex-col justify-between bg-canvas text-ink antialiased selection:bg-accent/25 selection:text-ink">
-      {/* Ambient background with dot grid and the shared accent glow */}
-      <DotGridBackground glowColor="cyan" />
-
-      {/* Top Header: Identity & Back Navigation */}
-      <header className="relative z-10 w-full border-b border-hairline bg-base">
-        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
+    <div className="grid min-h-screen w-full grid-cols-1 overflow-x-clip bg-[var(--hp-bg)] text-[var(--hp-text)] antialiased lg:grid-cols-12">
+      {/* LEFT STAGE */}
+      <div className="flex min-h-screen flex-col justify-between bg-[var(--hp-bg)] px-5 py-6 sm:px-8 lg:col-span-5 lg:border-r lg:border-[var(--hp-border)] lg:px-10">
+        <header className="flex items-center justify-between gap-3">
           <Link
             to={ROUTES.landing}
-            className="group inline-flex items-center gap-2.5 text-sm font-semibold tracking-tight text-ink transition-colors hover:text-accent"
+            className="hp-press inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--hp-text-secondary)] hover:bg-[var(--hp-elevated)] hover:text-[var(--hp-text)] whitespace-nowrap"
             aria-label="Hopper Home"
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-accent-contrast transition-transform duration-fast group-hover:scale-105">
-              <Zap className="h-4 w-4" aria-hidden="true" />
+            <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Back to Hopper</span>
+          </Link>
+        </header>
+
+        <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-10">
+          <div className="hp-enter" style={{ '--stagger': 0 } as React.CSSProperties}>
+            <span className="inline-flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] shadow-sm">
+              <HopperBadge className="h-9 w-9" />
             </span>
-            <span className="font-semibold text-base tracking-tight text-ink">Hopper</span>
-          </Link>
+          </div>
 
-          <Link
-            to={ROUTES.landing}
-            className="inline-flex items-center gap-1.5 text-xs text-ink-secondary transition-colors hover:text-ink"
+          <h1
+            className="hp-enter mt-5 text-3xl font-semibold tracking-[-0.03em] text-[var(--hp-text)]"
+            style={{ '--stagger': 1 } as React.CSSProperties}
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Return to overview</span>
-          </Link>
-        </div>
-      </header>
+            Welcome to Hopper
+          </h1>
 
-      {/* Main Centered Authentication Composition */}
-      <main className="relative z-10 flex flex-1 items-center justify-center px-4 py-12 sm:px-6">
-        <div className="w-full max-w-md">
-          <Card className="relative overflow-hidden border-hairline bg-raised p-7 shadow-e2 sm:p-9">
-            {/* Header */}
-            <div className="text-center">
-              <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-hairline bg-inset text-ink">
-                <GithubIcon className="h-6 w-6" />
-              </div>
-              <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-                Welcome to Hopper
-              </h1>
-              <p className="mt-2 text-sm text-ink-secondary">
-                Your development workflow, connected.
+          <p
+            className="hp-enter mt-2 text-sm leading-relaxed text-[var(--hp-text-secondary)]"
+            style={{ '--stagger': 2 } as React.CSSProperties}
+          >
+            Diagnose red CI builds in seconds.
+          </p>
+
+          {pendingSignOutRetry ? (
+            <div
+              className="hp-alert-enter mt-6 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs leading-relaxed text-amber-800 dark:text-amber-200"
+              role="status"
+              aria-live="polite"
+            >
+              <p className="font-semibold">Finish signing out</p>
+              <p className="mt-1">
+                Your local session is cleared. Hopper could not confirm that the server session was
+                revoked, so it may still be active until it expires.
               </p>
-            </div>
-
-            {/* Status Notifications */}
-            {pendingSignOutRetry ? (
-              <div className="mt-6" role="status" aria-live="polite">
-                <InlineNotice tone="warning" title="Finish signing out">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span>
-                      Your local session is cleared. Hopper could not confirm that the server
-                      session was revoked, so it may still be active until it expires.
-                    </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      loading={retryBusy}
-                      onClick={() => void handleRetrySignOut()}
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" aria-hidden />
-                      Retry Sign Out
-                    </Button>
-                  </div>
-                </InlineNotice>
-              </div>
-            ) : null}
-            {error ? (
-              <div className="mt-6" role="alert" aria-live="assertive">
-                <InlineNotice tone="danger" title="Authentication Notice">
-                  <div className="flex items-start gap-2">
-                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                    <span>{error}</span>
-                  </div>
-                </InlineNotice>
-              </div>
-            ) : null}
-
-            {authStep === 'exchanging' ? (
-              <div className="mt-6 flex items-center justify-center gap-2.5 rounded-lg border border-hairline bg-inset/80 p-3 text-xs text-ink-secondary" role="status" aria-live="polite">
-                <Loader2 className="h-4 w-4 motion-safe:animate-spin text-accent" />
-                <span>Completing GitHub authentication…</span>
-              </div>
-            ) : null}
-
-            {authStep === 'success' ? (
-              <div className="mt-6 flex items-center justify-center gap-2.5 rounded-lg border border-accent/30 bg-accent/10 p-3 text-xs text-accent" role="status" aria-live="polite">
-                <CheckCircle2 className="h-4 w-4" />
-                <span>Authentication successful. Entering Hopper…</span>
-              </div>
-            ) : null}
-
-            {/* Primary Action: Continue with GitHub */}
-            <div className="mt-7 space-y-4">
-              <Button
+              <TactileButton
                 type="button"
-                variant="primary"
-                className="group relative flex w-full h-12 items-center justify-center gap-3 rounded-lg bg-accent px-4 text-sm font-semibold text-accent-contrast transition-[background-color,opacity] duration-fast hover:bg-accent-bright focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-60"
-                onClick={handleGitHubOAuth}
-                loading={busy || authStep === 'redirecting'}
-                disabled={busy || authStep === 'redirecting' || authStep === 'exchanging' || authStep === 'success'}
-                aria-label="Continue with GitHub"
+                loading={retryBusy}
+                leadingIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
+                onClick={() => void handleRetrySignOut()}
+                className="mt-3 h-8 rounded-lg border border-amber-500/40 bg-[var(--hp-surface)] px-3 text-xs font-medium text-[var(--hp-text)] hover:border-amber-500/60"
               >
-                <GithubIcon className="h-5 w-5 shrink-0" />
-                <span>
-                  {authStep === 'redirecting'
-                    ? 'Connecting to GitHub…'
-                    : authStep === 'exchanging'
+                Retry Sign Out
+              </TactileButton>
+            </div>
+          ) : null}
+
+          {error ? (
+            <div
+              className="hp-alert-enter mt-6 flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs leading-relaxed text-rose-700 dark:text-rose-200"
+              role="alert"
+              aria-live="assertive"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          ) : null}
+
+          {authStep === 'exchanging' ? (
+            <div
+              className="mt-6 flex items-center justify-center gap-2.5 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-3 text-xs text-[var(--hp-text-secondary)]"
+              role="status"
+              aria-live="polite"
+            >
+              <Loader2 className="h-4 w-4 motion-safe:animate-spin text-[var(--hp-accent)]" />
+              <span>Completing GitHub authentication…</span>
+            </div>
+          ) : null}
+
+          {authStep === 'success' ? (
+            <div
+              className="mt-6 flex items-center justify-center gap-2.5 rounded-xl border border-[var(--hp-accent-border)] bg-[var(--hp-accent-soft)] p-3 text-xs text-[var(--hp-accent)]"
+              role="status"
+              aria-live="polite"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              <span>Authentication successful. Entering Hopper…</span>
+            </div>
+          ) : null}
+
+          <div className="hp-enter mt-6" style={{ '--stagger': 3 } as React.CSSProperties}>
+            <TactileButton
+              type="button"
+              loading={busy || authStep === 'redirecting'}
+              leadingIcon={<GithubIcon className="h-5 w-5 shrink-0" />}
+              disabled={
+                busy ||
+                authStep === 'redirecting' ||
+                authStep === 'exchanging' ||
+                authStep === 'success'
+              }
+              onClick={() => void handleGitHubOAuth()}
+              aria-label="Continue with GitHub"
+              className="group h-11 w-full rounded-xl bg-[var(--hp-accent)] px-5 text-sm font-semibold text-[var(--hp-accent-fg)] hover:bg-[var(--hp-accent-hover)]"
+            >
+              <span>
+                {authStep === 'redirecting'
+                  ? 'Redirecting to GitHub…'
+                  : authStep === 'exchanging'
                     ? 'Authenticating…'
                     : 'Continue with GitHub'}
-                </span>
-              </Button>
+              </span>
+              {!busy && authStep === 'idle' ? (
+                <ArrowRight
+                  className="h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-1"
+                  aria-hidden="true"
+                />
+              ) : null}
+            </TactileButton>
+          </div>
 
-              {/* Minimal Single-Gateway Assurance */}
-              <p className="text-center text-xs text-ink-muted">
-                One single gateway for existing members and new workspaces.
-              </p>
-            </div>
-
-            {/* Security & Scopes Reassurance */}
-            <div className="mt-8 rounded-lg border border-hairline/60 bg-inset/50 p-3.5 text-left text-xs leading-relaxed text-ink-secondary">
-              <div className="flex items-start gap-2.5">
-                <ShieldCheck className="h-4 w-4 shrink-0 text-accent mt-0.5" />
-                <div>
-                  <span className="font-medium text-ink">Identity Only:</span>{' '}
-                  Hopper requests read-only profile information (<code className="font-mono text-[11px] text-ink">read:user</code>, <code className="font-mono text-[11px] text-ink">user:email</code>). Repository permissions, webhook intake, and pull-request comments are strictly managed through the verified Hopper GitHub App per selected repository.
-                </div>
+          <div
+            className="hp-enter mt-6 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-3.5 text-xs leading-relaxed text-[var(--hp-text-secondary)]"
+            style={{ '--stagger': 4 } as React.CSSProperties}
+          >
+            <div className="flex items-start gap-2.5">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hp-accent)]" />
+              <div>
+                <span className="font-medium text-[var(--hp-text)]">Identity Only:</span> Hopper
+                requests read-only profile information (
+                <code className="font-mono text-[11px] text-[var(--hp-text)]">read:user</code>,{' '}
+                <code className="font-mono text-[11px] text-[var(--hp-text)]">user:email</code>).
+                Repository permissions are managed separately via the Hopper GitHub App.
               </div>
             </div>
+          </div>
+        </main>
 
-            {/* Legal / Policy Footer */}
-            <div className="mt-6 border-t border-hairline/60 pt-4 text-center">
-              <p className="text-xs text-ink-muted">
-                By signing in, you agree to Hopper’s{' '}
-                <span className="text-ink-secondary">Terms of Service</span> and{' '}
-                <span className="text-ink-secondary">Security Protocol</span>.
-              </p>
-            </div>
-          </Card>
-        </div>
-      </main>
+        <footer className="text-center text-xs text-[var(--hp-text-muted)] lg:text-left">
+          Hopper CI/CD Failure Diagnosis Engine (Apache-2.0)
+        </footer>
+      </div>
 
-      {/* Footer */}
-      <footer className="relative z-10 w-full border-t border-hairline/40 py-4 text-center text-xs text-ink-muted">
-        <p>Hopper CI/CD Failure Diagnosis Engine (Apache-2.0)</p>
-      </footer>
+      {/* RIGHT STAGE (Desktop) */}
+      <aside
+        aria-label="Hopper pipeline overview"
+        className="relative hidden overflow-hidden bg-[var(--hp-surface)] px-10 py-12 lg:col-span-7 lg:flex lg:items-center lg:justify-center"
+      >
+        <div aria-hidden="true" className="hp-auth-dots pointer-events-none absolute inset-0" />
+        <AuthPipelinePreview />
+      </aside>
     </div>
   );
 };

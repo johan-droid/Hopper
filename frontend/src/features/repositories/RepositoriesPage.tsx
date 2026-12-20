@@ -255,7 +255,7 @@ const RepositoriesPage: React.FC = () => {
               <Link
                 to={ROUTES.login}
                 data-tour="repo-sync-button"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-danger/40 bg-danger/10 px-3 text-xs font-medium text-ink hover:bg-danger/15"
+                className="hp-press inline-flex h-8 items-center gap-1.5 rounded-md border border-danger/40 bg-danger/10 px-3 text-xs font-medium text-ink hover:bg-danger/15"
               >
                 <RefreshCw className="h-3 w-3" aria-hidden />
                 Reconnect GitHub
@@ -369,8 +369,11 @@ const RepositoriesPage: React.FC = () => {
         />
 
         <div className="flex flex-wrap items-center gap-2 border-b border-hairline bg-inset/35 px-4 py-2.5 text-[11px] text-ink-muted">
-          <span data-testid="repo-sync-health">
-            <Badge tone={syncView.tone}>{syncView.label}</Badge>
+          <span data-testid="repo-sync-health" className="inline-flex items-center gap-1.5">
+            <StatusDot tone={syncView.tone} pulse={syncActive} />
+            <Badge key={syncView.label} tone={syncView.tone} className="hp-icon-pop">
+              {syncView.label}
+            </Badge>
           </span>
           <span>{syncTimeLabel}</span>
           <span className="text-ink-faint">·</span>

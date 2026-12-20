@@ -82,7 +82,7 @@ export const NativeModal: React.FC<NativeModalProps> = ({
       }}
       className={cn(
         'w-full rounded-xl border border-hairline-strong bg-raised p-0 text-ink shadow-modal backdrop:bg-canvas/80',
-        open && 'native-dialog-enter',
+        open && 'hp-pop-in',
         className
       )}
     >

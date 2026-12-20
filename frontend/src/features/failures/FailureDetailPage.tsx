@@ -43,6 +43,8 @@ const FailureDetailPage: React.FC = () => {
   const { failureId } = useParams<{ failureId: string }>();
   const valid = Boolean(failureId && FAILURE_ID.test(failureId));
   const failureQuery = useFailureQuery(valid ? failureId! : null);
+  const [focusedLine, setFocusedLine] = React.useState<number | null>(null);
+  const [flashTick, setFlashTick] = React.useState(0);
 
   if (!valid) {
     return (
@@ -253,6 +255,8 @@ const FailureDetailPage: React.FC = () => {
                 <LogViewer
                   content={failure.sanitizedLogSnippet}
                   highlightLines={highlightLines}
+                  focusedLine={focusedLine}
+                  flashTick={flashTick}
                   maxHeight="28rem"
                 />
               ) : (
@@ -261,13 +265,22 @@ const FailureDetailPage: React.FC = () => {
               {report?.relevantLogLines.length ? (
                 <ul className="space-y-1.5">
                   {report.relevantLogLines.map((line, i) => (
-                    <li key={i} className="surface-inset rounded-md p-2.5 text-xs">
-                      <div className="break-words font-mono text-[11px] text-ink">
-                        L{line.line_number}: {line.content}
-                      </div>
-                      {line.explanation ? (
-                        <p className="mt-1 text-[11px] text-ink-muted">{line.explanation}</p>
-                      ) : null}
+                    <li key={i}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFocusedLine(line.line_number);
+                          setFlashTick((tick) => tick + 1);
+                        }}
+                        className="hp-row-press surface-inset block w-full rounded-md p-2.5 text-left text-xs hover:border-[var(--hp-accent-border)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hp-accent)]"
+                      >
+                        <div className="break-words font-mono text-[11px] text-ink">
+                          L{line.line_number}: {line.content}
+                        </div>
+                        {line.explanation ? (
+                          <p className="mt-1 text-[11px] text-ink-muted">{line.explanation}</p>
+                        ) : null}
+                      </button>
                     </li>
                   ))}
                 </ul>

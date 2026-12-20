@@ -4,6 +4,7 @@ import { ALL_NAV_GROUPS, ROUTES } from '../../lib/routes';
 import { useUiStore } from '../../store/useAppStore';
 import { cn } from '../../lib/cn';
 import { MOTION_DURATION, useAnimatedPresence, useScrollLock } from './motion';
+import { ClickPulseOverlay, useClickPulse } from './MotionPrimitives';
 import { signOut } from '../../features/auth/useSession';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
 import { useWorkspace } from '../../features/workspace/WorkspaceProvider';
@@ -29,6 +30,33 @@ interface Command {
   run: () => void;
   icon: React.ComponentType<{ className?: string }>;
 }
+
+const CommandRowButton: React.FC<{
+  id: string;
+  active: boolean;
+  onMouseEnter: () => void;
+  onClick: () => void;
+  children: React.ReactNode;
+}> = ({ id, active, onMouseEnter, onClick, children }) => {
+  const { pulses, triggerPulse, removePulse } = useClickPulse();
+  return (
+    <button
+      id={id}
+      role="option"
+      aria-selected={active}
+      onMouseEnter={onMouseEnter}
+      onPointerDown={triggerPulse}
+      onClick={onClick}
+      className={cn(
+        'hp-row-press flex w-full items-center gap-2.5 overflow-hidden px-3 py-2 text-left text-xs',
+        active ? 'bg-[var(--hp-accent-soft)] text-ink' : 'text-ink-secondary'
+      )}
+    >
+      <ClickPulseOverlay pulses={pulses} onDone={removePulse} />
+      {children}
+    </button>
+  );
+};
 
 export const CommandPalette: React.FC = () => {
   const navigate = useNavigate();
@@ -225,7 +253,7 @@ export const CommandPalette: React.FC = () => {
         aria-label="Command palette"
         className={cn(
           'relative w-full max-w-xl overflow-hidden rounded-lg border border-hairline bg-raised shadow-raised',
-          closing ? 'modal-panel-exit' : 'modal-panel-enter'
+          closing ? 'modal-panel-exit' : 'hp-pop-in'
         )}
       >
         <div className="flex items-center gap-2 border-b border-hairline px-3">
@@ -254,19 +282,14 @@ export const CommandPalette: React.FC = () => {
               const Icon = command.icon;
               return (
                 <li key={command.id} role="presentation">
-                  <button
+                  <CommandRowButton
                     id={`command-${command.id}`}
-                    role="option"
-                    aria-selected={index === activeIndex}
+                    active={index === activeIndex}
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => {
                       command.run();
                       setOpen(false);
                     }}
-                    className={cn(
-                      'flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs transition-colors duration-instant ease-standard',
-                      index === activeIndex ? 'bg-overlay text-ink' : 'text-ink-secondary'
-                    )}
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                     <span className="flex-1 truncate">{command.label}</span>
@@ -276,7 +299,7 @@ export const CommandPalette: React.FC = () => {
                     {index === activeIndex ? (
                       <CornerDownLeft className="h-3 w-3 text-ink-muted" aria-hidden />
                     ) : null}
-                  </button>
+                  </CommandRowButton>
                 </li>
               );
             })

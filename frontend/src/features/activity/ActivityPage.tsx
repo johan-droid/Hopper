@@ -20,6 +20,7 @@ import {
 } from '../../components/ui/primitives';
 import { DataTable, Pagination } from '../../components/ui/DataTable';
 import { LogViewer } from '../../components/ui/LogViewer';
+import { SlidingPillGroup } from '../../components/ui/MotionPrimitives';
 import { filterFailures, pageCount, paginate, type TimeRange } from '../../lib/filters';
 import { formatDuration, formatRelativeTime, shortSha } from '../../lib/format';
 import { ROUTES } from '../../lib/routes';
@@ -195,7 +196,42 @@ const ActivityPage: React.FC = () => {
           }
         />
 
-        <div className="px-4 pb-3">
+        <div className="flex flex-wrap items-center gap-2 px-4 pb-3">
+          <SlidingPillGroup
+            activeKey={status}
+            orientation="horizontal"
+            className="inline-flex shrink-0 rounded-lg border border-hairline bg-inset/70 p-0.5"
+          >
+            <div role="group" aria-label="Quick result filter" className="relative z-10 flex gap-0.5">
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'failed', label: 'Failed' },
+                  { id: 'success', label: 'Passed' },
+                ] as const
+              ).map((pill) => {
+                const active = status === pill.id;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() =>
+                      setSearchParams(
+                        patchSearchParams(searchParams, { status: pill.id, page: 1 }, ACTIVITY_URL_DEFAULTS)
+                      )
+                    }
+                    className={
+                      'hp-press relative z-10 min-h-7 rounded-md px-2.5 text-xs font-medium ' +
+                      (active ? 'text-[var(--hp-accent-fg)]' : 'text-ink-secondary hover:text-ink')
+                    }
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+            </div>
+          </SlidingPillGroup>
           <SearchInput
             id="activity-search"
             value={query}
@@ -207,7 +243,7 @@ const ActivityPage: React.FC = () => {
             }}
             placeholder="Search by commit, branch, workflow, job, actor or PR number"
             aria-label="Search activity"
-            className="w-full"
+            className="min-w-[200px] flex-1"
           />
         </div>
 

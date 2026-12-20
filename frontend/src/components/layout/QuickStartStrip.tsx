@@ -34,6 +34,7 @@ export const QuickStartStrip: React.FC = () => {
   const queryClient = useQueryClient();
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncReauth, setSyncReauth] = useState(false);
+  const [collapsing, setCollapsing] = useState(false);
 
   const repositoryCount = repositoriesQuery.data?.repositories.length ?? 0;
   const diagnosisCount = diagnosesQuery.data?.diagnoses.length ?? 0;
@@ -73,12 +74,29 @@ export const QuickStartStrip: React.FC = () => {
     progress.githubState === 'syncing' ||
     progress.githubState === 'loading';
 
+  const handleDismiss = () => {
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      dismissChecklist();
+      return;
+    }
+    setCollapsing(true);
+    window.setTimeout(() => {
+      dismissChecklist();
+    }, 220);
+  };
+
   return (
-    <section
-      aria-label="Quick Start"
-      data-testid="quick-start-strip"
-      className="mb-5 rounded-lg border border-hairline bg-raised/80 px-4 py-3"
-    >
+    <div className="hp-collapse" data-collapsed={collapsing ? 'true' : 'false'}>
+      <div>
+        <section
+          aria-label="Quick Start"
+          data-testid="quick-start-strip"
+          className="hp-enter mb-5 rounded-lg border border-hairline bg-raised/80 px-4 py-3"
+        >
       <div className="mb-2.5 flex items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-xs font-semibold tracking-[-0.01em] text-ink">Quick Start</h2>
@@ -89,7 +107,7 @@ export const QuickStartStrip: React.FC = () => {
         <IconButton
           label="Dismiss Quick Start"
           size="sm"
-          onClick={dismissChecklist}
+          onClick={handleDismiss}
         >
           <X className="h-3.5 w-3.5" aria-hidden />
         </IconButton>
@@ -186,7 +204,7 @@ export const QuickStartStrip: React.FC = () => {
           <div className="flex shrink-0 flex-col items-end gap-1.5">
             <Link
               to={ROUTES.investigations}
-              className="inline-flex h-7 items-center rounded-md bg-accent px-2.5 text-[11px] font-medium text-accent-contrast hover:bg-accent-bright"
+              className="hp-press inline-flex h-7 items-center rounded-md bg-accent px-2.5 text-[11px] font-medium text-accent-contrast hover:bg-accent-bright"
             >
               {progress.diagnosisComplete ? 'Diagnose again' : 'Diagnose a log'}
             </Link>
@@ -202,5 +220,7 @@ export const QuickStartStrip: React.FC = () => {
         </div>
       </div>
     </section>
+      </div>
+    </div>
   );
 };

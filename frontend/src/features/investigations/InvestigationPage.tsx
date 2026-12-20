@@ -93,6 +93,8 @@ const InvestigationPage: React.FC = () => {
   const [fileLabel, setFileLabel] = useState<string | null>(null);
   const [submittedLog, setSubmittedLog] = useState<string | null>(null);
   const [submittedMeta, setSubmittedMeta] = useState<{ jobName: string; stepName: string } | null>(null);
+  const [focusedLine, setFocusedLine] = useState<number | null>(null);
+  const [flashTick, setFlashTick] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { recordMilestone } = useOnboarding();
 
@@ -657,29 +659,37 @@ const InvestigationPage: React.FC = () => {
                   <LogViewer
                     content={maskSecretsForDisplay(resultLog)}
                     highlightLines={evidenceLineNumbers}
+                    focusedLine={focusedLine}
+                    flashTick={flashTick}
                     maxHeight="26rem"
-                    className="page-enter"
+                    className="hp-enter"
                   />
                   {evidenceLines.length > 0 ? (
                     <ul className="space-y-2">
                       {evidenceLines.map((line, index) => (
-                        <li
-                          key={`${line.line_number}-${index}`}
-                          className="surface-inset rounded-md px-3 py-2 text-xs"
-                        >
-                          <div className="flex items-start gap-2">
-                            <span className="shrink-0 font-mono text-[11px] text-accent">
-                              L{line.line_number}
-                            </span>
-                            <span className="min-w-0 break-words font-mono text-[11px] text-ink-secondary">
-                              {maskSecretsForDisplay(line.content)}
-                            </span>
-                          </div>
-                          {line.explanation ? (
-                            <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
-                              {line.explanation}
-                            </p>
-                          ) : null}
+                        <li key={`${line.line_number}-${index}`}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFocusedLine(line.line_number);
+                              setFlashTick((tick) => tick + 1);
+                            }}
+                            className="hp-row-press surface-inset block w-full rounded-md px-3 py-2 text-left text-xs hover:border-[var(--hp-accent-border)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hp-accent)]"
+                          >
+                            <div className="flex items-start gap-2">
+                              <span className="shrink-0 font-mono text-[11px] text-accent">
+                                L{line.line_number}
+                              </span>
+                              <span className="min-w-0 break-words font-mono text-[11px] text-ink-secondary">
+                                {maskSecretsForDisplay(line.content)}
+                              </span>
+                            </div>
+                            {line.explanation ? (
+                              <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
+                                {line.explanation}
+                              </p>
+                            ) : null}
+                          </button>
                         </li>
                       ))}
                     </ul>

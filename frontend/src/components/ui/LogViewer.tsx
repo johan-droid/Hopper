@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { CopyButton, Input } from './primitives';
 import { cn } from '../../lib/cn';
@@ -12,6 +12,10 @@ export interface LogViewerProps {
   maxHeight?: string;
   /** Lines highlighted as evidence (for example from a diagnosis). */
   highlightLines?: number[];
+  /** Line number to scroll into view and flash briefly when clicked in evidence list. */
+  focusedLine?: number | null;
+  /** Incrementing token to re-trigger the flash animation on repeat clicks. */
+  flashTick?: number;
 }
 
 interface RenderedLine {
@@ -30,23 +34,28 @@ const LogLine: React.FC<{
   line: RenderedLine;
   isMatch: boolean;
   isEvidence: boolean;
+  isFlashing: boolean;
   wrap: boolean;
   measureRef?: (element: HTMLLIElement | null) => void;
   index?: number;
   style?: React.CSSProperties;
-}> = ({ line, isMatch, isEvidence, wrap, measureRef, index, style }) => (
+}> = ({ line, isMatch, isEvidence, isFlashing, wrap, measureRef, index, style }) => (
   <li
     ref={measureRef}
     data-index={index}
+    data-line-number={line.number}
     data-evidence={isEvidence || undefined}
+    data-flashing={isFlashing || undefined}
     style={style}
     className={cn(
       'flex gap-3 border-l-2 px-3',
-      isEvidence
-        ? 'border-l-danger bg-danger/5'
-        : isMatch
-          ? 'border-l-warning bg-warning/5'
-          : 'border-l-transparent'
+      isFlashing
+        ? 'hp-line-flash border-l-[var(--hp-accent)]'
+        : isEvidence
+          ? 'border-l-danger bg-danger/5'
+          : isMatch
+            ? 'border-l-warning bg-warning/5'
+            : 'border-l-transparent'
     )}
   >
     <span className="w-10 shrink-0 select-none text-right text-ink-muted/70" aria-hidden>
@@ -69,9 +78,12 @@ export const LogViewer: React.FC<LogViewerProps> = ({
   className,
   maxHeight = '24rem',
   highlightLines = [],
+  focusedLine = null,
+  flashTick = 0,
 }) => {
   const [query, setQuery] = useState('');
   const [wrap, setWrap] = useState(true);
+  const [flashingLine, setFlashingLine] = useState<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const lines = useMemo<RenderedLine[]>(() => {
@@ -94,6 +106,24 @@ export const LogViewer: React.FC<LogViewerProps> = ({
     overscan: 16,
     enabled: virtual,
   });
+
+  useEffect(() => {
+    if (focusedLine === null || focusedLine === undefined) return;
+    const targetIndex = lines.findIndex((line) => line.number === focusedLine);
+    if (targetIndex < 0) return;
+    if (virtual) {
+      virtualizer.scrollToIndex(targetIndex, { align: 'center' });
+    } else {
+      const container = scrollRef.current;
+      const el = container?.querySelector<HTMLElement>(`[data-line-number="${focusedLine}"]`);
+      el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+    setFlashingLine(focusedLine);
+    const timer = window.setTimeout(() => {
+      setFlashingLine((current) => (current === focusedLine ? null : current));
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [focusedLine, flashTick, lines, virtual, virtualizer]);
 
   return (
     <div className={cn('hop-log-surface overflow-hidden rounded-md border border-hairline', className)}>
@@ -148,7 +178,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
               const line = lines[virtualRow.index];
               return (
                 <LogLine
-                  key={line.number}
+                  key={`${line.number}-${flashingLine === line.number ? flashTick : 0}`}
                   line={line}
                   index={virtualRow.index}
                   measureRef={virtualizer.measureElement}
@@ -156,6 +186,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
                     normalizedQuery && line.text.toLowerCase().includes(normalizedQuery)
                   )}
                   isEvidence={highlightSet.has(line.number)}
+                  isFlashing={flashingLine === line.number}
                   wrap={wrap}
                   style={{
                     position: 'absolute',
@@ -172,12 +203,13 @@ export const LogViewer: React.FC<LogViewerProps> = ({
           <ol className="min-w-full">
             {lines.map((line) => (
               <LogLine
-                key={line.number}
+                key={`${line.number}-${flashingLine === line.number ? flashTick : 0}`}
                 line={line}
                 isMatch={Boolean(
                   normalizedQuery && line.text.toLowerCase().includes(normalizedQuery)
                 )}
                 isEvidence={highlightSet.has(line.number)}
+                isFlashing={flashingLine === line.number}
                 wrap={wrap}
               />
             ))}

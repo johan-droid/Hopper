@@ -6,6 +6,7 @@ import { useHealthQuery, queryKeys } from '../../api/hooks';
 import { useUiStore } from '../../store/useAppStore';
 import { useWorkspace } from '../../features/workspace/WorkspaceProvider';
 import { Button, IconButton, Kbd, StatusDot, GithubIcon } from '../ui/primitives';
+import { ClickPulseOverlay, useClickPulse } from '../ui/MotionPrimitives';
 import { Tooltip, useToast } from '../ui/feedback';
 import { MotionDropdown } from '../ui/motion';
 import { ALL_NAV_GROUPS, ROUTES, SETTINGS_TABS } from '../../lib/routes';
@@ -59,6 +60,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
   const [syncing, setSyncing] = useState(false);
   const userMenuTriggerRef = React.useRef<HTMLButtonElement>(null);
   const themeMenuTriggerRef = React.useRef<HTMLButtonElement>(null);
+  const { pulses: cmdPulses, triggerPulse: triggerCmdPulse, removePulse: removeCmdPulse } = useClickPulse();
 
   const healthy = health?.status === 'healthy';
   const statusTone = healthLoading ? 'neutral' : healthError ? 'danger' : healthy ? 'success' : 'warning';
@@ -146,9 +148,11 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
       <button
         type="button"
         data-tour="command-palette-button"
+        onPointerDown={triggerCmdPulse}
         onClick={() => setCommandPaletteOpen(true)}
-        className="flex h-8 items-center gap-2 rounded-md border border-hairline bg-raised/70 px-2.5 text-xs text-ink-muted transition-[color,border-color,background-color] duration-fast ease-standard hover:border-ink-muted/50 hover:bg-overlay hover:text-ink"
+        className="hp-press flex h-8 items-center gap-2 rounded-md border border-hairline bg-raised/70 px-2.5 text-xs text-ink-muted hover:border-ink-muted/50 hover:bg-overlay hover:text-ink"
       >
+        <ClickPulseOverlay pulses={cmdPulses} onDone={removeCmdPulse} />
         <Search className="h-3.5 w-3.5" aria-hidden />
         <span className="sr-only">Open command palette</span>
         <span className="hidden xl:inline">Search routes, actions…</span>
@@ -175,11 +179,11 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
             onClick={() => setThemeMenuOpen((open) => !open)}
           >
             {theme === 'system' ? (
-              <Monitor className="h-4 w-4" aria-hidden />
+              <Monitor key="system" className="hp-icon-pop h-4 w-4" aria-hidden />
             ) : resolvedTheme === 'dark' ? (
-              <Moon className="h-4 w-4" aria-hidden />
+              <Moon key="dark" className="hp-icon-pop h-4 w-4" aria-hidden />
             ) : (
-              <Sun className="h-4 w-4" aria-hidden />
+              <Sun key="light" className="hp-icon-pop h-4 w-4" aria-hidden />
             )}
           </IconButton>
         </Tooltip>
@@ -190,7 +194,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
           origin="top-right"
           role="menu"
           ariaLabel="Theme preference"
-          className="w-44 overflow-hidden py-1"
+          className="hp-pop-in w-44 overflow-hidden py-1"
         >
           {THEME_OPTIONS.map((option) => {
             const active = theme === option.value;
@@ -275,7 +279,7 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
             origin="top-right"
             role="menu"
             ariaLabel="Account menu"
-            className="w-60 overflow-hidden py-1"
+            className="hp-pop-in w-60 overflow-hidden py-1"
           >
             <div className="border-b border-hairline px-3 py-2">
               <p className="truncate text-xs font-medium text-ink">

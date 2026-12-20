@@ -22,6 +22,7 @@ import {
 } from '../../components/ui/primitives';
 import { AreaChart, StackedBand } from '../../components/ui/Chart';
 import { DataTable } from '../../components/ui/DataTable';
+import { SlidingPillGroup } from '../../components/ui/MotionPrimitives';
 import { bucketByDay } from '../../lib/filters';
 import { flakinessLabel, formatNumber, formatRelativeTime, shortSha } from '../../lib/format';
 import { parseEnumParam, patchSearchParams } from '../../lib/url-state';
@@ -358,6 +359,7 @@ const OverviewPage: React.FC = () => {
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Workspace metrics" data-tour="overview-health">
         <MetricCard
+          stagger={0}
           label={`Recent failures (${windowDays}d)`}
           value={loadingFeed ? '…' : formatNumber(recentFailures.length)}
           hint={
@@ -368,6 +370,7 @@ const OverviewPage: React.FC = () => {
           tone={recentFailures.length > 0 ? 'warning' : 'neutral'}
         />
         <MetricCard
+          stagger={1}
           label="Diagnosed rate"
           value={diagnosesQuery.isLoading ? '…' : diagnosedRate === null ? undefined : `${diagnosedRate}%`}
           unavailableReason={
@@ -381,12 +384,14 @@ const OverviewPage: React.FC = () => {
           tone={diagnosedRate !== null && diagnosedRate < 100 ? 'warning' : 'neutral'}
         />
         <MetricCard
+          stagger={2}
           label="Flaky signatures detected"
           value={diagnosesQuery.isLoading ? '…' : formatNumber(flakySignatureCount)}
           hint={`${formatNumber(diagnoses.length)} stored diagnoses · score at or above 60`}
           tone={flakySignatureCount > 0 ? 'warning' : 'neutral'}
         />
         <MetricCard
+          stagger={3}
           label="Repository sync health"
           value={syncStatusQuery.isLoading ? '…' : syncView.label}
           hint={syncStatusQuery.isLoading ? 'Loading sync state' : syncLastLabel}
@@ -400,6 +405,46 @@ const OverviewPage: React.FC = () => {
           description={`Newest failures first with a root-cause one-liner, signature, provenance, and confidence. ${samplingNote}`}
         />
         <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-4 py-3">
+          <SlidingPillGroup
+            activeKey={flakyOnly ? 'flaky' : statusFilter}
+            orientation="horizontal"
+            className="inline-flex rounded-lg border border-hairline bg-inset/70 p-0.5"
+          >
+            <div role="group" aria-label="Quick failure filter" className="relative z-10 flex gap-0.5">
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'failed', label: 'Failed' },
+                  { id: 'passed', label: 'Passed' },
+                  { id: 'flaky', label: 'Flaky' },
+                ] as const
+              ).map((pill) => {
+                const active = pill.id === 'flaky' ? flakyOnly : !flakyOnly && statusFilter === pill.id;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      if (pill.id === 'flaky') {
+                        setFlakyOnly(true);
+                        setStatusFilter('all');
+                      } else {
+                        setFlakyOnly(false);
+                        setStatusFilter(pill.id);
+                      }
+                    }}
+                    className={
+                      'hp-press relative z-10 min-h-7 rounded-md px-2.5 text-xs font-medium ' +
+                      (active ? 'text-[var(--hp-accent-fg)]' : 'text-ink-secondary hover:text-ink')
+                    }
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+            </div>
+          </SlidingPillGroup>
           <SearchInput
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -532,7 +577,10 @@ const OverviewPage: React.FC = () => {
               cell: () => (
                 <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-accent">
                   Inspect
-                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+                  <ArrowUpRight
+                    className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                    aria-hidden
+                  />
                 </span>
               ),
             },
@@ -591,32 +639,34 @@ const OverviewPage: React.FC = () => {
             title={`Failure activity (${windowDays} days)`}
             description={`Recorded workflow failures over the selected window. ${samplingNote}`}
             actions={
-              <div
-                role="group"
-                aria-label="Time window"
-                className="flex overflow-hidden rounded-md border border-hairline bg-inset/70 p-0.5"
+              <SlidingPillGroup
+                activeKey={String(windowDays)}
+                orientation="horizontal"
+                className="overflow-hidden rounded-md border border-hairline bg-inset/70 p-0.5"
               >
-                {WINDOWS.map((option) => (
-                  <button
-                    key={option.days}
-                    type="button"
-                    aria-pressed={windowDays === option.days}
-                    onClick={() =>
-                      setSearchParams(
-                        patchSearchParams(searchParams, { window: String(option.days) }, OVERVIEW_URL_DEFAULTS)
-                      )
-                    }
-                    className={
-                      'min-h-7 rounded-[3px] px-3 text-xs font-medium transition-[color,background-color] duration-fast ease-standard ' +
-                      (windowDays === option.days
-                        ? 'bg-action text-action-contrast'
-                        : 'text-ink-secondary hover:bg-overlay hover:text-ink')
-                    }
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
+                <div role="group" aria-label="Time window" className="relative z-10 flex gap-0.5">
+                  {WINDOWS.map((option) => (
+                    <button
+                      key={option.days}
+                      type="button"
+                      aria-pressed={windowDays === option.days}
+                      onClick={() =>
+                        setSearchParams(
+                          patchSearchParams(searchParams, { window: String(option.days) }, OVERVIEW_URL_DEFAULTS)
+                        )
+                      }
+                      className={
+                        'hp-press relative z-10 min-h-7 rounded-[3px] px-3 text-xs font-medium ' +
+                        (windowDays === option.days
+                          ? 'text-[var(--hp-accent-fg)]'
+                          : 'text-ink-secondary hover:text-ink')
+                      }
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              </SlidingPillGroup>
             }
           />
           {loadingFeed ? (

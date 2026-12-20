@@ -1,0 +1,234 @@
+/* ==========================================================================
+   Hopper Tactile Hyper-Animation Engine (GPU-composited, WCAG-safe)
+   ========================================================================== */
+:root {
+  --ease-spring: cubic-bezier(0.22, 1.36, 0.36, 1);   /* Snappy spring overshoot */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);     /* Smooth deceleration */
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+
+  --dur-press: 85ms;
+  --dur-fast: 160ms;
+  --dur-spring: 240ms;
+  --dur-pulse: 360ms;
+
+  /* Unified App & Auth Palette Tokens (matched to Landing Page) */
+  --hp-bg: #FAFAFA;
+  --hp-surface: #FFFFFF;
+  --hp-surface-hover: #FCFCFD;
+  --hp-elevated: #F4F4F5;
+  --hp-terminal: #0E1015;
+  --hp-border: #E4E4E7;
+  --hp-border-strong: #D4D4D8;
+  --hp-text: #09090B;
+  --hp-text-secondary: #52525B;
+  --hp-text-muted: #5C5C68;
+  --hp-accent: #047857;
+  --hp-accent-hover: #065F46;
+  --hp-accent-fg: #FFFFFF;
+  --hp-accent-soft: #ECFDF5;
+  --hp-accent-border: #A7F3D0;
+  --hp-pulse-color: rgba(4, 120, 87, 0.22);
+}
+
+:root.dark,
+[data-theme="dark"] {
+  --hp-bg: #09090B;
+  --hp-surface: #111114;
+  --hp-surface-hover: #16161B;
+  --hp-elevated: #18181D;
+  --hp-terminal: #0C0D11;
+  --hp-border: #23232B;
+  --hp-border-strong: #343440;
+  --hp-text: #F4F4F6;
+  --hp-text-secondary: #A1A1AA;
+  --hp-text-muted: #8B8B99;
+  --hp-accent: #10B981;
+  --hp-accent-hover: #34D399;
+  --hp-accent-fg: #042F2E;
+  --hp-accent-soft: rgba(16, 185, 129, 0.12);
+  --hp-accent-border: rgba(16, 185, 129, 0.28);
+  --hp-pulse-color: rgba(16, 185, 129, 0.28);
+}
+
+/* 1. Tactile Press & Spring Release (apply to ALL buttons, nav items, chips, cards) */
+.hp-press {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform var(--dur-spring) var(--ease-spring),
+    background-color var(--dur-fast) var(--ease-out-expo),
+    border-color var(--dur-fast) var(--ease-out-expo),
+    color var(--dur-fast) var(--ease-out-expo),
+    box-shadow var(--dur-fast) var(--ease-out-expo);
+  will-change: transform;
+}
+.hp-press:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+.hp-press:active:not(:disabled) {
+  transform: scale(0.965) translateY(0px);
+  transition-duration: var(--dur-press);
+  transition-timing-function: var(--ease-out-expo);
+}
+
+/* Lighter tactile press for dense table rows & menu items (no vertical jump) */
+.hp-row-press {
+  position: relative;
+  transition:
+    transform var(--dur-spring) var(--ease-spring),
+    background-color var(--dur-fast) var(--ease-out-expo),
+    border-color var(--dur-fast) var(--ease-out-expo);
+}
+.hp-row-press:active {
+  transform: scale(0.992);
+  transition-duration: var(--dur-press);
+}
+
+/* 2. Pointer-Origin Click Pulse Ring (spawned by ClickPulse primitive) */
+@keyframes hp-click-pulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0);
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.8);
+    opacity: 0;
+  }
+}
+.hp-pulse-ring {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(circle, var(--hp-pulse-color) 0%, transparent 72%);
+  animation: hp-click-pulse var(--dur-pulse) var(--ease-out-expo) forwards;
+}
+
+/* 3. Staggered Entrance (Cards, Auth fields, KPI tiles, Triage rows) */
+@keyframes hp-enter-up {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.988);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.hp-enter {
+  animation: hp-enter-up var(--dur-spring) var(--ease-out-expo) both;
+  animation-delay: calc(min(var(--stagger, 0), 7) * 30ms);
+}
+
+/* 4. Popover / Modal / Command Palette Spring Entrance */
+@keyframes hp-pop-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.hp-pop-in {
+  animation: hp-pop-in 180ms var(--ease-spring) both;
+}
+
+/* 5. Icon Swap Pop (Copy -> Checkmark, Sync -> Done) */
+@keyframes hp-icon-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.55) rotate(-14deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+.hp-icon-pop {
+  animation: hp-icon-pop 220ms var(--ease-spring) both;
+}
+
+/* 6. Cited Log Line Flash (when clicking Evidence item -> highlights left terminal line) */
+@keyframes hp-line-flash {
+  0% {
+    background-color: rgba(16, 185, 129, 0.34);
+  }
+  100% {
+    background-color: rgba(244, 63, 94, 0.14);
+  }
+}
+.hp-line-flash {
+  animation: hp-line-flash 850ms var(--ease-out-expo) both;
+}
+
+/* 7. Restrained Error Alert Nudge (400 / 409 / 413 / 429 / 503 banners) */
+@keyframes hp-alert-nudge {
+  0%   { opacity: 0; transform: translateY(-4px); }
+  35%  { opacity: 1; transform: translateX(-3px); }
+  65%  { transform: translateX(3px); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+.hp-alert-enter {
+  animation: hp-alert-nudge 260ms var(--ease-out-expo) both;
+}
+
+/* 8. Smooth Collapse Wrapper (Quick Start Strip, Accordions) */
+.hp-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 220ms var(--ease-out-expo),
+    opacity 180ms var(--ease-out-expo);
+}
+.hp-collapse[data-collapsed="true"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+.hp-collapse > div {
+  overflow: hidden;
+}
+
+/* 9. Subtle Live Sync Pulse Dot */
+@keyframes hp-live-ping {
+  0%   { transform: scale(1); opacity: 0.7; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+.hp-live-ping {
+  animation: hp-live-ping 1.6s var(--ease-out-expo) infinite;
+}
+
+/* 10. Subtle radial dot grid for Auth right stage */
+.hp-auth-dots {
+  background-image: radial-gradient(rgba(161, 161, 170, 0.24) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+:root.dark .hp-auth-dots,
+[data-theme="dark"] .hp-auth-dots {
+  background-image: radial-gradient(rgba(244, 244, 246, 0.14) 1px, transparent 1px);
+}
+
+/* 11. MANDATORY Accessibility Reduced Motion Override */
+@media (prefers-reduced-motion: reduce) {
+  .hp-press,
+  .hp-row-press,
+  .hp-enter,
+  .hp-pop-in,
+  .hp-icon-pop,
+  .hp-line-flash,
+  .hp-alert-enter,
+  .hp-pulse-ring,
+  .hp-live-ping,
+  .hp-collapse {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .hp-press:hover:not(:disabled),
+  .hp-press:active:not(:disabled),
+  .hp-row-press:active {
+    transform: none !important;
+  }
+}

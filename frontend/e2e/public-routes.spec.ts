@@ -64,7 +64,7 @@ test.describe('public routes', () => {
 
     await page.getByRole('button', { name: /switch to white theme/i }).click();
     await expect(root).toHaveAttribute('data-theme', 'light');
-    await expect.poll(surface).toBe('rgb(246, 243, 232)');
+    await expect.poll(surface).toBe('rgb(250, 250, 250)');
 
     // Canonical theme persists in hopper.ui without creating a separate hopper_auth_theme key.
     const authThemeKey = await page.evaluate(() => localStorage.getItem('hopper_auth_theme'));
