@@ -52,6 +52,12 @@
 | **BE-044** | Low | Coordination & Memory Parity (`coordination.ts`, `job-store.ts`) | **FIXED & VERIFIED** | Scrubbed coordination catch logs; `InMemoryJobStore` per-queue uniqueness & reaped `lastError` | `backend-deep-audit.test.ts` (`BE-044`) |
 | **BE-INFO-20** | Info | GitHub Edge Notes (`sync-service.ts`, `rate-limiter.ts`, `pr-reporter.ts`) | **DEFERRED** | Non-prod `includes('mock')` heuristic, harmless rate-limit SQL tautology, same-ID out-of-order reinstall replay, bounded pagination caps | Documented in `FINDINGS_REGISTER.md` |
 | **BE-INFO-21** | Info | Slack Non-Fatal & Vercel Queues (`consumer.ts`, `vercel.json`) | **DEFERRED** | Non-fatal Slack warning contract; `vercel.json` `*/15` cron drain replaces container-incompatible Vercel Queues push triggers | `queue-production-contract.test.ts` |
+| **BE-045** | High | Secret Scrubber (`secret-scrubber.ts`) | **FIXED & VERIFIED** | Truncated-PEM fallback + Groq (`gsk_`), NVIDIA (`nvapi-`), npm (`npm_`), and Cookie/Set-Cookie redaction | `backend-deep-audit.test.ts` (`BE-045`) |
+| **BE-046** | Medium | Parser / Slicer (`ansi-stripper.ts`, `log-slicer.ts`) | **FIXED & VERIFIED** | OSC/NUL/bidi/CR strip; tail 8 lines reserved before anchors; Cargo & Playwright detection | `backend-deep-audit.test.ts` (`BE-046`) |
+| **BE-047** | Medium | Log Streamer (`log-fetcher.ts`) | **FIXED & VERIFIED** | Chunked `Uint8Array.set()` ring buffer + 0-byte guard (closes `BE-INFO-04`); `10 MB` in `3.06 ms` | `backend-deep-audit.test.ts` (`BE-047`) |
+| **BE-048** | Low | Normalization (`normalization.engine.ts`) | **FIXED & VERIFIED** | Counts added `[REDACTED_...]` markers instead of string length diff | `backend-deep-audit.test.ts` (`BE-048/049`) |
+| **BE-049** | Medium | Prompt Injection (`tool-registry.ts`) | **FIXED & VERIFIED** | Neutralizes `</?untrusted_ci_log>` tags & applies `scrubSecrets()` before wrapping | `backend-deep-audit.test.ts` (`BE-048/049`) |
+| **BE-INFO-22** | Info | Direct Scrubber Bound / Compression / `IngestionEngine` | **DEFERRED** | Direct >2 MB head slice, no ZIP decompression in app, legacy test fallback vs prod `422` | Documented in `FINDINGS_REGISTER.md` |
 | **BE-INFO-19** | Info | Envelope / Pagination / Retained Routes | **DEFERRED** | `cron`/`webhooks` error envelope contract, unbounded lists, retained `supabase/sync` & internal `github/token` | Documented in `FINDINGS_REGISTER.md` |
 | **BE-INFO-13** | Low | Repo Tx Executor | **DEFERRED** | `FeedbackRepo`/`SecurityReportRepo` use global `withTransaction()` instead of `this.executor` | Documented in `FINDINGS_REGISTER.md` |
 | **BE-INFO-14** | Low | `0029` Webhook `dead_lettered` WHERE | **DEFERRED** | Narrow concurrent state race in `hopper_begin_webhook_delivery` | Documented in `FINDINGS_REGISTER.md` |
@@ -64,7 +70,7 @@
 | **BE-INFO-01** | Medium | SSRF DNS pinning | **DEFERRED** | Requires custom `undici` dispatcher (no new deps per audit rule #7); host allowlists & `redirect: 'error'` mitigate risk | Documented in `FINDINGS_REGISTER.md` |
 | **BE-INFO-02** | Low/Medium | Supabase `user_metadata.provider_id` | **DEFERRED** | Standard Supabase JWT field; verify Supabase Auth locks user mutation of `provider_id` | Documented in `FINDINGS_REGISTER.md` |
 | **BE-INFO-03** | Low | Migrator tracking table | **DEFERRED** | All 31 forward-only SQL migrations are idempotent and CI-verified | Documented in `FINDINGS_REGISTER.md` |
-| **BE-INFO-04** | Low | `streamLogWithHeadTailBuffer` CPU loop | **DEFERRED** | Memory is already O(1)-bounded; optimization only | Documented in `FINDINGS_REGISTER.md` |
+| **BE-INFO-04** | Low | `streamLogWithHeadTailBuffer` CPU loop | **CLOSED BY BE-047** | Chunked `Uint8Array.set()` ring buffer (`10 MB` in `3.06 ms`, `0.57 MB` heap delta) | `backend-deep-audit.test.ts` (`BE-047`) |
 | **BE-INFO-05** | Low | Scrypt static salt for passphrases | **DEFERRED** | Unaffected when 32-byte hex/base64 `HOPPER_ENCRYPTION_KEY` is used | Documented in `FINDINGS_REGISTER.md` |
 | **BE-INFO-06** | Low | `GITHUB_APP_ID` prod validation | **CLOSED BY BE-034** | Throws in production when `GITHUB_APP_ID` is unset | `backend-deep-audit.test.ts` (`BE-034`) |
 | **BE-INFO-07** | Info | `claimWebhookDelivery` ignores `ttlSeconds` | **DEFERRED** | Stricter replay window (24h until prune) | Documented in `FINDINGS_REGISTER.md` |

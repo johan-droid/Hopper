@@ -285,6 +285,36 @@ All findings are derived from direct source inspection with exact file and line 
 - **Remediation:** Applied `scrubSecrets()` in `PostgresCoordination` catch handlers; scoped `InMemoryJobStore.enqueue()` uniqueness to `(queueName, idempotencyKey)` and populated `lastError` on reap.
 - **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-044/Phase08`).
 
+### BE-045 — High (Phase 09): Truncated PEM Private Key Leak & Missing Provider/Cookie Secret Patterns
+- **Files & Lines:** `backend/src/lib/parser/secret-scrubber.ts:43-98`
+- **Evidence:** If a PEM private key was cut off by the 300 KB tail cap or 64 KB line cap before `-----END ...-----`, the block regex failed and leaked the entire base64 key material verbatim. Additionally, `gsk_` (Groq), `nvapi-` (NVIDIA NIM), `npm_` (npm tokens), and `Cookie:`/`Set-Cookie:` headers were not redacted.
+- **Remediation:** Added bounded truncated-PEM fallback (`-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]{0,32768}$` → `[REDACTED_PRIVATE_KEY_TRUNCATED]`) immediately after the full-block rule, plus Groq, NVIDIA NIM, npm, and Cookie/Set-Cookie patterns.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-045`).
+
+### BE-046 — Medium (Phase 09): Tail Exit-Summary Truncation, Unstripped OSC/NUL/Bidi/CR Sequences & Framework Gaps
+- **Files & Lines:** `backend/src/lib/parser/log-slicer.ts:81-145`, `backend/src/lib/parser/ansi-stripper.ts:1-22`
+- **Evidence:** `sliceFailedStepLog()` built up to 69 lines from 3 anchor windows, added the final 8 lines, and then called `.slice(0, maxLines)` (`45`) — silently slicing off the exit summary. `stripAnsiAndRunnerNoise()` missed OSC hyperlinks, NUL bytes (`0x00`, which fail PostgreSQL UTF-8 `TEXT`), Unicode bidi overrides (`U+202A–202E`, `U+2066–2069`), and bare `\r` progress-bar overwrites. `cargo` and `playwright` frameworks were never detected.
+- **Remediation:** Reserved the final `Math.min(8, maxLines)` lines *before* filling remaining slots with anchor windows; stripped OSC, NUL/C0 control bytes, bidi overrides, and bare `\r` progress prefixes (preserving `\r\n`); added `cargo` and `playwright` detection.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-046`).
+
+### BE-047 — Medium (Phase 09, Closes `BE-INFO-04`): Byte-by-Byte Ring Buffer Loop & Zero-Byte Modulo Guard
+- **Files & Lines:** `backend/src/lib/github/log-fetcher.ts:85-175`
+- **Evidence:** `streamLogWithHeadTailBuffer()` iterated byte-by-byte in JS over every incoming chunk (tens of millions of iterations for large logs), and `headBytes = 0` or `tailBytes = 0` caused `% 0` (`NaN`).
+- **Remediation:** Replaced the byte-by-byte loop with chunked `Uint8Array.set()` ring-buffer writes and contiguous 2-slice linearization, with explicit `safeHeadBytes`/`safeTailBytes` `>= 0` guards. Measured **10 MB processed in `3.06 ms` with `0.57 MB` heap delta**.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-047`).
+
+### BE-048 — Low (Phase 09): Inaccurate `NormalizationEngine.scrubbedSecretCount`
+- **Files & Lines:** `backend/src/engine/normalization/normalization.engine.ts:30-46`
+- **Evidence:** `rawLog.length !== normalized.scrubbed.length ? 1 : 0` falsely reported `1` scrubbed secret whenever ANSI escape codes or GitHub timestamps were stripped.
+- **Remediation:** Computed exact delta of `[REDACTED_[A-Z_]+]` markers between raw input and scrubbed output.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-048/049`).
+
+### BE-049 — Medium (Phase 09): Prompt-Injection Closing Tag Not Neutralized in Agent `get_log_excerpt` Tool
+- **Files & Lines:** `backend/src/lib/ai/gateway/orchestration/tool-registry.ts:138-150`
+- **Evidence:** Unlike `prompt-builder.ts`'s `wrapUntrustedCiLog()`, `tool-registry.ts` wrapped `excerpt` in `<untrusted_ci_log>...</untrusted_ci_log>` without stripping closing tags or re-applying `scrubSecrets()`, enabling tag breakout in agent tool outputs.
+- **Remediation:** Applied `scrubSecrets()` and stripped `</?untrusted_ci_log>` (case-insensitive) inside `excerpt` before wrapping.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-048/049`).
+
 ---
 
 ## Deferred / Informational Findings (Documented, Not Modified)
@@ -294,7 +324,7 @@ All findings are derived from direct source inspection with exact file and line 
 | **BE-INFO-01** | Medium (Deferred) | `lib/security/ssrf-guard.ts:158-175` | DNS rebinding TOCTOU between `assertSafeOutboundUrl()` and subsequent `fetch()`. Full pinning requires a custom `undici` dispatcher (avoided adding new dependency per rule #7). Outbound GitHub/Slack/Discord hosts remain strictly allowlisted with `redirect: 'error'` / manual hop validation. |
 | **BE-INFO-02** | Low/Medium (Deferred) | `server/middleware/auth.ts:274,295` | `resolveLinkedIdentity` reads `payload.user_metadata?.provider_id` as fallback when `payload.github_user_id` is absent (Supabase GitHub JWT convention). Recommend verifying Supabase project configuration prevents user mutation of `provider_id` or moving to server-verified `identities` claim. |
 | **BE-INFO-03** | Low | `db/migrator.ts:65-85` | No `schema_migrations` tracking table; all 31 idempotent SQL migrations are re-applied on each `migrate` invocation. |
-| **BE-INFO-04** | Low | `lib/github/log-fetcher.ts:116-124` | Byte-by-byte JS loop in `streamLogWithHeadTailBuffer` (bounded O(1) memory, sub-optimal CPU for 50MB logs vs `Uint8Array.set()` slices). |
+| **BE-INFO-04** | Low (**CLOSED**) | `lib/github/log-fetcher.ts:85-175` | **Closed by BE-047:** Replaced byte-by-byte loop with chunked `Uint8Array.set()` ring buffer (`3.06 ms` / 10 MB). |
 | **BE-INFO-05** | Low | `lib/security/credential-crypto.ts:31` | Static scrypt salt `'hopper-envelope-v1-salt'` used only when a non-32-byte passphrase is supplied (unaffected when `HOPPER_ENCRYPTION_KEY` is a 32-byte hex/base64 key). |
 | **BE-INFO-06** | Low (**CLOSED**) | `lib/github/app-auth.ts:76` | **Closed by BE-034:** `generateAppJwt()` now throws in production when `GITHUB_APP_ID` is unset. |
 | **BE-INFO-07** | Informational | `queue/coordination.ts:141` | `claimWebhookDelivery(deliveryId)` ignores its optional `ttlSeconds` parameter; claims persist until the 24h prune job (stricter than 600s for OAuth state replay). |
@@ -312,3 +342,4 @@ All findings are derived from direct source inspection with exact file and line 
 | **BE-INFO-19** | Info | `routes/{cron,webhooks}.ts`, `routes/{workspaces,repositories}.ts` | `cron.ts` and `webhooks.ts` return `{ error: '...' }` rather than the global `{ success: false, error: { code, message }, requestId }` envelope (preserved for existing webhook/cron contract tests). `GET /api/workspaces/:id/members` and `GET /api/repositories` return unbounded lists (safe at current scale; consider cursor pagination later). `POST /api/auth/github/token` (retired in prod behind `INTERNAL_SERVICE_KEY`) and `POST /api/auth/supabase/sync` (tested by `supabase-github-oauth.test.ts`) have no frontend callers and were intentionally retained. |
 | **BE-INFO-20** | Info | `lib/github/{sync-service,rate-limiter,pr-reporter}.ts` | Non-production `githubToken.includes('mock')` heuristic (`sync-service.ts:124`) could treat a real dev token containing `"mock"` as synthetic; `rate-limiter.ts:314` has a harmless `CASE WHEN $7 >= 200 AND $7 < 300 THEN 0 ELSE 0 END` tautology on initial insert; out-of-order `installation.created` replayed after `installation.deleted` with the exact same `installation_id` could reactivate the row (GitHub normally assigns a new `installation.id` on reinstall); pagination is intentionally bounded at 5 org pages (500), 10 repo pages (1,000), and 10 PR comment pages (1,000). |
 | **BE-INFO-21** | Info | `queue/consumer.ts:82-93`, `vercel.json:13-19` | `process-slack-alert` intentionally treats Slack/Discord webhook delivery failures as non-fatal `deliveryWarning` results rather than retrying (the CI diagnosis is already persisted; pinned by `slack-alert.test.ts` / `queue-consumer.test.ts`). Vercel Queues (`queue/v2beta`) is **not enabled** because Hopper's backend runs as a container service; `vercel.json` `schedules.queue-drain` (`*/15 * * * *` `POST /api/cron/queue-drain`) is the authoritative production consumer (pinned by `queue-production-contract.test.ts`). |
+| **BE-INFO-22** | Info | `lib/parser/secret-scrubber.ts:95`, `engine/ingestion/ingestion.engine.ts:104-110` | Direct callers passing >2 MB directly to `scrubSecrets()` are head-sliced to 2 MB (`normalizeFailureLog`/`log-slicer` preserve head 150 KB + tail 450 KB cleanly beforehand); GitHub `/actions/jobs/{id}/logs` streams raw text (no ZIP archive decompression in app code; HTTP compression handled by Node/undici); `IngestionEngine` retains `|| 0` fallbacks only for legacy unit tests while production `routes/webhooks.ts` enforces strict `422` (`BE-036`). |

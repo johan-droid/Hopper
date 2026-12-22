@@ -12,10 +12,11 @@
 | Check | Command | Result | Evidence |
 |---|---|---|---|
 | Typecheck (Backend + Frontend) | `npm run lint` | **PASS** | Backend `4.5s`, Frontend `1.9s` (`0` errors) |
-| Backend Test Suite (full + new regression suite) | `npm test` | **PASS** | **68/68 test files, 518/518 tests passed** (`33.58s`, `0` failed, `0` skipped) — updated after Phase 08 |
-| New Audit Regression Suite | `backend/tests/backend-deep-audit.test.ts` | **PASS** | **29/29 tests passed** (`366ms`) covering `BE-001`–`BE-010`, `BE-012`, `BE-013`, `BE-015`, `BE-016`, `BE-019`, `BE-020`, `BE-022`, `BE-024`–`BE-044` |
+| Backend Test Suite (full + new regression suite) | `npm test` | **PASS** | **68/68 test files, 522/522 tests passed** (`32.76s`, `0` failed, `0` skipped) — updated after Phase 09 |
+| New Audit Regression Suite | `backend/tests/backend-deep-audit.test.ts` | **PASS** | **33/33 tests passed** (`364ms`) covering `BE-001`–`BE-010`, `BE-012`, `BE-013`, `BE-015`, `BE-016`, `BE-019`, `BE-020`, `BE-022`, `BE-024`–`BE-049` |
 | RLS & Function Privilege Suite | `backend/tests/rls-coverage.test.ts` | **PASS** | All `public` tables RLS-enabled, 0 `anon`/`authenticated` table grants, 0 `PUBLIC`/`anon`/`authenticated` custom function `EXECUTE` grants (**BE-017**, incl. `0034` functions), `hopper_app` writes AI telemetry (**BE-018**), blocks cross-tenant `NULL`-workspace repo insert & privilege self-escalation (**BE-023**) |
-| Backend Production Build | `npm run build:backend` | **PASS** | `dist/` JS (`118ms`) + `.d.ts` (`8589ms`) artifacts generated cleanly |
+| Backend Production Build | `npm run build:backend` | **PASS** | `dist/` JS (`113ms`) + `.d.ts` (`8661ms`) artifacts generated cleanly |
+| 10 MB Log Stream Benchmark | `node` (`dist/index.js`) | **PASS** | `streamLogWithHeadTailBuffer`: **`3.06 ms`**, **`0.57 MB` heap delta**, **`327,745` bytes** retained (**BE-047**) |
 | Migration Idempotency (`0034`) | `psql` (`hopper_db`, applied twice) | **PASS** | Both runs exited `0` with `NOTICE: already exists, skipping` on re-run; `migrations.test.ts` verified `33` transactional migrations |
 | Tenant-Context Pooling Probe | `psql` (`BEGIN` / `COMMIT` / `ROLLBACK`) | **PASS** | `set_config(..., true)` clears both `request.jwt.claim.sub` and `app.current_workspace_id` cleanly |
 | Historical Migration Integrity | `git diff -- backend/supabase/migrations/00[0-2]* backend/supabase/migrations/003[0-3]*` | **PASS** | Empty diff; only forward-only `0034_queue_processed_events_lease_and_recovery.sql` added in Phase 08 |

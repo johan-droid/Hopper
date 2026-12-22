@@ -41,6 +41,21 @@ export const SECRET_PATTERNS: SecretPattern[] = [
     replacement: '[REDACTED_API_KEY]',
   },
   {
+    name: 'Groq API Key',
+    pattern: /\b(gsk_[A-Za-z0-9]{20,255})\b/g,
+    replacement: '[REDACTED_GROQ_KEY]',
+  },
+  {
+    name: 'NVIDIA NIM API Key',
+    pattern: /\b(nvapi-[A-Za-z0-9_-]{20,255})\b/g,
+    replacement: '[REDACTED_NVIDIA_KEY]',
+  },
+  {
+    name: 'npm Auth Token',
+    pattern: /\b(npm_[A-Za-z0-9]{20,255})\b/g,
+    replacement: '[REDACTED_NPM_TOKEN]',
+  },
+  {
     name: 'AWS Access Key ID',
     pattern: /\b((?:AKIA|ASIA)[0-9A-Z]{16})\b/g,
     replacement: '[REDACTED_AWS_KEY]',
@@ -50,6 +65,11 @@ export const SECRET_PATTERNS: SecretPattern[] = [
     // Bounded body prevents pathological scans when a BEGIN marker has no END.
     pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]{0,32768}?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/g,
     replacement: '[REDACTED_PRIVATE_KEY]',
+  },
+  {
+    name: 'Truncated Private Key Block (Missing END Marker)',
+    pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]{0,32768}$/g,
+    replacement: '[REDACTED_PRIVATE_KEY_TRUNCATED]',
   },
   {
     name: 'Database Connection URI with Credentials',
@@ -80,6 +100,11 @@ export const SECRET_PATTERNS: SecretPattern[] = [
     name: 'API Key Header Credential',
     pattern: /(\b(?:x-api-key|api-key|x-auth-token)\s*:\s*)[^\s\r\n"']+/gi,
     replacement: '$1[REDACTED_AUTH_CREDENTIAL]',
+  },
+  {
+    name: 'HTTP Cookie Header Credential',
+    pattern: /(\b(?:set-)?cookie\s*:\s*)[^\r\n]+/gi,
+    replacement: '$1[REDACTED_COOKIE]',
   },
 ];
 

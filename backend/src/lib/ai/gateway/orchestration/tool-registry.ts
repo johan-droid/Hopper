@@ -10,6 +10,7 @@
  */
 
 import { z } from 'zod';
+import { scrubSecrets } from '../../../parser/secret-scrubber.js';
 import { sanitizeSensitiveText, type ProviderToolDefinition } from '../contracts.js';
 
 export interface ToolExecutionContext {
@@ -139,7 +140,8 @@ export class ToolRegistry {
         const raw = context.workflowData?.slicedLogSnippet ?? '';
         const lines = raw.split('\n');
         const count = Math.min(lines.length, args.maxLines ?? 40);
-        const excerpt = lines.slice(-count).join('\n');
+        const excerpt = scrubSecrets(lines.slice(-count).join('\n'))
+          .replace(/<\/?untrusted_ci_log>/gi, '[UNTRUSTED_CI_LOG_TAG_REMOVED]');
         // Wrap untrusted CI log to prevent model prompt injection
         const safeWrapped = `<untrusted_ci_log>\n${excerpt}\n</untrusted_ci_log>`;
         return {

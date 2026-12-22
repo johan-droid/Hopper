@@ -87,13 +87,15 @@ export async function streamLogWithHeadTailBuffer(
   headBytes = 64 * 1024,
   tailBytes = 256 * 1024
 ): Promise<string> {
+  const safeHeadBytes = Math.max(0, Math.floor(headBytes));
+  const safeTailBytes = Math.max(0, Math.floor(tailBytes));
   const reader = body.getReader();
   const decoder = new TextDecoder('utf-8');
 
-  const headBuf = new Uint8Array(headBytes);
+  const headBuf = new Uint8Array(safeHeadBytes);
   let headWritten = 0;
 
-  const tailRing = new Uint8Array(tailBytes);
+  const tailRing = new Uint8Array(safeTailBytes);
   let tailRingStart = 0;
   let tailRingLength = 0;
   let totalBytes = 0;
@@ -106,20 +108,36 @@ export async function streamLogWithHeadTailBuffer(
       totalBytes += value.byteLength;
 
       // 1. Fill Head Buffer
-      if (headWritten < headBytes) {
-        const canTake = Math.min(value.byteLength, headBytes - headWritten);
+      if (headWritten < safeHeadBytes) {
+        const canTake = Math.min(value.byteLength, safeHeadBytes - headWritten);
         headBuf.set(value.subarray(0, canTake), headWritten);
         headWritten += canTake;
       }
 
-      // 2. Rolling Tail Buffer
-      for (let i = 0; i < value.byteLength; i++) {
-        const byte = value[i];
-        if (tailRingLength < tailBytes) {
-          tailRing[tailRingLength++] = byte;
+      // 2. Chunked Rolling Tail Ring Buffer (O(chunk) memcpy instead of byte-by-byte JS loop)
+      if (safeTailBytes > 0 && value.byteLength > 0) {
+        const src =
+          value.byteLength >= safeTailBytes
+            ? value.subarray(value.byteLength - safeTailBytes)
+            : value;
+        if (src.byteLength === safeTailBytes) {
+          tailRing.set(src, 0);
+          tailRingStart = 0;
+          tailRingLength = safeTailBytes;
         } else {
-          tailRing[tailRingStart] = byte;
-          tailRingStart = (tailRingStart + 1) % tailBytes;
+          let srcOffset = 0;
+          let remaining = src.byteLength;
+          while (remaining > 0) {
+            const writePos = (tailRingStart + tailRingLength) % safeTailBytes;
+            const spaceToEnd = safeTailBytes - writePos;
+            const chunkLen = Math.min(remaining, spaceToEnd);
+            tailRing.set(src.subarray(srcOffset, srcOffset + chunkLen), writePos);
+            const overflow = Math.max(0, tailRingLength + chunkLen - safeTailBytes);
+            tailRingLength = Math.min(safeTailBytes, tailRingLength + chunkLen);
+            tailRingStart = (tailRingStart + overflow) % safeTailBytes;
+            srcOffset += chunkLen;
+            remaining -= chunkLen;
+          }
         }
       }
     }
@@ -127,14 +145,18 @@ export async function streamLogWithHeadTailBuffer(
     reader.releaseLock();
   }
 
-  // Linearize the tail buffer
+  // Linearize the tail buffer with two contiguous copies
   const tailLinear = new Uint8Array(tailRingLength);
-  for (let i = 0; i < tailRingLength; i++) {
-    tailLinear[i] = tailRing[(tailRingStart + i) % tailBytes];
+  if (tailRingLength > 0 && safeTailBytes > 0) {
+    const firstLen = Math.min(tailRingLength, safeTailBytes - tailRingStart);
+    tailLinear.set(tailRing.subarray(tailRingStart, tailRingStart + firstLen), 0);
+    if (tailRingLength > firstLen) {
+      tailLinear.set(tailRing.subarray(0, tailRingLength - firstLen), firstLen);
+    }
   }
 
-  if (totalBytes <= headBytes + tailBytes) {
-    // Fits within head + tail, decode tail directly
+  if (totalBytes <= safeHeadBytes + safeTailBytes) {
+    // Fits within head + tail, decode directly without truncation marker
     const full = new Uint8Array(totalBytes);
     const headPart = headBuf.subarray(0, Math.min(totalBytes, headWritten));
     full.set(headPart, 0);

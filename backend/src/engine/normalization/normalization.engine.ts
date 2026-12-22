@@ -29,6 +29,8 @@ export class NormalizationEngine {
 
     const normalized = normalizeFailureLog(rawLog, 'normalization', 'normalization');
     const sliced = normalized.sliced;
+    const rawMarkers = (rawLog.match(/\[REDACTED_[A-Z_]+\]/g) || []).length;
+    const scrubbedMarkers = (normalized.scrubbed.match(/\[REDACTED_[A-Z_]+\]/g) || []).length;
 
     return {
       cleanedSnippet: sliced.cleanedSnippet,
@@ -40,7 +42,7 @@ export class NormalizationEngine {
         text: l.text,
         isError: l.isErrorAnchor,
       })),
-      scrubbedSecretCount: (rawLog.length !== normalized.scrubbed.length ? 1 : 0),
+      scrubbedSecretCount: Math.max(0, scrubbedMarkers - rawMarkers),
     };
   }
 }

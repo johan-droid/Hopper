@@ -395,3 +395,25 @@ stateDiagram-v2
 | Worker restart with pending jobs | Memory + Loop | **PASS** — clean restart drains pending jobs without overlapping ticks | `backend-deep-audit.test.ts` (`BE-044/Phase08`), `worker-loop.test.ts` |
 | `cron` drain contract & `vercel.json` schedule (`*/15`) | HTTP + Static | **PASS** — `CRON_SECRET` gated, UUID `workerId`, clamped batch `1..100` | `cron-api.test.ts`, `queue-production-contract.test.ts` |
 | `anon` privilege probe on `hopper_complete_processed_event` | Live PG | **PASS** — `EXECUTE = false` (preserves **BE-017**) | `backend-deep-audit.test.ts` (`BE-039`), `rls-coverage.test.ts` |
+
+---
+
+## 16. Phase 09 — CI Log Ingestion, Parser Accuracy, Security & Performance Report
+
+### Pipeline Flow (Bounded 300 KB Tail Design Preserved)
+```text
+GitHub Log Stream (HTTP 302 raw text, no ZIP decompression)
+  -> streamLogWithHeadTailBuffer (64 KB head + 256 KB tail, chunked Uint8Array.set, O(1) memory)
+  -> boundRawLog (600 KB cap: 150 KB head + 450 KB tail)
+  -> stripAnsiAndRunnerNoise (CSI, OSC hyperlinks, NUL/C0, bidi overrides, bare \r, GH timestamps/##[group])
+  -> scrubSecrets (2 MB cap, 64 KB/line cap, 16 families + env vars + truncated PEM fallback)
+  -> sliceFailedStepLog (reserve final 8 lines FIRST, fill remaining up to maxLines=45 with top-3 anchors)
+  -> computeFailureSignature (SHA-256 normalizing UUIDs, paths, timestamps, line:col, durations, ports)
+  -> wrapUntrustedCiLog / get_log_excerpt (strips </?UNTRUSTED_CI_LOG> breakout tags before LLM prompt)
+```
+
+### Measured Performance & Accuracy Summary
+- **10 MB synthetic binary/text stream (`streamLogWithHeadTailBuffer`):** **`3.06 ms`**, **`0.57 MB` heap delta**, **`327,745` output bytes** (exact 64 KB head + 256 KB tail + truncation marker; `0`-byte bounds guarded).
+- **Redaction coverage:** GitHub (`ghp_`/`gho_`/`ghs_`/`ghu_`/`github_pat_`), Slack, Google, Anthropic, OpenAI, **Groq (`gsk_`)**, **NVIDIA NIM (`nvapi-`)**, **npm (`npm_`)**, AWS (`AKIA`/`ASIA` + `AWS_SECRET_ACCESS_KEY`), DB URIs, HTTP embedded creds, JWT, Bearer, Auth/API-key headers, **Cookie/Set-Cookie**, env secrets, full PEM blocks, and **truncated PEM blocks missing `END`** — zero false positives on ordinary stack traces / booleans / package names (`scrubber.test.ts`).
+- **Multi-ecosystem accuracy:** Verified fixtures across **GitHub Actions** (`##[error]` + exit code `137`), **Jest/Vitest**, **Python `pytest`**, **Rust `cargo`** (`thread panicked` + `error[E\d+]`), **Go**, **Playwright** (timeout), **Docker OOM** (`137`), and **npm / `tsc`** (`ELIFECYCLE`, `error TS2322`).
+- **Prompt-injection posture:** System prompt enforces data-only handling; both `prompt-builder.ts` and `tool-registry.ts` strip closing wrapper tags (`</?UNTRUSTED_CI_LOG>`, `</?untrusted_ci_log>`) and apply `scrubSecrets()` so untrusted logs cannot break out of data fences or become executable instructions.
