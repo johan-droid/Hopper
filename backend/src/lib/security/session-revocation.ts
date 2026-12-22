@@ -37,8 +37,6 @@ export async function revokeJwtToken(
       ? expiresAtUnixSeconds * 1000
       : Date.now() + 7 * 24 * 60 * 60 * 1000;
 
-  cacheRevokedHash(hash, expMs);
-
   const db = getDatabaseExecutor();
   await db.query(
     `INSERT INTO hopper_revoked_tokens (token_hash, expires_at, revoked_by_profile_id)
@@ -46,6 +44,10 @@ export async function revokeJwtToken(
      ON CONFLICT (token_hash) DO NOTHING`,
     [hash, new Date(expMs).toISOString(), revokedByProfileId || null]
   );
+
+  // Cache only after durable persistence succeeds so a failed logout (503) never
+  // creates split-brain revocation state across serverless instances.
+  cacheRevokedHash(hash, expMs);
 }
 
 /**

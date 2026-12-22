@@ -1,8 +1,8 @@
 # Hopper Backend Remediation Summary
 
-**Branch:** `audit/backend-deep-inspection` (base `f4d3796`)  
+**Branch:** `audit/phase-04-auth-session-security` (branched off `main` `14b3b7b` after PR #22 merge of `audit/backend-deep-inspection`)  
 **Date:** 2026-12-22  
-**Totals:** **59 confirmed defects** (**1 Critical**, **13 High**, **28 Medium**, **1 Low/Medium**, **16 Low**) → **58 fixed & verified**, **1 partially mitigated (`BE-018`)**; **2 closed info items** (`BE-INFO-04`, `BE-INFO-06`).
+**Totals:** **65 confirmed defects** (**1 Critical**, **13 High**, **32 Medium**, **2 Low/Medium**, **17 Low**) → **64 fixed & verified**, **1 partially mitigated (`BE-018`)**; **2 closed info items** (`BE-INFO-04`, `BE-INFO-06`).
 
 ---
 
@@ -20,7 +20,8 @@
 | `0b8e6d1` | Phase 10 | `BE-051` (Med), `BE-050`, `053`–`054` (Low) | Fingerprinter `pid`/`port` + `/tmp` + Docker/`.pnpm` fixes, clamped signature queries, `1536`-dim embedding + cosine guards, case-insensitive file overlap & heuristic docstring (`BE-052` math test) |
 | `4aeec3a` | Phase 11 | `BE-055`–`056` (Med), `BE-057` (Low) | Hard upper caps on retries/concurrency/timeouts, grounding whitespace & `<6`-char rejection, transient retry body cancel & tool description |
 | `23a7234` | Phase 12 | `BE-060` (High), `BE-058`–`059` (Med) | Non-negative token/latency clamp + cron `reconcileExpiredReservations()`, scrubbed `metrics-snapshot.ts` errors, `parseCooldownMs()` + `!res.ok` body cancel |
+| *(this branch)* | Phase 04 | `BE-061`–`062`, `064`, `066` (Med), `BE-063` (Low/Med), `BE-065` (Low) | Rejected `DEFAULT_DEV_JWT_SECRET` in `createSessionToken()`, scrubbed OAuth exchange errors + blank token check, narrowed callback query params, preserved logout `429`, scrubbed sync warning + DI `workspaceRepo`, post-DB revocation cache write |
 
 ### Verification Coverage
-Every confirmed fix has regression coverage in `backend/tests/backend-deep-audit.test.ts` (`40/40`), `backend/tests/rls-coverage.test.ts`, `backend/tests/migrations.test.ts`, `backend/tests/ai-gateway-hardening.test.ts`, `backend/tests/ai-provider-reliability.test.ts`, `backend/tests/alert-dispatch.test.ts`, or existing integration suites (`68/68` test files, `529/529` tests passing).
+Every confirmed fix has regression coverage in `backend/tests/backend-deep-audit.test.ts` (`41/41`), `backend/tests/rls-coverage.test.ts`, `backend/tests/migrations.test.ts`, `backend/tests/ai-gateway-hardening.test.ts`, `backend/tests/ai-provider-reliability.test.ts`, `backend/tests/alert-dispatch.test.ts`, `backend/tests/auth-verification.test.ts`, `backend/tests/auth-gaps.test.ts`, or existing integration suites (`68/68` test files, `530/530` tests passing).
 See [FINDINGS_REGISTER.md](./FINDINGS_REGISTER.md) for exact file/line evidence and reproduction steps.

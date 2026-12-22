@@ -378,6 +378,42 @@ All findings are derived from direct source inspection with exact file and line 
 - **Remediation:** Added `safeTokens()` (`Number.isFinite(n) && n > 0 ? Math.round(n) : 0`) and clamped `latencyMs >= 0` in `settleReservation()`, and wired best-effort `new AiBudgetController().reconcileExpiredReservations()` into `POST /api/cron/queue-drain` returning `budgetReconciled`.
 - **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-058/059/060`, live PG: 6-way concurrent race yields `2` allowed / `4` rejected, negative/NaN tokens clamp to `0`, duplicate settle idempotent, expired reservation reconciled).
 
+### BE-061 — Medium (Phase 04): `createSessionToken()` Allowed `DEFAULT_DEV_JWT_SECRET` in Production
+- **Files & Lines:** `backend/src/lib/github/user-auth.ts:343-345`
+- **Evidence:** Unlike `resolveOAuthStateSecret()` and `verifyJwtToken()`, `createSessionToken()` checked only `if (isProduction && !configuredSecret)` and did not reject `DEFAULT_DEV_JWT_SECRET`.
+- **Remediation:** Added `|| configuredSecret === DEFAULT_DEV_JWT_SECRET` while preserving the existing production error message contract (`auth-verification.test.ts` #14).
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-061/062/063/064/065/066`).
+
+### BE-062 — Medium (Phase 04): Unscrubbed OAuth Token Exchange Errors & Empty `access_token`
+- **Files & Lines:** `backend/src/lib/github/user-auth.ts:141-155`
+- **Evidence:** `exchangeCodeForToken()` interpolated raw upstream `errorText` into thrown errors without `scrubSecrets()`, and did not validate that `data.access_token` is a non-empty string before returning.
+- **Remediation:** Applied `scrubSecrets(...).slice(0, 200)` to upstream HTTP and OAuth error messages and rejected missing/blank `data.access_token`.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-061/062/063/064/065/066`).
+
+### BE-063 — Low/Medium (Phase 04): Unnarrowed `error`/`error_description` Query Params on OAuth Callback
+- **Files & Lines:** `backend/src/server/routes/auth.ts:177-178`
+- **Evidence:** `GET /api/auth/github/callback` cast `req.query.error` and `req.query.error_description` with `as string | undefined`; duplicate array parameters (`?error[]=a&error_description[]=x`) bypassed narrowing and risked `TypeError` (`500`) on `.slice(0, 200)`.
+- **Remediation:** Narrowed both query params with `typeof ... === 'string'`.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-061/062/063/064/065/066`).
+
+### BE-064 — Medium (Phase 04): `POST /api/auth/logout` Swallowed `429` Rate Limit as `503` & Cleared Cookie
+- **Files & Lines:** `backend/src/server/routes/auth.ts:422-450`
+- **Evidence:** `enforceAuthRateLimit(req, 'logout', 30)` sat inside the blanket revocation `catch` block that cleared `hopper_session` and converted every exception into `503 SESSION_REVOCATION_UNAVAILABLE`.
+- **Remediation:** Isolated `enforceAuthRateLimit()` in its own `try/catch` that forwards rate-limit errors (`429`) directly without clearing the session cookie.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-061/062/063/064/065/066`).
+
+### BE-065 — Low (Phase 04): Unscrubbed Sync Warning & Missing Injected `workspaceRepo` on `/session`
+- **Files & Lines:** `backend/src/server/routes/auth.ts:129,595`
+- **Evidence:** `stageAndEnqueueGitHubSync()` logged raw `syncErr?.message` without `scrubSecrets()`, and `GET /api/auth/session` called `optionalAuth(userProfileRepo)` without forwarding the injected `workspaceRepo`.
+- **Remediation:** Scrubbed and truncated the warning log and forwarded `workspaceRepo` to `optionalAuth(userProfileRepo, workspaceRepo)`.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-061/062/063/064/065/066`).
+
+### BE-066 — Medium (Phase 04): Premature Local Revocation Cache Write Caused Split-Brain Logout on DB Failure
+- **Files & Lines:** `backend/src/lib/security/session-revocation.ts:40-52`
+- **Evidence:** `revokeJwtToken()` inserted into `localRevokedCache` *before* `await db.query('INSERT INTO hopper_revoked_tokens ...')` succeeded. If PostgreSQL failed (`503`), the local instance rejected the token as revoked while sibling instances continued accepting it.
+- **Remediation:** Moved `cacheRevokedHash(hash, expMs)` to execute strictly after durable PostgreSQL persistence succeeds.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-061/062/063/064/065/066`).
+
 ---
 
 ## Deferred / Informational Findings (Documented, Not Modified)

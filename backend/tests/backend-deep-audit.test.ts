@@ -5,10 +5,17 @@ import {
   hasSecurityReviewerAccess,
 } from '../src/lib/feedback/role-guards.js';
 import {
+  exchangeCodeForToken,
   fetchGitHubUser,
   generateSignedOAuthState,
   parseSignedOAuthState,
 } from '../src/lib/github/user-auth.js';
+import {
+  revokeJwtToken,
+  isJwtTokenRevoked,
+  clearLocalRevocationCache,
+} from '../src/lib/security/session-revocation.js';
+import { setDatabaseExecutor } from '../src/db/client.js';
 import { GitHubSyncService } from '../src/lib/github/sync-service.js';
 import { GitHubApiClient, defaultGitHubApiClient } from '../src/lib/github/api-client.js';
 import {
@@ -2086,5 +2093,148 @@ describe('Backend Deep Audit Regression Suite', () => {
     expect(alertSrc).toContain('parseCooldownMs');
     expect(alertSrc).toContain('res.body?.cancel()');
     expect(cronSrc).toContain('reconcileExpiredReservations');
+  });
+
+  it('BE-061/062/063/064/065/066: Phase 04 auth & session security regressions', async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevJwt = process.env.JWT_SECRET;
+    const prevClientId = process.env.GITHUB_CLIENT_ID;
+    const prevClientSecret = process.env.GITHUB_CLIENT_SECRET;
+    const prevFetch = globalThis.fetch;
+
+    try {
+      // BE-061: createSessionToken rejects DEFAULT_DEV_JWT_SECRET in production
+      process.env.NODE_ENV = 'production';
+      process.env.JWT_SECRET = DEFAULT_DEV_JWT_SECRET;
+      expect(() =>
+        createSessionToken(
+          {
+            id: 123,
+            login: 'dev',
+            name: 'Dev',
+            email: null,
+            avatarUrl: 'https://avatars.githubusercontent.com/u/123',
+            htmlUrl: 'https://github.com/dev',
+          },
+          crypto.randomUUID(),
+          crypto.randomUUID(),
+          crypto.randomUUID()
+        )
+      ).toThrow(/explicitly configured in production/i);
+
+      // BE-062: exchangeCodeForToken scrubs error body & rejects empty access_token
+      process.env.GITHUB_CLIENT_ID = 'test-client-id';
+      process.env.GITHUB_CLIENT_SECRET = 'test-client-secret';
+      const leakedGh = ['ghp_', 'z'.repeat(36)].join('');
+      globalThis.fetch = vi.fn(async () =>
+        new Response(`upstream error ${leakedGh}`, { status: 502 })
+      ) as any;
+      await expect(exchangeCodeForToken('real-code-1')).rejects.toThrow(/\[REDACTED_GITHUB_TOKEN\]/);
+
+      globalThis.fetch = vi.fn(async () =>
+        new Response(JSON.stringify({ access_token: '   ', scope: 'read:user' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      ) as any;
+      await expect(exchangeCodeForToken('real-code-2')).rejects.toThrow(/empty access_token/i);
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+      if (prevJwt === undefined) delete process.env.JWT_SECRET;
+      else process.env.JWT_SECRET = prevJwt;
+      if (prevClientId === undefined) delete process.env.GITHUB_CLIENT_ID;
+      else process.env.GITHUB_CLIENT_ID = prevClientId;
+      if (prevClientSecret === undefined) delete process.env.GITHUB_CLIENT_SECRET;
+      else process.env.GITHUB_CLIENT_SECRET = prevClientSecret;
+    }
+
+    // Forged & expired OAuth states rejected
+    const goodState = generateSignedOAuthState('phase04-secret-key-min-32-bytes-ok');
+    expect(parseSignedOAuthState(goodState, 600, 'phase04-secret-key-min-32-bytes-ok').valid).toBe(true);
+    expect(parseSignedOAuthState(goodState.slice(0, -1) + (goodState.endsWith('0') ? '1' : '0'), 600, 'phase04-secret-key-min-32-bytes-ok').valid).toBe(false);
+    const oldTs = Math.floor(Date.now() / 1000) - 900;
+    const oldNonce = crypto.randomBytes(16).toString('hex');
+    const oldSig = crypto.createHmac('sha256', 'phase04-secret-key-min-32-bytes-ok').update(`${oldNonce}.${oldTs}`).digest('hex');
+    expect(parseSignedOAuthState(`${oldNonce}.${oldTs}.${oldSig}`, 600, 'phase04-secret-key-min-32-bytes-ok').valid).toBe(false);
+
+    // BE-066: revokeJwtToken must NOT cache locally when DB persistence fails
+    clearLocalRevocationCache();
+    const fakeJwt = `hdr.pay.${crypto.randomUUID()}`;
+    setDatabaseExecutor({
+      query: async (sql: string) => {
+        if (sql.includes('INSERT INTO hopper_revoked_tokens')) {
+          throw new Error('DB unavailable');
+        }
+        return { rows: [], rowCount: 0 };
+      },
+    });
+    try {
+      await expect(revokeJwtToken(fakeJwt, Math.floor(Date.now() / 1000) + 600)).rejects.toThrow(/DB unavailable/);
+      expect(await isJwtTokenRevoked(fakeJwt)).toBe(false);
+    } finally {
+      setDatabaseExecutor(null);
+      clearLocalRevocationCache();
+    }
+
+    // BE-063: duplicate array query params on /github/callback do not throw 500
+    const app = createApp();
+    const server = app.listen(0);
+    await new Promise<void>((r) => server.once('listening', r));
+    const port = (server.address() as any).port;
+    try {
+      const cbRes = await fetch(
+        `http://127.0.0.1:${port}/api/auth/github/callback?error[]=a&error[]=b&error_description[]=x&error_description[]=y`,
+        { redirect: 'manual', headers: { Accept: 'application/json' } }
+      );
+      expect(cbRes.status).toBe(400);
+
+      // BE-064: logout rate limit (429) must NOT be rewritten as 503 or clear cookie
+      const prevTestEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'test';
+      setDatabaseExecutor({
+        query: async (sql: string) => {
+          if (sql.includes('hopper_consume_rate_limit')) {
+            return {
+              rows: [{ allowed: false, remaining: 0, reset_at: new Date(Date.now() + 60_000).toISOString() }] as any,
+              rowCount: 1,
+            };
+          }
+          return { rows: [], rowCount: 0 };
+        },
+      });
+      try {
+        const logoutRes = await fetch(`http://127.0.0.1:${port}/api/auth/logout`, {
+          method: 'POST',
+          headers: { 'x-enforce-rate-limit': 'true' },
+        });
+        expect(logoutRes.status).toBe(429);
+        expect(logoutRes.headers.get('set-cookie')).toBeNull();
+      } finally {
+        setDatabaseExecutor(null);
+        process.env.NODE_ENV = prevTestEnv;
+      }
+
+      // Production dev-login rejection
+      process.env.NODE_ENV = 'production';
+      const prevVercel = process.env.VERCEL_ENV;
+      process.env.VERCEL_ENV = 'preview';
+      try {
+        const devRes = await fetch(`http://127.0.0.1:${port}/api/auth/dev-login`, { method: 'POST' });
+        expect(devRes.status).toBe(403);
+      } finally {
+        process.env.NODE_ENV = prevTestEnv;
+        if (prevVercel === undefined) delete process.env.VERCEL_ENV;
+        else process.env.VERCEL_ENV = prevVercel;
+      }
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+
+    // BE-065: verify scrubbed warning & injected workspaceRepo on /session
+    const authRouteSrc = fs.readFileSync(path.join(process.cwd(), 'src/server/routes/auth.ts'), 'utf8');
+    expect(authRouteSrc).toContain('optionalAuth(userProfileRepo, workspaceRepo)');
+    expect(authRouteSrc).toContain("scrubSecrets(syncErr?.message || 'unknown')");
   });
 });

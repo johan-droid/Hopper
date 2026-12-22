@@ -501,4 +501,31 @@ flowchart LR
 - **Disaster recovery (`docs/operations/DISASTER_RECOVERY.md`):** Local staging-grade `pg_dump -Fc` / `pg_restore` drill verified (`217 ms` dump, `555 ms` restore, all RLS/indexes/constraints intact). Production Supabase PITR remains **UNVERIFIED / BLOCKED** on operator credentials.
 - **Retention & cleanup:** Bounded 90-day pruning via `hopper_prune_operational_records` and `hopper_prune_extended_records` invoked in `POST /api/cron/queue-drain` (24h queue coordination pruning also wired).
 - **Credential rotation (`docs/security/CREDENTIAL_ROTATION_RUNBOOK.md`):** `SEC-003` code guard blocks retired `0008` baseline password in production; Staging/Production operator execution of `backend/scripts/rotate-runtime-role.mjs` remains an open gate.
-- **Runbook drift noted:** `docs/operations/OPERATIONAL_RUNBOOK.md` still references migration range `0001`–`0021` and `54 files / 385 tests` (current branch: `0001`–`0034`, `68 files / 529 tests`). Also note `ALERT_WEBHOOK_URL`/`DISCORD_WEBHOOK_URL` is not configured in local env; production channel verification is a staging gate.
+- **Runbook drift noted:** `docs/operations/OPERATIONAL_RUNBOOK.md` still references migration range `0001`–`0021` and `54 files / 385 tests` (current branch: `0001`–`0034`, `68 files / 530 tests`). Also note `ALERT_WEBHOOK_URL`/`DISCORD_WEBHOOK_URL` is not configured in local env; production channel verification is a staging gate.
+
+---
+
+## 20. Phase 04 — Authentication & Session Lifecycle Diagram (Standalone Audit)
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant API as Express /api/auth
+    participant GH as GitHub OAuth
+    participant DB as PostgreSQL
+    B->>API: GET /api/auth/github?ageVerified=true
+    API-->>B: 302 GitHub + HttpOnly SameSite=Lax hopper_oauth_state (HMAC + a1 flag)
+    B->>GH: Authorize (read:user, user:email)
+    GH-->>B: 302 /api/auth/github/callback?code=...&state=...
+    B->>API: Callback + hopper_oauth_state cookie
+    API->>API: Narrow query (BE-063) + constantTimeEqual + HMAC/expiry + single-use claim
+    API->>GH: exchangeCodeForToken (scrubbed error, non-empty token BE-062)
+    API->>GH: fetchGitHubUser + /user/emails (verified=true only)
+    API->>DB: Upsert user_profiles + ensureActiveWorkspace
+    API->>API: createSessionToken (rejects DEFAULT_DEV_JWT_SECRET in prod BE-061)
+    API-->>B: 302 /app/overview + HttpOnly Secure SameSite=Lax hopper_session
+    B->>API: POST /api/auth/logout
+    API->>API: enforceAuthRateLimit (preserves 429 w/o clearing cookie BE-064)
+    API->>DB: INSERT hopper_revoked_tokens (cached ONLY after DB commit BE-066)
+    API-->>B: 200 + Clear hopper_session
+```

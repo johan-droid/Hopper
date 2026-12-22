@@ -35,6 +35,7 @@ import { enqueueGitHubSyncJob } from '../../queue/ci-queue.js';
 import { encryptSecret } from '../../lib/security/credential-crypto.js';
 import { revokeJwtToken } from '../../lib/security/session-revocation.js';
 import { recordTelemetryEvent } from '../../lib/telemetry/event-recorder.js';
+import { scrubSecrets } from '../../lib/parser/secret-scrubber.js';
 
 async function enforceAuthRateLimit(req: Request, bucket: string, maxRequests: number): Promise<void> {
   const enforce = process.env.NODE_ENV !== 'test' || req.headers['x-enforce-rate-limit'] === 'true';
@@ -125,7 +126,7 @@ export function createAuthRouter(
       });
       return { status: 'queued', jobId: queued.jobId, syncRequestId };
     } catch (syncErr: any) {
-      console.warn(`[Auth] Background sync enqueue warning: ${syncErr?.message || 'unknown'}`);
+      console.warn(`[Auth] Background sync enqueue warning: ${scrubSecrets(syncErr?.message || 'unknown').slice(0, 200)}`);
       await syncStateRepo
         .markRetryableFailure(
           params.workspaceId,
@@ -173,8 +174,8 @@ export function createAuthRouter(
     try {
       await enforceAuthRateLimit(req, 'oauth_callback', 30);
 
-      const oauthError = req.query.error as string | undefined;
-      const oauthErrorDesc = req.query.error_description as string | undefined;
+      const oauthError = typeof req.query.error === 'string' ? req.query.error : undefined;
+      const oauthErrorDesc = typeof req.query.error_description === 'string' ? req.query.error_description : undefined;
       if (oauthError) {
         const frontendUrl = (process.env.FRONTEND_URL || '').replace(/\/$/, '');
         if (req.headers.accept?.includes('application/json') || req.query.format === 'json') {
@@ -420,6 +421,11 @@ export function createAuthRouter(
 
     try {
       await enforceAuthRateLimit(req, 'logout', 30);
+    } catch (rateErr) {
+      return next(rateErr);
+    }
+
+    try {
       const token = extractAuthToken(req);
       if (token && token.length <= 4096 && token.split('.').length === 3) {
         let exp: number | undefined;
@@ -586,7 +592,7 @@ export function createAuthRouter(
    * `authenticated: false` for anonymous, invalid, expired, or revoked sessions
    * so public routes never emit console 401 noise while keeping `/api/auth/me` strict.
    */
-  router.get('/session', optionalAuth(userProfileRepo), async (req: Request, res: Response) => {
+  router.get('/session', optionalAuth(userProfileRepo, workspaceRepo), async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'private, no-store');
     res.append('Vary', 'Authorization, Cookie');
 

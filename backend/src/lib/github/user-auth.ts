@@ -7,6 +7,7 @@
 import crypto from 'node:crypto';
 import { DEFAULT_DEV_JWT_SECRET } from '../../server/middleware/auth.js';
 import { defaultGitHubApiClient } from './api-client.js';
+import { scrubSecrets } from '../parser/secret-scrubber.js';
 
 export interface GitHubUserProfile {
   id: number;
@@ -139,17 +140,20 @@ export async function exchangeCodeForToken(
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw new Error(`GitHub token exchange failed (${response.status}): ${errorText}`);
+    throw new Error(`GitHub token exchange failed (${response.status}): ${scrubSecrets(errorText).slice(0, 200)}`);
   }
 
   const data = (await response.json()) as any;
   if (data.error) {
-    throw new Error(`GitHub OAuth error: ${data.error_description || data.error}`);
+    throw new Error(`GitHub OAuth error: ${scrubSecrets(String(data.error_description || data.error)).slice(0, 200)}`);
+  }
+  if (typeof data.access_token !== 'string' || !data.access_token.trim()) {
+    throw new Error('GitHub token exchange returned an empty access_token');
   }
 
   return {
     accessToken: data.access_token,
-    scope: data.scope || '',
+    scope: typeof data.scope === 'string' ? data.scope : '',
   };
 }
 
@@ -336,7 +340,7 @@ export function createSessionToken(
 ): string {
   const isProduction = process.env.NODE_ENV === 'production';
   const configuredSecret = process.env.JWT_SECRET || process.env.SUPABASE_JWT_SECRET;
-  if (isProduction && !configuredSecret) {
+  if (isProduction && (!configuredSecret || configuredSecret === DEFAULT_DEV_JWT_SECRET)) {
     throw new Error('JWT_SECRET or SUPABASE_JWT_SECRET must be explicitly configured in production environments');
   }
   const secret = configuredSecret || DEFAULT_DEV_JWT_SECRET;

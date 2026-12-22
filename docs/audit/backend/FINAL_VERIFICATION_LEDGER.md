@@ -12,13 +12,13 @@
 
 | Gate | Command | Result | Exact Evidence |
 |---|---|---|---|
-| Strict TypeScript (Backend + Frontend) | `npm run lint` | **PASS** | Backend `4.5s`, Frontend `1.8s`, `0` errors (run at `23a7234` with zero code changes since) |
-| Full Backend Test Suite | `npm test` | **PASS** | **68/68 test files, 529/529 tests passed** (`34.69s`, `0` failed, `0` skipped) |
-| Audit Regression Suite | `backend/tests/backend-deep-audit.test.ts` | **PASS** | **40/40 tests passed** (`469ms`, incl. live PG 6-way budget race, 5-way sig upsert, `0034` crash-claim recovery) |
+| Strict TypeScript (Backend + Frontend) | `npm run lint` | **PASS** | Backend `4.6s`, Frontend `1.8s`, `0` errors (updated after Phase 04) |
+| Full Backend Test Suite | `npm test` | **PASS** | **68/68 test files, 530/530 tests passed** (`33.16s`, `0` failed, `0` skipped; updated after Phase 04) |
+| Audit Regression Suite | `backend/tests/backend-deep-audit.test.ts` | **PASS** | **41/41 tests passed** (`494ms`, incl. `BE-061`–`BE-066` Phase 04 auth/session regressions) |
 | Backend Smoke Tests | `npm --prefix backend run test:smoke` | **PASS** | **1/1 file, 2/2 tests passed** (`156ms`) |
 | Frontend Unit Tests | `npm run test:frontend` | **PASS** | **15/15 test files, 116/116 tests passed** (`0` failed) |
 | Local Orchestrator Reliability | `npm run test:local` | **PASS** | **48/48 passed, 0 failed** |
-| Backend Production Build | `npm run build:backend` | **PASS** | ESM `115ms`, DTS `8767ms` (`dist/server/index.js`, `dist/workers/worker-entry.js`) |
+| Backend Production Build | `npm run build:backend` | **PASS** | ESM `119ms`, DTS `9075ms` (`dist/server/index.js`, `dist/workers/worker-entry.js`) |
 | Production Dependency Audit | `npm audit --omit=dev --audit-level=high` | **PASS** | **`found 0 vulnerabilities`** (`EXIT=0`) |
 | Secret Scanner | `python3 scripts/ci/verify-no-committed-secrets.py` | **PASS** | Zero committed secrets detected |
 | Tracked `.env` Guard | `git ls-files \| grep -E '(^\|/)\.env($\|\.)' \| grep -v '\.env\.example'` | **PASS** | `NO_TRACKED_ENV` |
