@@ -9,7 +9,7 @@
 
 ## Executive Summary
 
-A source-level, execution-path inspection of the Hopper backend uncovered **11 confirmed defects** (**1 Critical**, **3 High**, **5 Medium**, **1 Low/Medium**, **1 Low**) plus **10 deferred/informational items**. All 11 confirmed defects have been remediated with minimal, targeted changes and covered by regression tests (`backend/tests/backend-deep-audit.test.ts` + full existing suite).
+A source-level, execution-path inspection of the Hopper backend uncovered **16 confirmed defects** (**1 Critical**, **3 High**, **8 Medium**, **1 Low/Medium**, **3 Low**) across Phases 01–02 plus **12 deferred/informational items**. All 16 confirmed defects have been remediated with minimal, targeted changes and covered by regression tests (`backend/tests/backend-deep-audit.test.ts` + full existing suite).
 
 No historical migration files were modified, no schema migrations were needed, and no new npm dependencies were added.
 

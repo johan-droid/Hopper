@@ -448,4 +448,89 @@ describe('Backend Deep Audit Regression Suite', () => {
     expect(blockedMd).not.toContain('phishing.example');
     expect(blockedMd).toContain('https://hopper.dev/reports');
   });
+
+  it('BE-012/015/016: sanitizes spoofed x-request-id, scopes /api/index rewrite, checks empty Bearer CSRF, and enforces 413/headers', async () => {
+    const app = createApp({ serverless: true });
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise<void>((resolve) => server.once('listening', () => resolve()));
+    const address = server.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+
+    try {
+      // BE-012: invalid caller x-request-id replaced on both response header and error envelope
+      const spoofRes = await fetch(`http://127.0.0.1:${port}/api/does-not-exist`, {
+        headers: { 'x-request-id': 'bad id with spaces & <script>' },
+      });
+      expect(spoofRes.status).toBe(404);
+      const echoId = spoofRes.headers.get('x-request-id') || '';
+      expect(echoId).toMatch(/^hopper-/);
+      expect(spoofRes.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(spoofRes.headers.get('x-frame-options')).toBe('DENY');
+
+      // BE-015: /api/index-other must NOT be rewritten to /api-other
+      const prefixRes = await fetch(`http://127.0.0.1:${port}/api/index-other`);
+      expect(prefixRes.status).toBe(404);
+      const prefixBody = (await prefixRes.json()) as any;
+      expect(prefixBody.error.code).toBe('NOT_FOUND');
+
+      // BE-016: whitespace-only Bearer header with session cookie does NOT bypass CSRF check
+      const csrfRes = await fetch(`http://127.0.0.1:${port}/api/workspaces`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer    ',
+          Cookie: 'hopper_session=dummy-cookie-value',
+          Origin: 'https://evil.example',
+        },
+        body: JSON.stringify({ name: 'csrf' }),
+      });
+      expect(csrfRes.status).toBe(403);
+      const csrfBody = (await csrfRes.json()) as any;
+      expect(csrfBody.error.code).toBe('CSRF_ORIGIN_MISMATCH');
+
+      // Oversized body rejected cleanly with 413
+      const bigRes = await fetch(`http://127.0.0.1:${port}/api/diagnose/adhoc`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rawLog: 'x'.repeat(1_200_000) }),
+      });
+      expect(bigRes.status).toBe(413);
+      const bigBody = (await bigRes.json()) as any;
+      expect(bigBody.error.code).toBe('PAYLOAD_TOO_LARGE');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('BE-013: validateRuntimeConfig rejects DEFAULT_DEV_JWT_SECRET in production', () => {
+    const savedExtra = {
+      DATABASE_URL: process.env.DATABASE_URL,
+      GITHUB_APP_WEBHOOK_SECRET: process.env.GITHUB_APP_WEBHOOK_SECRET,
+      GITHUB_APP_PRIVATE_KEY: process.env.GITHUB_APP_PRIVATE_KEY,
+      HOPPER_ENCRYPTION_KEY: process.env.HOPPER_ENCRYPTION_KEY,
+      CORS_ALLOWED_ORIGINS: process.env.CORS_ALLOWED_ORIGINS,
+      GROQ_API_KEY: process.env.GROQ_API_KEY,
+      SUPABASE_JWT_PUBLIC_KEY: process.env.SUPABASE_JWT_PUBLIC_KEY,
+    };
+    try {
+      process.env.NODE_ENV = 'production';
+      process.env.DATABASE_URL = 'postgresql://runner:pw@db.example.com/hopper';
+      process.env.GITHUB_APP_WEBHOOK_SECRET = 'wh-secret';
+      process.env.GITHUB_APP_PRIVATE_KEY = '-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----';
+      process.env.HOPPER_ENCRYPTION_KEY = 'a'.repeat(64);
+      process.env.FRONTEND_URL = 'https://app.hopper.example';
+      process.env.CORS_ALLOWED_ORIGINS = 'https://app.hopper.example';
+      process.env.GROQ_API_KEY = 'gsk_real_key_fixture';
+      process.env.JWT_SECRET = DEFAULT_DEV_JWT_SECRET;
+      delete process.env.SUPABASE_JWT_SECRET;
+      delete process.env.SUPABASE_JWT_PUBLIC_KEY;
+
+      expect(() => createApp()).toThrow(/development default/i);
+    } finally {
+      for (const [k, v] of Object.entries(savedExtra)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
 });

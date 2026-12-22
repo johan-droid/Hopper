@@ -12,9 +12,9 @@
 | Check | Command | Result | Evidence |
 |---|---|---|---|
 | Typecheck (Backend + Frontend) | `npm run lint` | **PASS** | Backend `4.4s`, Frontend `1.8s` (`0` errors) |
-| Backend Test Suite (full + new regression suite) | `npm test` | **PASS** | **68/68 test files, 496/496 tests passed** (`0` failed, `0` skipped) |
-| New Audit Regression Suite | `backend/tests/backend-deep-audit.test.ts` | **PASS** | 10/10 tests covering `BE-001` through `BE-010` (incl. live PG tests for `BE-002`, `BE-006`) |
-| Backend Production Build | `npm run build:backend` | **PASS** | `dist/` JS + `.d.ts` artifacts generated cleanly |
+| Backend Test Suite (full + new regression suite) | `npm test` | **PASS** | **68/68 test files, 498/498 tests passed** (`0` failed, `0` skipped) — updated after Phase 02 |
+| New Audit Regression Suite | `backend/tests/backend-deep-audit.test.ts` | **PASS** | 12/12 tests covering `BE-001`–`BE-010`, `BE-012`, `BE-013`, `BE-015`, `BE-016` (incl. live PG tests for `BE-002`, `BE-006`) |
+| Backend Production Build | `npm run build:backend` | **PASS** | `dist/` JS + `.d.ts` artifacts generated cleanly (Phase 02 verified) |
 | Frontend Unit Tests | `npm run test:frontend` | **PASS** | **15/15 test files, 116/116 tests passed** (`1.13s`) |
 | Secret Hygiene Scan | `python3 scripts/ci/verify-no-committed-secrets.py` | **PASS** | Zero committed secrets detected |
 | Tracked `.env` Guard | `git ls-files backend/.env` | **PASS** | Empty output (untracked) |

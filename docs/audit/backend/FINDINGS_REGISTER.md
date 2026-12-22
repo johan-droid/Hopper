@@ -82,6 +82,35 @@ All findings are derived from direct source inspection with exact file and line 
 - **Remediation:** Scoped `/api/telemetry/overview` queue and dead-letter counts to repositories belonging to the requested workspace; replaced raw health errors with static safe messages; guarded `ROLLBACK` in `try/catch` and passed any rollback error to `client.release(releaseErr)` inside `finally`.
 - **Regression Test:** Covered by `full-stack-integration.test.ts`, `health-api.test.ts`, `queue-job-store-postgres.test.ts`, and full backend suite.
 
+### BE-012 — Medium (Phase 02): Spoofed `x-request-id` Header Preserved for Downstream Audit & Telemetry Writes
+- **Files & Lines:** `backend/src/server/app.ts:228-235`, `backend/src/server/middleware/error-handler.ts:85`
+- **Evidence:** `app.ts` validated `req.headers['x-request-id']` against `/^[A-Za-z0-9._:-]{1,128}$/` and wrote the sanitized ID to `res.setHeader('x-request-id', requestId)`, but left the raw caller header on `req.headers['x-request-id']`, which 16 downstream audit/telemetry sites read verbatim.
+- **Remediation:** Normalized `req.headers['x-request-id'] = requestId` directly inside the ingress middleware and applied the same regex check to the `error-handler.ts` fallback.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-012`).
+
+### BE-013 — Medium (Phase 02): `DEFAULT_DEV_JWT_SECRET` Not Rejected at Production Startup
+- **Files & Lines:** `backend/src/server/app.ts:109-121`
+- **Evidence:** `validateRuntimeConfig()` checked for presence of `JWT_SECRET` / `SUPABASE_JWT_SECRET` / `SUPABASE_JWT_PUBLIC_KEY` in production, but allowed the committed `DEFAULT_DEV_JWT_SECRET` literal to boot.
+- **Remediation:** Refused `DEFAULT_DEV_JWT_SECRET` at boot in production when `SUPABASE_JWT_PUBLIC_KEY` is absent.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-013`).
+
+### BE-014 — Medium (Phase 02): Missing HTTP Server Timeouts & Un-Drained Graceful Shutdown
+- **Files & Lines:** `backend/src/server/index.ts:37-65`
+- **Evidence:** `app.listen()` used Node's default 5s `keepAliveTimeout` and no explicit `requestTimeout`; `SIGINT`/`SIGTERM` invoked `closeDatabasePool()` immediately without awaiting `server.close()`.
+- **Remediation:** Configured `keepAliveTimeout = 61_000`, `headersTimeout = 65_000`, `requestTimeout = 120_000`, guarded duplicate signals, awaited `server.close()` (calling `closeIdleConnections()` and bounding drain with a 10s unref'd timer), then closed the DB pool.
+
+### BE-015 — Low (Phase 02): Overbroad Serverless `/api/index` Prefix Rewrite
+- **Files & Lines:** `backend/src/server/app.ts:205-215`
+- **Evidence:** `req.url.startsWith('/api/index')` rewrote unrelated prefixes like `/api/index-health` into `/api-health`.
+- **Remediation:** Restricted rewrite to `/^\/api\/index(?:\/|\?|$)/`.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-015`).
+
+### BE-016 — Low (Phase 02): Whitespace-Only `Bearer ` Header Skipped CSRF Origin Check
+- **Files & Lines:** `backend/src/server/middleware/request-hardening.ts:130-135`
+- **Evidence:** `authHeader.startsWith('Bearer ')` skipped CSRF validation even for empty/whitespace-only Bearer values (`auth.ts` still rejected with 401, so non-exploitable).
+- **Remediation:** Added `&& authHeader.slice(7).trim().length > 0`.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-016`).
+
 ---
 
 ## Deferred / Informational Findings (Documented, Not Modified)
@@ -98,3 +127,5 @@ All findings are derived from direct source inspection with exact file and line 
 | **BE-INFO-08** | Low | `workers/processors/slack-alert.processor.ts:231-236` | Overwrites `failure_signatures.flakiness_score` with a single-occurrence (`totalOccurrences: 1`) score during Slack alert evaluation. Left unchanged pending dedicated flakiness history schema (`0032_*`). |
 | **BE-INFO-09** | Low | `server/routes/admin-feedback.ts:157`, `admin-security-reports.ts:138` | Assignee existence is verified, but assignee platform role (`is_feedback_admin` / `is_security_reviewer`) is not enforced on assignment. |
 | **BE-INFO-10** | Informational | `server/routes/auth.ts:147` | `ageVerified=true` query param on `GET /api/auth/github` is standard self-attestation (signed into HMAC state cookie). |
+| **BE-INFO-11** | Medium (Deferred) | `server/index.ts:31-35` | `runMigrations()` runs fire-and-forget in parallel with `app.listen(port)`. Kept non-blocking for local orchestration startup; production should rely on CI/deploy migration step (`AUTO_MIGRATE=false`). |
+| **BE-INFO-12** | Low (Contract) | `server/app.ts:366-419` | `/api/health` intentionally returns HTTP `200` with `status: "degraded"` per `health-api.test.ts:60`, and includes PostgreSQL `version()` string (no credentials or hostnames). |
