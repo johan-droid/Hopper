@@ -862,6 +862,8 @@ describe('Backend Deep Audit Regression Suite', () => {
   });
 
   it('BE-034: generateAppJwt fails closed without GITHUB_APP_ID in prod and getInstallationToken rejects empty token or invalid expires_at', async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevAiProvider = process.env.AI_PROVIDER;
     const prevAppId = process.env.GITHUB_APP_ID;
     const prevPk = process.env.GITHUB_APP_PRIVATE_KEY;
     const { privateKey } = crypto.generateKeyPairSync('rsa', {
@@ -873,6 +875,7 @@ describe('Backend Deep Audit Regression Suite', () => {
     try {
       clearTokenCache();
       process.env.NODE_ENV = 'production';
+      delete process.env.AI_PROVIDER;
       delete process.env.GITHUB_APP_ID;
       process.env.GITHUB_APP_PRIVATE_KEY = privateKey;
       expect(() => generateAppJwt()).toThrow(/GITHUB_APP_ID is required/i);
@@ -896,6 +899,10 @@ describe('Backend Deep Audit Regression Suite', () => {
       await expect(getInstallationToken(777002, { forceRefresh: true })).rejects.toThrow(/missing a valid expires_at/i);
     } finally {
       clearTokenCache();
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+      if (prevAiProvider === undefined) delete process.env.AI_PROVIDER;
+      else process.env.AI_PROVIDER = prevAiProvider;
       if (prevAppId === undefined) delete process.env.GITHUB_APP_ID;
       else process.env.GITHUB_APP_ID = prevAppId;
       if (prevPk === undefined) delete process.env.GITHUB_APP_PRIVATE_KEY;
@@ -1015,6 +1022,12 @@ describe('Backend Deep Audit Regression Suite', () => {
 
   it('BE-036: rejects malformed production webhook identity fields and skips cross-org / invalid repos during installation sync', async () => {
     const prevEnv: Record<string, string | undefined> = {
+      NODE_ENV: process.env.NODE_ENV,
+      AI_PROVIDER: process.env.AI_PROVIDER,
+      JWT_SECRET: process.env.JWT_SECRET,
+      SUPABASE_JWT_SECRET: process.env.SUPABASE_JWT_SECRET,
+      SUPABASE_JWT_PUBLIC_KEY: process.env.SUPABASE_JWT_PUBLIC_KEY,
+      FRONTEND_URL: process.env.FRONTEND_URL,
       GITHUB_APP_WEBHOOK_SECRET: process.env.GITHUB_APP_WEBHOOK_SECRET,
       DATABASE_URL: process.env.DATABASE_URL,
       GITHUB_APP_PRIVATE_KEY: process.env.GITHUB_APP_PRIVATE_KEY,
@@ -1023,8 +1036,11 @@ describe('Backend Deep Audit Regression Suite', () => {
       GROQ_API_KEY: process.env.GROQ_API_KEY,
     };
     process.env.NODE_ENV = 'production';
+    delete process.env.AI_PROVIDER;
     process.env.GITHUB_APP_WEBHOOK_SECRET = 'phase07-webhook-secret';
     process.env.JWT_SECRET = 'phase07-jwt-secret-that-is-definitely-not-default';
+    delete process.env.SUPABASE_JWT_SECRET;
+    delete process.env.SUPABASE_JWT_PUBLIC_KEY;
     process.env.DATABASE_URL = 'postgresql://runner:pw@db.example.com/hopper';
     process.env.GITHUB_APP_PRIVATE_KEY = '-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----';
     process.env.HOPPER_ENCRYPTION_KEY = 'b'.repeat(64);
