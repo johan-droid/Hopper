@@ -18,6 +18,7 @@
 | Frontend Unit Tests | `npm run test:frontend` | **PASS** | **15/15 test files, 116/116 tests passed** (`1.13s`) |
 | Secret Hygiene Scan | `python3 scripts/ci/verify-no-committed-secrets.py` | **PASS** | Zero committed secrets detected |
 | Tracked `.env` Guard | `git ls-files backend/.env` | **PASS** | Empty output (untracked) |
+| Live DB Discovery Counts | `psql` (`pg_tables`, `pg_class`, `pg_indexes`, `pg_policies`) | **VERIFIED** | 40 `public` tables, 40/40 RLS enabled, 135 indexes, 67 RLS policies, 0 migration-tracking tables |
 
 ---
 
