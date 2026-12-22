@@ -21,6 +21,13 @@ import { sliceFailedStepLog } from '../src/lib/parser/log-slicer.js';
 import { scrubSecrets } from '../src/lib/parser/secret-scrubber.js';
 import { NormalizationEngine } from '../src/engine/normalization/normalization.engine.js';
 import { wrapUntrustedCiLog } from '../src/lib/ai/diagnosis/prompt-builder.js';
+import { computeFailureSignature } from '../src/lib/parser/fingerprinter.js';
+import { assessFlakinessHeuristic } from '../src/lib/moat/flakiness-engine.js';
+import {
+  generateEmbedding,
+  computeCosineSimilarity,
+  EMBEDDING_DIMENSION,
+} from '../src/lib/ai/embeddings.js';
 import {
   renderGitHubPrComment,
   upsertPrStickyComment,
@@ -1638,5 +1645,216 @@ describe('Backend Deep Audit Regression Suite', () => {
     );
     expect(toolSrc).toContain('[UNTRUSTED_CI_LOG_TAG_REMOVED]');
     expect(toolSrc).toContain('scrubSecrets(');
+  });
+
+  it('BE-051: fingerprint corpus groups equivalent failures, normalizes Docker/.pnpm versions, and separates pid vs port & distinct assertions', () => {
+    const base = computeFailureSignature(
+      'ci:test',
+      'unit',
+      'auth.spec.ts',
+      '[L1] /home/runner/work/org/repo/node_modules/.pnpm/undici@6.18.0/node_modules/undici/index.js:42:10\n[L2] Error: timeout at /tmp/run-111/auth.spec.ts:12:4'
+    );
+    const equiv = computeFailureSignature(
+      'ci:test',
+      'unit',
+      'auth.spec.ts',
+      '[L9] /github/workspace/node_modules/.pnpm/undici@6.21.1/node_modules/undici/index.js:99:2\n[L10] Error: timeout at /tmp/run-999/auth.spec.ts:88:1'
+    );
+    expect(equiv.signatureHash).toBe(base.signatureHash);
+
+    // pid vs port must not collide
+    const portSig = computeFailureSignature('ci:test', 'unit', 'srv', 'EADDRINUSE port 5432');
+    const pidSig = computeFailureSignature('ci:test', 'unit', 'srv', 'EADDRINUSE pid 5432');
+    expect(portSig.signatureHash).not.toBe(pidSig.signatureHash);
+
+    // Distinct assertion versions outside node_modules must stay distinct
+    const assertV1 = computeFailureSignature('ci:test', 'unit', 'ver', 'AssertionError: expected version 1.2.0 got 2.0.0');
+    const assertV2 = computeFailureSignature('ci:test', 'unit', 'ver', 'AssertionError: expected version 1.2.0 got 3.0.0');
+    expect(assertV1.signatureHash).not.toBe(assertV2.signatureHash);
+
+    // Different stack ordering must stay distinct
+    const stackA = computeFailureSignature('ci:test', 'unit', 's', 'Error: boom\n at foo (/app/a.ts:1:1)\n at bar (/app/b.ts:2:2)');
+    const stackB = computeFailureSignature('ci:test', 'unit', 's', 'Error: boom\n at bar (/app/b.ts:2:2)\n at foo (/app/a.ts:1:1)');
+    expect(stackA.signatureHash).not.toBe(stackB.signatureHash);
+  });
+
+  it('BE-052: validates additive flakiness heuristic math against independent calculations across sparse, intermittent, PR, and infra cases', () => {
+    const now = new Date('2026-12-22T00:00:00Z');
+    const obs4 = [0, 1, 2, 3].map((h) => ({ timestamp: new Date(now.getTime() - h * 3600_000), status: 'fail' as const }));
+
+    // Sparse (1 obs): clamped min 2, insufficient_data
+    const sparse = assessFlakinessHeuristic({
+      sameShaRetryPasses: 0,
+      uniquePrsAffected: 1,
+      totalOccurrences: 1,
+      mainBranchOccurrences: 0,
+      cleanedSnippet: 'AssertionError',
+      observations: [obs4[0]],
+      now,
+    });
+    expect(sparse.score).toBe(2);
+    expect(sparse.modelType).toBe('heuristic');
+    expect(sparse.classification).toBe('insufficient_data');
+
+    // 1 retry pass (+55) + 4 fresh obs -> flaky
+    const oneRetry = assessFlakinessHeuristic({
+      sameShaRetryPasses: 1,
+      uniquePrsAffected: 1,
+      totalOccurrences: 4,
+      mainBranchOccurrences: 0,
+      cleanedSnippet: 'AssertionError',
+      observations: obs4,
+      now,
+    });
+    expect(oneRetry.score).toBe(55);
+    expect(oneRetry.classification).toBe('flaky');
+
+    // Additive overflow: 75 + 25 + 35 + 10 = 145 -> clamped to 99
+    const overflow = assessFlakinessHeuristic({
+      sameShaRetryPasses: 2,
+      uniquePrsAffected: 4,
+      totalOccurrences: 10,
+      mainBranchOccurrences: 2,
+      branchClass: 'default_branch',
+      hasCodeChangeIntersection: false,
+      cleanedSnippet: 'AssertionError',
+      observations: obs4,
+      now,
+    });
+    expect(overflow.score).toBe(99);
+    expect(overflow.classification).toBe('flaky');
+
+    // PR branch code intersection cap: cross-PR +25 capped to 15
+    const prCap = assessFlakinessHeuristic({
+      sameShaRetryPasses: 0,
+      uniquePrsAffected: 4,
+      totalOccurrences: 4,
+      mainBranchOccurrences: 0,
+      branchClass: 'pr_branch',
+      hasCodeChangeIntersection: true,
+      cleanedSnippet: 'AssertionError',
+      observations: obs4,
+      now,
+    });
+    expect(prCap.score).toBe(15);
+    expect(prCap.classification).toBe('deterministic');
+
+    // Clean-branch oscillation (2 oscillations, 0 retries) -> score 20, flaky
+    const osc = assessFlakinessHeuristic({
+      sameShaRetryPasses: 0,
+      uniquePrsAffected: 1,
+      totalOccurrences: 4,
+      mainBranchOccurrences: 0,
+      branchClass: 'default_branch',
+      consecutiveCleanBranchOscillations: 2,
+      cleanedSnippet: 'AssertionError',
+      observations: obs4,
+      now,
+    });
+    expect(osc.score).toBe(20);
+    expect(osc.classification).toBe('flaky');
+
+    // Infra transient -> score 2, infra_transient
+    const infra = assessFlakinessHeuristic({
+      sameShaRetryPasses: 3,
+      uniquePrsAffected: 5,
+      totalOccurrences: 10,
+      mainBranchOccurrences: 5,
+      cleanedSnippet: 'ETIMEDOUT: connection reset',
+      observations: obs4,
+      now,
+    });
+    expect(infra.score).toBe(2);
+    expect(infra.classification).toBe('infra_transient');
+  });
+
+  it('BE-050/053/054: enforces 1536-dim vectors, clamps threshold/limit, guards cosine NaN/empty, and verifies concurrent PG upsert', async () => {
+    const queries: Array<{ sql: string; params?: unknown[] }> = [];
+    const mockRepo = new FailureSignatureRepository({
+      query: async (sql: string, params?: unknown[]) => {
+        queries.push({ sql, params });
+        return { rows: [] as any, rowCount: 0 };
+      },
+    });
+
+    // Non-finite / empty embeddings rejected before DB query
+    expect(await mockRepo.findSimilarByEmbedding('repo-1', [], 0.85, 5)).toEqual([]);
+    expect(await mockRepo.findSimilarByEmbedding('repo-1', [0.1, Number.NaN], 0.85, 5)).toEqual([]);
+    expect(queries).toHaveLength(0);
+
+    // Valid 1536-dim clamps threshold (-1 -> 0) and limit (999 -> 100)
+    await mockRepo.findSimilarByEmbedding('repo-1', new Array(EMBEDDING_DIMENSION).fill(0.01), -1, 999);
+    expect(queries).toHaveLength(1);
+    expect(queries[0].params?.[2]).toBe(0);
+    expect(queries[0].params?.[3]).toBe(100);
+
+    // upsert drops non-finite embedding
+    await mockRepo.upsert({
+      repoId: 'repo-1',
+      signatureHash: 'f'.repeat(64),
+      normalizedTemplate: 'tpl',
+      errorCategory: 'test_assertion',
+      embedding: [0.1, Number.POSITIVE_INFINITY],
+    });
+    expect(queries[1].params?.[5]).toBeNull();
+
+    // Cosine edge guards
+    expect(computeCosineSimilarity([], [])).toBe(0);
+    expect(computeCosineSimilarity([1, Number.NaN], [1, 2])).toBe(0);
+
+    // Provider wrong-dim embedding falls back to deterministic 1536-dim
+    const prevFetch = global.fetch;
+    const prevProvider = process.env.AI_PROVIDER;
+    try {
+      process.env.AI_PROVIDER = 'live';
+      global.fetch = vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [{ embedding: new Array(384).fill(0.1) }] }),
+      })) as any;
+      const vec = await generateEmbedding('sample error', { apiKey: 'fixture-openai-key' });
+      expect(vec.length).toBe(EMBEDDING_DIMENSION);
+    } finally {
+      global.fetch = prevFetch;
+      if (prevProvider === undefined) delete process.env.AI_PROVIDER;
+      else process.env.AI_PROVIDER = prevProvider;
+    }
+
+    // Live PostgreSQL concurrent signature creation (ON CONFLICT increments cleanly)
+    const randId = Math.floor(Math.random() * 800_000_000 + 100_000_000);
+    const sigHash = crypto.createHash('sha256').update(`be050-conc-${randId}`).digest('hex');
+    const orgRes = await query<{ id: string }>(
+      `INSERT INTO organizations (github_installation_id, github_account_login, github_account_type, plan)
+       VALUES ($1, $2, 'Organization', 'free') RETURNING id`,
+      [randId, `be050-org-${randId}`]
+    );
+    const orgId = orgRes.rows[0].id;
+    let repoId = '';
+    try {
+      const repoRes = await query<{ id: string }>(
+        `INSERT INTO repositories (org_id, github_repo_id, full_name, default_branch)
+         VALUES ($1, $2, $3, 'main') RETURNING id`,
+        [orgId, randId, `be050-org-${randId}/svc`]
+      );
+      repoId = repoRes.rows[0].id;
+      const liveRepo = new FailureSignatureRepository();
+      await Promise.all(
+        Array.from({ length: 5 }, () =>
+          liveRepo.upsert({
+            repoId,
+            signatureHash: sigHash,
+            normalizedTemplate: 'concurrent-test',
+            errorCategory: 'test_assertion',
+          })
+        )
+      );
+      const saved = await liveRepo.findByHash(repoId, sigHash);
+      expect(saved).not.toBeNull();
+      expect(Number(saved!.total_occurrences)).toBe(5);
+    } finally {
+      if (repoId) await query('DELETE FROM failure_signatures WHERE repo_id = $1', [repoId]);
+      await query('DELETE FROM repositories WHERE org_id = $1', [orgId]);
+      await query('DELETE FROM organizations WHERE id = $1', [orgId]);
+    }
   });
 });

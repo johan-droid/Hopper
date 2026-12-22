@@ -417,3 +417,32 @@ GitHub Log Stream (HTTP 302 raw text, no ZIP decompression)
 - **Redaction coverage:** GitHub (`ghp_`/`gho_`/`ghs_`/`ghu_`/`github_pat_`), Slack, Google, Anthropic, OpenAI, **Groq (`gsk_`)**, **NVIDIA NIM (`nvapi-`)**, **npm (`npm_`)**, AWS (`AKIA`/`ASIA` + `AWS_SECRET_ACCESS_KEY`), DB URIs, HTTP embedded creds, JWT, Bearer, Auth/API-key headers, **Cookie/Set-Cookie**, env secrets, full PEM blocks, and **truncated PEM blocks missing `END`** — zero false positives on ordinary stack traces / booleans / package names (`scrubber.test.ts`).
 - **Multi-ecosystem accuracy:** Verified fixtures across **GitHub Actions** (`##[error]` + exit code `137`), **Jest/Vitest**, **Python `pytest`**, **Rust `cargo`** (`thread panicked` + `error[E\d+]`), **Go**, **Playwright** (timeout), **Docker OOM** (`137`), and **npm / `tsc`** (`ELIFECYCLE`, `error TS2322`).
 - **Prompt-injection posture:** System prompt enforces data-only handling; both `prompt-builder.ts` and `tool-registry.ts` strip closing wrapper tags (`</?UNTRUSTED_CI_LOG>`, `</?untrusted_ci_log>`) and apply `scrubSecrets()` so untrusted logs cannot break out of data fences or become executable instructions.
+
+---
+
+## 17. Phase 10 — Fingerprint Accuracy Corpus, Heuristic Math & Vector Report
+
+### Fingerprint Accuracy Matrix (`BE-051`)
+| Test Pair | Expected | Actual | Notes |
+|---|---|---|---|
+| Identical failure across runs | Same SHA-256 | **MATCH** | Deterministic SHA-256 (`64` hex chars) |
+| Line numbers, `/home/runner/work` vs `/github/workspace`, `/tmp/run-111` vs `/tmp/run-999`, `node_modules/.pnpm/undici@6.18.0` vs `6.21.1` | Same SHA-256 | **MATCH** | Fixed broken `\b` before `/tmp` & added Docker/`.pnpm` norm |
+| `EADDRINUSE port 5432` vs `EADDRINUSE pid 5432` | Distinct SHA-256 | **DISTINCT** | Fixed `pid`→`port <NUM>` collision |
+| Assertion `version 1.2.0 got 2.0.0` vs `got 3.0.0` | Distinct SHA-256 | **DISTINCT** | Assertion literals preserved |
+| Randomized stack ordering (`foo -> bar` vs `bar -> foo`) | Distinct SHA-256 | **DISTINCT** | Prevents unrelated grouping |
+| 5 concurrent PG `upsert()` calls on same `(repo_id, signature_hash)` | `total_occurrences = 5` | **PASS** | Atomic `ON CONFLICT DO UPDATE` |
+
+### Additive Flakiness Heuristic Verification (`modelType: 'heuristic'`, NOT Bayesian Posterior)
+| Case | Independent Formula | Computed | Classification |
+|---|---|---|---|
+| Sparse (`0` retries, `1` obs) | `max(2, 0)` | **`2`** | `insufficient_data` |
+| `1` retry pass (`4` fresh obs) | `+55` | **`55`** | `flaky` |
+| `2` retries + `4` PRs + default branch no-intersect + `2` main | `min(99, 75+25+35+10=145)` | **`99`** | `flaky` |
+| PR branch code intersection (`0` retries, `4` PRs) | `min(15, 25)` | **`15`** | `deterministic` |
+| `2` clean-branch oscillations (`0` retries, `4` fresh obs) | `+20` | **`20`** | `flaky` |
+| Infra transient (`ETIMEDOUT`, even w/ `3` retries) | pinned `2` | **`2`** | `infra_transient` |
+
+### Vector Similarity & Embedding Posture
+- Provider embeddings (`generateEmbedding`) strictly enforce `1536` dimensions (`EMBEDDING_DIMENSION`), falling back to tagged deterministic unit vectors (`WeakSet`) that `FailureSignatureRepository` refuses to persist or compare against real pgvector HNSW embeddings.
+- `findSimilarByEmbedding` clamps `threshold ∈ [0, 1]` and `limit ∈ [1, 100]`, uses `repo_id` scoping (`BE-050`), and gracefully returns `[]` when `embedding` is empty/non-finite/synthetic.
+- Note (`BE-INFO-17`): `idx_failure_signatures_embedding_hnsw` is global across repos; revisit with `hnsw.iterative_scan` or over-fetching under high repo skew.

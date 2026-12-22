@@ -122,7 +122,7 @@ export async function generateEmbedding(
     const vector = data.data?.[0]?.embedding;
     if (
       !Array.isArray(vector) ||
-      vector.length === 0 ||
+      vector.length !== EMBEDDING_DIMENSION ||
       !vector.every((value) => typeof value === 'number' && Number.isFinite(value))
     ) {
       return generateDeterministicEmbedding(text);
@@ -143,12 +143,14 @@ export function computeCosineSimilarity(vecA: number[], vecB: number[]): number 
   if (vecA.length !== vecB.length) {
     throw new Error(`Vector length mismatch: ${vecA.length} vs ${vecB.length}`);
   }
+  if (vecA.length === 0) return 0;
 
   let dotProduct = 0;
   let normA = 0;
   let normB = 0;
 
   for (let i = 0; i < vecA.length; i++) {
+    if (!Number.isFinite(vecA[i]) || !Number.isFinite(vecB[i])) return 0;
     dotProduct += vecA[i] * vecB[i];
     normA += vecA[i] * vecA[i];
     normB += vecB[i] * vecB[i];

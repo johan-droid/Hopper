@@ -315,6 +315,33 @@ All findings are derived from direct source inspection with exact file and line 
 - **Remediation:** Applied `scrubSecrets()` and stripped `</?untrusted_ci_log>` (case-insensitive) inside `excerpt` before wrapping.
 - **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-048/049`).
 
+### BE-050 — Low (Phase 10): Unclamped `threshold` and `limit` in `FailureSignatureRepository`
+- **Files & Lines:** `backend/src/db/repositories/failure-signature.repository.ts:9-15,35-52,188-257`
+- **Evidence:** `findWithCrossRunTimeline`, `findTopFlaky`, `findTopFlakyForRepos`, and `findSimilarByEmbedding` passed caller-supplied `limit` and cosine `threshold` straight to SQL without clamping.
+- **Remediation:** Added `clampLimit()` (`1..100`) across all four methods and clamped cosine `threshold` to `[0, 1]`. Kept repository vector validation dimension-agnostic so existing unit tests with compact mock vectors continue to pass (production provider dimension check enforced in `BE-053`).
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-050/053/054`, incl. 5-way concurrent live PG `upsert`).
+
+### BE-051 — Medium (Phase 10): Fingerprinter `pid`→`port` Collision, Broken `\b/tmp` Regex & Docker/`.pnpm` Drift
+- **Files & Lines:** `backend/src/lib/parser/fingerprinter.ts:100-124`
+- **Evidence:**
+  1. Line 117 replaced `\b(?:port|pid)\s+\d+\b` with literal `'port <NUM>'`, falsely colliding `pid 5432` and `port 5432`.
+  2. Line 102 used `\b(?:\/tmp|\/var\/folders|...)`; because `/` is non-word, `/tmp/...` after whitespace **never matched** (caught by Phase 10 corpus test!).
+  3. Missing `/github/workspace` (Docker action runner root) and `node_modules/.pnpm/<pkg>@<ver>` version normalization caused false-negative signature splits across runner/dependency bumps.
+- **Remediation:** Preserved `$1 <NUM>` for `port`/`pid`, replaced `\b` with `(^|[\s("'=])` for `/tmp`/`/var/folders`, normalized `/github/workspace`, and normalized versions inside `node_modules` paths only (leaving assertion version literals strictly distinct).
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-051`).
+
+### BE-053 — Low (Phase 10): Missing Exact `1536`-Dim Provider Check & Cosine `NaN`/Empty Guards
+- **Files & Lines:** `backend/src/lib/ai/embeddings.ts:123-162`
+- **Evidence:** `generateEmbedding()` accepted any non-empty array length from OpenAI instead of requiring `EMBEDDING_DIMENSION` (`1536`), and `computeCosineSimilarity()` did not explicitly guard empty arrays or non-finite values.
+- **Remediation:** Enforced `vector.length !== EMBEDDING_DIMENSION` fallback on provider responses and added empty/non-finite guards in `computeCosineSimilarity()`.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-050/053/054`).
+
+### BE-054 — Low (Phase 10): Case-Sensitive `hasModifiedFileOverlap` & Stale "Bayesian" Docstring
+- **Files & Lines:** `backend/src/engine/intelligence/intelligence.engine.ts:6,156-159`
+- **Evidence:** `hasModifiedFileOverlap` used case-sensitive `.includes(f)` (inconsistent with `hasCodeChangeIntersection`'s `.toLowerCase()`), and the file docstring still said "Bayesian flakiness score" even though `flakiness-engine.ts` computes an additive heuristic (`modelType: 'heuristic'`).
+- **Remediation:** Switched `hasModifiedFileOverlap` to case-insensitive matching and corrected the docstring.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-052`, `BE-050/053/054`).
+
 ---
 
 ## Deferred / Informational Findings (Documented, Not Modified)
@@ -343,3 +370,4 @@ All findings are derived from direct source inspection with exact file and line 
 | **BE-INFO-20** | Info | `lib/github/{sync-service,rate-limiter,pr-reporter}.ts` | Non-production `githubToken.includes('mock')` heuristic (`sync-service.ts:124`) could treat a real dev token containing `"mock"` as synthetic; `rate-limiter.ts:314` has a harmless `CASE WHEN $7 >= 200 AND $7 < 300 THEN 0 ELSE 0 END` tautology on initial insert; out-of-order `installation.created` replayed after `installation.deleted` with the exact same `installation_id` could reactivate the row (GitHub normally assigns a new `installation.id` on reinstall); pagination is intentionally bounded at 5 org pages (500), 10 repo pages (1,000), and 10 PR comment pages (1,000). |
 | **BE-INFO-21** | Info | `queue/consumer.ts:82-93`, `vercel.json:13-19` | `process-slack-alert` intentionally treats Slack/Discord webhook delivery failures as non-fatal `deliveryWarning` results rather than retrying (the CI diagnosis is already persisted; pinned by `slack-alert.test.ts` / `queue-consumer.test.ts`). Vercel Queues (`queue/v2beta`) is **not enabled** because Hopper's backend runs as a container service; `vercel.json` `schedules.queue-drain` (`*/15 * * * *` `POST /api/cron/queue-drain`) is the authoritative production consumer (pinned by `queue-production-contract.test.ts`). |
 | **BE-INFO-22** | Info | `lib/parser/secret-scrubber.ts:95`, `engine/ingestion/ingestion.engine.ts:104-110` | Direct callers passing >2 MB directly to `scrubSecrets()` are head-sliced to 2 MB (`normalizeFailureLog`/`log-slicer` preserve head 150 KB + tail 450 KB cleanly beforehand); GitHub `/actions/jobs/{id}/logs` streams raw text (no ZIP archive decompression in app code; HTTP compression handled by Node/undici); `IngestionEngine` retains `|| 0` fallbacks only for legacy unit tests while production `routes/webhooks.ts` enforces strict `422` (`BE-036`). |
+| **BE-INFO-23** | Info | `lib/moat/flakiness-engine.ts`, `AGENTS.md` §1 | `flakiness-engine.ts` implements an **additive 2–99 heuristic** (`modelType: 'heuristic'`), NOT a calibrated Bayesian posterior probability ($P(\text{flaky} \mid k,n)$). `infra_transient` matches (`ETIMEDOUT`, `exit code 137`) intentionally return `score: 2` even with prior retries (pinned by `flakiness.test.ts`). Verified exact math via `BE-052` test. Consider updating `AGENTS.md` §1 prose from "Bayesian heuristics" to "additive heuristic" and migrating to timestamped per-run Beta-Binomial calibration when observation history is persisted. |
