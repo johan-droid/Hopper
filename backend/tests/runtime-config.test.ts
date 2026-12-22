@@ -7,6 +7,8 @@ const ENV_KEYS = [
   'GITHUB_APP_WEBHOOK_SECRET',
   'GITHUB_APP_PRIVATE_KEY',
   'JWT_SECRET',
+  'SUPABASE_JWT_SECRET',
+  'SUPABASE_JWT_PUBLIC_KEY',
   'CORS_ALLOWED_ORIGINS',
   'HOPPER_ENCRYPTION_KEY',
   'FRONTEND_URL',
@@ -26,6 +28,8 @@ function setProductionEnv(overrides: Partial<Record<(typeof ENV_KEYS)[number], s
   process.env.GITHUB_APP_WEBHOOK_SECRET = 'webhook-secret-value';
   process.env.GITHUB_APP_PRIVATE_KEY = '-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----';
   process.env.JWT_SECRET = 'jwt-secret-value';
+  delete process.env.SUPABASE_JWT_SECRET;
+  delete process.env.SUPABASE_JWT_PUBLIC_KEY;
   process.env.CORS_ALLOWED_ORIGINS = 'https://app.hopper.example';
   process.env.HOPPER_ENCRYPTION_KEY = 'fixture-encryption-key-32-bytes-minimum';
   process.env.FRONTEND_URL = 'https://app.hopper.example';
