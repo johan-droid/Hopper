@@ -49,3 +49,8 @@
 - Live GitHub App integration (real private key token minting, public webhook delivery, real PR comment/check-run API calls) was not executed; Phase 07 verified all failure and lifecycle paths offline via test seams and realistic fixtures.
 - Full CI run on GitHub Actions has not been triggered yet (changes are committed on local branch `audit/backend-deep-inspection`, not pushed to `main` per audit rule #15).
 - See [FINAL_VERIFICATION_LEDGER.md](./FINAL_VERIFICATION_LEDGER.md) for the complete Phase 13 verification ladder (`npm audit`, `test:frontend`, `test:local`, `test:smoke`, prod-parity smoke test, and `build:frontend`).
+- **Live Vercel & GitHub Actions verification (2026-12-22):**
+  - PR #24 (`8758c34`) fixed the 10 CI backend test failures (`runtime-config.test.ts` + `BE-034` + `BE-036`) and bumped `NODE_VERSION: '22'`: CI run `51127393395` **PASS** (`Typecheck · Tests · Build`, `End-to-End`, `Migration Validation`, `Vercel Config Validation`, `Security Gate`); `main` run `51127523347` passed 4/5 jobs (`End-to-End` had 1 desktop race flake in `onboarding.spec.ts:362`, fixed on `fix/hopper-full-stack-runner-vercel-remediation`).
+  - Live `vercel curl /api/health --deployment https://hopper-rho.vercel.app`: **`200 healthy`** (`PostgreSQL 17.11`, `hasPgvector: true`, `queue: pending=0 completed=14 failed=0 dead=0 deadLetters=0`); `vercel curl /api/metrics`: **`401 UNAUTHORIZED`**.
+  - Unauthenticated `curl https://hopper-rho.vercel.app/api/health`: **`HTTP 302`** (`Protected by Vercel Authentication`).
+  - Active VCR repo `backend` is at **50/50 images** (`denied: repository has reached the maximum allowed number of images`), blocking pushes until old images are pruned with human approval (`--confirm-name`).

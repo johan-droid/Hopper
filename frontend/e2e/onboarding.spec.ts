@@ -360,6 +360,9 @@ test.describe('interactive onboarding & product tours', () => {
     await page.getByRole('button', { name: /start guided tour/i }).click();
 
     for (let i = 0; i < 25; i += 1) {
+      const popover = page.getByTestId('tour-popover');
+      await expect(popover).toBeVisible();
+      await expect(popover).toContainText(`Step ${i + 1} of 26`);
       await page.getByRole('button', { name: /^next$/i }).click();
     }
 

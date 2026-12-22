@@ -17,15 +17,20 @@
 
 ---
 
-## 2. Phase 13 Deployment & CI Observations
+## 2. Phase 13 Deployment, Live Vercel & CI Findings (Updated Live 2026-12-22)
 
-| Item | Severity | Location | Note & Recommendation |
+| Item | Severity | Location | Live Evidence & Action |
 |---|---|---|---|
-| **Container non-root user** | Low | `backend/Dockerfile` | Runtime stage (`node:20-alpine`) omits `USER node` and runs as `root` inside the container. Add `USER node` (with `/app` owned appropriately) in a future hardening pass and verify Vercel container healthchecks. |
-| **`.env.example` drift** | Low | `backend/.env.example` | Documents `APP_URL`, omitting production-mandatory `FRONTEND_URL` (`app.ts:79`) and `AUTO_MIGRATE=false` guidance. Align template with `MANDATORY_PRODUCTION_ENV`. |
+| **VCR 50-image quota cap** | **High (Deploy Blocker)** | `vcr.vercel.com/johan-droids-projects/hopper/backend` | Recent Vercel builds (`hopper-i2ngucuwe`, `4aqd7lt6n`, `p417k0j5g`, `kxur6miyv`, `7o42cvcge`) succeeded compiling backend (`35.7s`) + Next.js (`5.8s`, `25/25` pages), then failed pushing: `denied: repository has reached the maximum allowed number of images`. Registry holds **50 images** (incl. 1 untagged `<none>` + 10 obsolete `17d–20d` images). Active prod (`hopper-aap6784wu`) uses `14b3b7be8bb2` (`image_zvy5dpP046c3wZz6jdDxtIGJcU1z`). **Action:** Approve deleting those 11 obsolete images via `vercel vcr image delete ... --confirm-name <id>`. |
+| **Vercel Deployment Protection on Production** | **High (Webhook / Public Gate)** | `https://hopper-rho.vercel.app` | Unauthenticated `curl` to `/api/health`, `/api/metrics`, and `/api/cron/queue-drain` returns `HTTP 302 Protected by Vercel Authentication`. Authenticated `vercel curl /api/health` returns `200 healthy` (`PostgreSQL 17.11`, `pgvector: true`, `queue: {pending:0, completed:14, dead:0}`), and `vercel curl /api/metrics` returns `401 UNAUTHORIZED`. **Action:** Verify Protection Bypass for Automation / public Production access so GitHub webhooks & cron jobs are not blocked by SSO `302`. |
+| **Live `DIRECT_URL` on runtime & `AUTO_MIGRATE` unset** | Medium | Vercel Project Env (`hopper`) | `vercel env ls` confirms `DIRECT_URL` is set in Production/Preview runtime and `AUTO_MIGRATE` is unset (defaults to `true` cold-start boot check). `METRICS_TOKEN` and `ALERT_WEBHOOK_URL`/`DISCORD_WEBHOOK_URL` are unset. |
+| **Container non-root user & OCI `HEALTHCHECK` warning** | Low | `backend/Dockerfile` | Runtime stage (`node:20-alpine`) omits `USER node`; Buildah warns `HEALTHCHECK is not supported for OCI image format and will be ignored` (harmless for Vercel; retained for Docker). |
+| **`.env.example` drift** | **FIXED** | `backend/.env.example` | Added `FRONTEND_URL` and documented `AUTO_MIGRATE=false` to match `app.ts` and root `.env.example`. |
 | **CI branch trigger** | Info | `.github/workflows/ci.yml:7` | `on.push.branches` covers `[main, 'migration/**']`, not `audit/**`. PRs to `main` still run the full CI gate. |
+| **CI Node 20 → 22 & test env isolation** | **FIXED** | `.github/workflows/ci.yml:20`, `runtime-config.test.ts`, `backend-deep-audit.test.ts` | PR #24 (`8758c34`) isolated tests from CI `SUPABASE_JWT_SECRET` & `AI_PROVIDER=mock` defaults and bumped `NODE_VERSION: '22'` (fixed Vitest 5 `Map.groupBy` crash). `Typecheck · Tests · Build` turned **GREEN** on `main` (`51127523347`). |
+| **Playwright E2E race on `onboarding.spec.ts:362`** | **FIXED** | `frontend/e2e/onboarding.spec.ts:362-367` | Tight loop clicked `Next` 25× without asserting `Step ${i + 1} of 26`, causing 1 desktop flake on `main` (`51127523347`: `189 passed, 1 failed`). Fixed to match lines 324–330. |
 | **Cron cadence** | Info | `vercel.json:13-19` | Only `queue-drain` (`*/15 * * * *`) is scheduled; it runs queue draining, pruning, budget reconciliation, and alert dispatch together. Add a separate `*/5` schedule for `/api/cron/alert-dispatch` if faster alerting is needed. |
-| **Operational runbook drift** | Low | `docs/operations/OPERATIONAL_RUNBOOK.md` | Still cites `0001`–`0021` and `54 files / 385 tests` instead of `0001`–`0034` and `68 files / 529 tests`. |
+| **Operational runbook drift** | Low | `docs/operations/OPERATIONAL_RUNBOOK.md` | Still cites `0001`–`0021` and `54 files / 385 tests` instead of `0001`–`0034` and `68 files / 530 tests`. |
 
 ---
 
