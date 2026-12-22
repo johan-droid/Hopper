@@ -221,35 +221,65 @@ export class GitHubSyncService {
     const syncedOrgs: SyncedOrgSummary[] = [];
     const orgMap = new Map<string, string>(); // login -> Hopper org.id
     const orgWorkspaceMap = new Map<string, string | null>(); // login -> owning workspace
+    const skippedOrgLogins = new Set<string>();
 
-    // Always include user personal account as an organization tenant
+    // Always include user personal account as an organization tenant when it is
+    // unowned or already belongs to this workspace (never cross-tenant overwrite).
     const userPersonalInstallationId = githubUser.id;
-    const personalOrg = await this.orgRepo.upsert({
-      githubInstallationId: userPersonalInstallationId,
-      githubAccountLogin: githubUser.login,
-      githubAccountType: 'User',
-      plan: 'free',
-      workspaceId: activeWorkspaceId,
-    });
-    orgMap.set(githubUser.login.toLowerCase(), personalOrg.id);
-    orgWorkspaceMap.set(githubUser.login.toLowerCase(), personalOrg.workspace_id ?? null);
-    syncedOrgs.push({
-      id: personalOrg.id,
-      login: personalOrg.github_account_login,
-      type: personalOrg.github_account_type,
-      installationId: personalOrg.github_installation_id,
-    });
+    const existingPersonalOrg =
+      typeof this.orgRepo.findByGithubInstallationId === 'function'
+        ? await this.orgRepo.findByGithubInstallationId(userPersonalInstallationId)
+        : null;
+    const personalOrg =
+      existingPersonalOrg?.workspace_id && existingPersonalOrg.workspace_id !== activeWorkspaceId
+        ? null
+        : await this.orgRepo.upsert({
+            githubInstallationId: userPersonalInstallationId,
+            githubAccountLogin: githubUser.login,
+            githubAccountType: 'User',
+            plan: 'free',
+            workspaceId: activeWorkspaceId,
+          });
+    if (personalOrg && (!personalOrg.workspace_id || personalOrg.workspace_id === activeWorkspaceId)) {
+      orgMap.set(githubUser.login.toLowerCase(), personalOrg.id);
+      orgWorkspaceMap.set(githubUser.login.toLowerCase(), personalOrg.workspace_id ?? null);
+      syncedOrgs.push({
+        id: personalOrg.id,
+        login: personalOrg.github_account_login,
+        type: personalOrg.github_account_type,
+        installationId: personalOrg.github_installation_id,
+      });
+    } else {
+      skippedOrgLogins.add(githubUser.login.toLowerCase());
+    }
 
     for (const org of rawOrgs) {
       if (org.login.toLowerCase() === githubUser.login.toLowerCase()) continue;
 
+      const installationKey = org.id || Math.abs(hashCode(org.login));
+      const existingOrg =
+        typeof this.orgRepo.findByGithubInstallationId === 'function'
+          ? await this.orgRepo.findByGithubInstallationId(installationKey)
+          : null;
+      // Tenant isolation: never mutate status or attach repositories to an org
+      // already owned by another workspace during a user-initiated sync.
+      if (existingOrg?.workspace_id && existingOrg.workspace_id !== activeWorkspaceId) {
+        skippedOrgLogins.add(org.login.toLowerCase());
+        continue;
+      }
+
       const synced = await this.orgRepo.upsert({
-        githubInstallationId: org.id || Math.abs(hashCode(org.login)),
+        githubInstallationId: installationKey,
         githubAccountLogin: org.login,
         githubAccountType: 'Organization',
         plan: 'free',
         workspaceId: activeWorkspaceId,
       });
+
+      if (synced.workspace_id && synced.workspace_id !== activeWorkspaceId) {
+        skippedOrgLogins.add(org.login.toLowerCase());
+        continue;
+      }
 
       orgMap.set(org.login.toLowerCase(), synced.id);
       orgWorkspaceMap.set(org.login.toLowerCase(), synced.workspace_id ?? null);
@@ -270,9 +300,26 @@ export class GitHubSyncService {
       const batchResults = await Promise.all(
         batch.map(async (repo) => {
           const ownerLogin = repo.owner?.login?.toLowerCase() || githubUser.login.toLowerCase();
-          const orgId = orgMap.get(ownerLogin) ?? personalOrg.id;
+          if (skippedOrgLogins.has(ownerLogin)) {
+            return null;
+          }
+          const orgId = orgMap.get(ownerLogin) ?? personalOrg?.id;
+          if (!orgId) {
+            return null;
+          }
           // Never move an existing repository into a different tenant workspace.
           const repoWorkspaceId = orgWorkspaceMap.get(ownerLogin) ?? activeWorkspaceId;
+          if (repoWorkspaceId !== activeWorkspaceId) {
+            return null;
+          }
+
+          const existingRepo =
+            typeof this.repoRepo.findByGithubRepoId === 'function'
+              ? await this.repoRepo.findByGithubRepoId(repo.id)
+              : null;
+          if (existingRepo?.workspace_id && existingRepo.workspace_id !== activeWorkspaceId) {
+            return null;
+          }
 
           const synced = await this.repoRepo.upsert({
             orgId,
@@ -282,6 +329,10 @@ export class GitHubSyncService {
             workspaceId: repoWorkspaceId,
             isActive: true,
           });
+
+          if (synced.workspace_id && synced.workspace_id !== activeWorkspaceId) {
+            return null;
+          }
 
           const visibility: 'public' | 'private' | 'internal' =
             repo.visibility || (repo.private ? 'private' : 'public');
@@ -302,7 +353,9 @@ export class GitHubSyncService {
           };
         })
       );
-      syncedRepos.push(...batchResults);
+      for (const entry of batchResults) {
+        if (entry) syncedRepos.push(entry);
+      }
     }
 
     return {
@@ -481,7 +534,7 @@ export class GitHubSyncService {
 
     const reposRemoved = payload.repositories_removed || [];
     for (const repo of reposRemoved) {
-      await this.repoRepo.deactivateByGithubRepoId(repo.id);
+      await this.repoRepo.deactivateByGithubRepoId(repo.id, org.id);
     }
 
     await this.orgRepo.recordAuditEvent({

@@ -24,6 +24,7 @@ import { processSlackAlert } from '../workers/processors/slack-alert.processor.j
 import { processGitHubSyncJob } from '../workers/processors/github-sync.processor.js';
 import { WorkspaceSyncRepository } from '../db/repositories/workspace-sync.repository.js';
 import { getDatabaseExecutor } from '../db/client.js';
+import { scrubSecrets } from '../lib/parser/secret-scrubber.js';
 import { ZodError } from 'zod';
 import { PermanentJobError, TransientRetryableError } from './types.js';
 
@@ -152,7 +153,12 @@ export async function drainQueue(options: {
       );
 
       if (outcome.deferred) {
-        await store.retry(job.id, 5, outcome.result.reason || 'deferred: diagnosis lock held');
+        await store.retry(
+          job.id,
+          5,
+          outcome.result.reason || 'deferred: diagnosis lock held',
+          options.workerId
+        );
         deferred++;
         continue;
       }
@@ -264,7 +270,11 @@ export async function checkQueueHealth(): Promise<{
       deadLetters,
     };
   } catch (err: any) {
-    return { isHealthy: false, backend: 'postgres', error: err.message };
+    return {
+      isHealthy: false,
+      backend: 'postgres',
+      error: scrubSecrets(String(err?.message || 'Queue health check failed')).slice(0, 200),
+    };
   }
 }
 

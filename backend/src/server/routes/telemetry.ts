@@ -6,7 +6,6 @@
 
 import { Router, Request, Response, NextFunction } from 'express';
 import { getDatabaseExecutor } from '../../db/client.js';
-import { getJobStore } from '../../queue/job-store.js';
 import { WorkspaceRepository } from '../../db/repositories/workspace.repository.js';
 import { UserProfileRepository } from '../../db/repositories/user-profile.repository.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -45,18 +44,32 @@ export function createTelemetryRouter(
       }
 
       const db = getDatabaseExecutor();
-      const store = getJobStore();
 
       const [
-        queueMetrics,
-        deadLetters,
+        queueMetricsRes,
+        deadLettersRes,
         aiSummaryRes,
         breakersRes,
         pipelineSummaryRes,
         recentTelemetryRes,
       ] = await Promise.all([
-        store.metrics(),
-        store.deadLetterCount(),
+        db.query<{ status: string; count: string }>(
+          `SELECT q.status, COUNT(*)::text AS count
+           FROM hopper_job_queue q
+           INNER JOIN repositories r ON LOWER(r.full_name) = LOWER(q.repo_full_name)
+           LEFT JOIN organizations o ON o.id = r.org_id
+           WHERE COALESCE(r.workspace_id, o.workspace_id) = $1
+           GROUP BY q.status`,
+          [workspaceId]
+        ),
+        db.query<{ count: string }>(
+          `SELECT COUNT(*)::text AS count
+           FROM hopper_job_dead_letters d
+           INNER JOIN repositories r ON LOWER(r.full_name) = LOWER(d.repo_full_name)
+           LEFT JOIN organizations o ON o.id = r.org_id
+           WHERE COALESCE(r.workspace_id, o.workspace_id) = $1`,
+          [workspaceId]
+        ),
         db.query<{
           total_requests: string;
           success_count: string;
@@ -124,6 +137,13 @@ export function createTelemetryRouter(
         ),
       ]);
 
+      const queueMetrics = { pending: 0, processing: 0, completed: 0, failed: 0, dead: 0 };
+      for (const row of queueMetricsRes.rows) {
+        if (row.status in queueMetrics) {
+          queueMetrics[row.status as keyof typeof queueMetrics] = parseInt(row.count, 10);
+        }
+      }
+      const deadLetters = parseInt(deadLettersRes.rows[0]?.count || '0', 10);
       const aiRow = aiSummaryRes.rows[0];
       const pipeRow = pipelineSummaryRes.rows[0];
 

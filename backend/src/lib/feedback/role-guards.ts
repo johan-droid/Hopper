@@ -28,7 +28,6 @@ export function hasFeedbackAdminAccess(profile: UserProfile | null | undefined, 
   return envAllowlistContains('HOPPER_FEEDBACK_ADMIN_USER_IDS', [
     profile.id,
     profile.user_id,
-    profile.username,
     userSub,
   ]);
 }
@@ -39,7 +38,6 @@ export function hasSecurityReviewerAccess(profile: UserProfile | null | undefine
   return envAllowlistContains('HOPPER_SECURITY_REVIEWER_USER_IDS', [
     profile.id,
     profile.user_id,
-    profile.username,
     userSub,
   ]);
 }

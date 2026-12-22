@@ -340,13 +340,17 @@ export class GitHubApiClient {
   private validateTargetHost(url: string): void {
     try {
       const parsed = new URL(url);
-      const host = parsed.hostname.toLowerCase();
-      const isAllowed =
-        host === 'api.github.com' ||
-        host === 'github.com' ||
-        host === 'localhost' ||
-        host === '127.0.0.1' ||
-        host === '[::1]';
+      if (parsed.username || parsed.password) {
+        throw new Error('SSRF Prevention: Embedded credentials in URL are forbidden');
+      }
+      const isProduction = process.env.NODE_ENV === 'production';
+      if (isProduction && parsed.protocol !== 'https:') {
+        throw new Error(`SSRF Prevention: Disallowed protocol "${parsed.protocol}" in production`);
+      }
+      const host = parsed.hostname.replace(/\.+$/, '').toLowerCase();
+      const isLoopbackAllowed =
+        !isProduction && (host === 'localhost' || host === '127.0.0.1' || host === '[::1]');
+      const isAllowed = host === 'api.github.com' || host === 'github.com' || isLoopbackAllowed;
 
       if (!isAllowed) {
         throw new Error(`SSRF Prevention: Disallowed target host "${host}"`);

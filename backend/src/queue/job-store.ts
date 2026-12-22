@@ -80,7 +80,7 @@ export interface JobStore {
     options: FailOptions,
     workerId?: string
   ): Promise<{ dead: boolean; attempts: number }>;
-  retry(id: string, delaySeconds: number, reason: string): Promise<void>;
+  retry(id: string, delaySeconds: number, reason: string, workerId?: string): Promise<void>;
   /** Extends the processing lease of a job still owned by `workerId`. */
   renewLease(id: string, workerId: string, lockSeconds: number): Promise<boolean>;
   reapExpired(): Promise<number>;
@@ -203,49 +203,55 @@ export class PostgresJobStore implements JobStore {
     options: FailOptions,
     workerId?: string
   ): Promise<{ dead: boolean; attempts: number }> {
-    const res = await this.db.query<any>(
-      `SELECT attempts, max_attempts, queue_name, job_type, idempotency_key,
-              payload, org_login, repo_full_name, status, locked_by
-       FROM hopper_job_queue WHERE id = $1`,
+    // Atomic fencing & state transition: only the owning worker (when supplied)
+    // may transition the row, and dead-letter insertion happens strictly when
+    // this statement transitions the job into `'dead'`.
+    const currentRes = await this.db.query<{ attempts: number }>(
+      `SELECT attempts FROM hopper_job_queue WHERE id = $1`,
       [id]
     );
-
-    const row = res.rows[0];
-    if (!row) {
+    const currentRow = currentRes.rows[0];
+    if (!currentRow) {
       return { dead: false, attempts: 0 };
     }
-
-    // Fencing: a worker whose lease expired and was reclaimed must not touch
-    // the row another worker now owns.
-    if (
-      workerId !== undefined &&
-      (row.status !== 'processing' || row.locked_by !== workerId)
-    ) {
-      return { dead: false, attempts: Number(row.attempts) };
+    const baseDelaySeconds = Math.max(
+      0,
+      options.delaySeconds ?? computeBackoffWithJitter(Number(currentRow.attempts))
+    );
+    const params: unknown[] = [
+      id,
+      options.error.slice(0, 4000),
+      baseDelaySeconds,
+      options.maxAttempts ?? null,
+    ];
+    let fenceClause = '';
+    if (workerId !== undefined) {
+      params.push(workerId);
+      fenceClause = ` AND status = 'processing' AND locked_by = $5`;
     }
 
-    const attempts = Number(row.attempts);
-    const maxAttempts = options.maxAttempts ?? Number(row.max_attempts) ?? DEFAULT_MAX_ATTEMPTS;
-    const isDead = attempts >= maxAttempts;
-    const delaySeconds =
-      options.delaySeconds ?? computeBackoffWithJitter(attempts);
-
-    if (options.delaySeconds !== undefined && attempts >= maxAttempts) {
-      // Explicit retry requests still respect the attempt ceiling.
-    }
-
-    await this.db.query(
+    const updated = await this.db.query<any>(
       `UPDATE hopper_job_queue
-       SET status = CASE WHEN $2 THEN 'dead' ELSE 'failed' END,
-           last_error = $3,
-           available_at = NOW() + make_interval(secs => $4),
+       SET status = CASE WHEN attempts >= COALESCE($4::int, max_attempts) THEN 'dead' ELSE 'failed' END,
+           last_error = $2,
+           available_at = NOW() + make_interval(secs => $3),
            updated_at = NOW(),
            locked_at = NULL,
            locked_by = NULL,
            lock_expires_at = NULL
-       WHERE id = $1`,
-      [id, isDead, options.error.slice(0, 4000), Math.max(0, delaySeconds)]
+       WHERE id = $1${fenceClause}
+       RETURNING attempts, max_attempts, status, queue_name, job_type,
+                 idempotency_key, payload, org_login, repo_full_name`,
+      params
     );
+
+    const row = updated.rows[0];
+    if (!row) {
+      return { dead: false, attempts: Number(currentRow.attempts) };
+    }
+
+    const attempts = Number(row.attempts);
+    const isDead = row.status === 'dead';
 
     if (isDead) {
       await this.db.query(
@@ -274,7 +280,13 @@ export class PostgresJobStore implements JobStore {
    * Schedule a retry without counting it as a failure (used when a diagnosis
    * lock is held by a sibling matrix job).
    */
-  async retry(id: string, delaySeconds: number, reason: string): Promise<void> {
+  async retry(id: string, delaySeconds: number, reason: string, workerId?: string): Promise<void> {
+    const params: unknown[] = [id, reason.slice(0, 4000), Math.max(0, delaySeconds)];
+    let fenceClause = '';
+    if (workerId !== undefined) {
+      params.push(workerId);
+      fenceClause = ` AND status = 'processing' AND locked_by = $4`;
+    }
     await this.db.query(
       `UPDATE hopper_job_queue
        SET status = 'failed',
@@ -285,8 +297,8 @@ export class PostgresJobStore implements JobStore {
            locked_at = NULL,
            locked_by = NULL,
            lock_expires_at = NULL
-       WHERE id = $1`,
-      [id, reason.slice(0, 4000), Math.max(0, delaySeconds)]
+       WHERE id = $1${fenceClause}`,
+      params
     );
   }
 
@@ -451,9 +463,12 @@ export class InMemoryJobStore implements JobStore {
     return { dead, attempts: job.attempts };
   }
 
-  async retry(id: string, delaySeconds: number, reason: string): Promise<void> {
+  async retry(id: string, delaySeconds: number, reason: string, workerId?: string): Promise<void> {
     const job = this.jobs.get(id);
     if (!job) return;
+    if (workerId !== undefined && (job.status !== 'processing' || job.lockedBy !== workerId)) {
+      return;
+    }
     job.status = 'failed';
     job.attempts = Math.max(0, job.attempts - 1);
     job.lastError = reason;

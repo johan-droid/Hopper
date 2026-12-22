@@ -12,6 +12,8 @@ import { UserProfileRepository } from '../../db/repositories/user-profile.reposi
 import { OrganizationRepository } from '../../db/repositories/organization.repository.js';
 import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../middleware/error-handler.js';
+import { UUID_REGEX } from '../middleware/tenant-access.js';
+import { scrubSecrets } from '../../lib/parser/secret-scrubber.js';
 import { checkTenantRateLimit } from '../../queue/coordination.js';
 import { ensureActiveWorkspace } from '../../lib/workspaces/active-workspace.js';
 import { recordTelemetryEvent } from '../../lib/telemetry/event-recorder.js';
@@ -31,6 +33,9 @@ export function createDiagnoseRouter(
       const workspaceId = req.query.workspaceId as string | undefined;
       if (!workspaceId) {
         return res.json({ success: true, count: 0, diagnoses: [] });
+      }
+      if (!UUID_REGEX.test(workspaceId)) {
+        throw ApiError.badRequest('Invalid workspaceId UUID');
       }
 
       const ws = await workspaceRepo.findById(workspaceId);
@@ -63,10 +68,10 @@ export function createDiagnoseRouter(
           signatureHash: d.signature_hash,
           errorCategory: d.error_category || 'test_assertion',
           flakinessScore: d.flakiness_score ? Number(d.flakiness_score) : 0,
-          rootCauseClues: d.root_cause_clues,
+          rootCauseClues: d.root_cause_clues ? scrubSecrets(d.root_cause_clues) : d.root_cause_clues,
           likelyFlakyTest: d.likely_flaky_test,
-          suggestedNextCheck: d.suggested_next_check,
-          localReproCommand: d.local_repro_command,
+          suggestedNextCheck: d.suggested_next_check ? scrubSecrets(d.suggested_next_check) : d.suggested_next_check,
+          localReproCommand: d.local_repro_command ? scrubSecrets(d.local_repro_command) : d.local_repro_command,
           llmModelUsed: d.llm_model_used,
           promptTokens: d.prompt_tokens,
           completionTokens: d.completion_tokens,

@@ -107,11 +107,16 @@ export class RepositoryRepository {
     return res.rowCount ?? 0;
   }
 
-  async deactivateByGithubRepoId(githubRepoId: number): Promise<boolean> {
-    const res = await this.db.query(
-      'UPDATE repositories SET is_active = FALSE WHERE github_repo_id = $1',
-      [githubRepoId]
-    );
+  async deactivateByGithubRepoId(githubRepoId: number, orgId?: string): Promise<boolean> {
+    const res = orgId
+      ? await this.db.query(
+          'UPDATE repositories SET is_active = FALSE WHERE github_repo_id = $1 AND org_id = $2',
+          [githubRepoId, orgId]
+        )
+      : await this.db.query(
+          'UPDATE repositories SET is_active = FALSE WHERE github_repo_id = $1',
+          [githubRepoId]
+        );
     return (res.rowCount ?? 0) > 0;
   }
 

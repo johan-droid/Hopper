@@ -269,16 +269,21 @@ export async function withTransaction<T>(
   const pool = getDatabasePool();
   const client = await pool.connect();
 
+  let releaseErr: Error | undefined;
   try {
     await client.query('BEGIN');
     const result = await callback(client);
     await client.query('COMMIT');
     return result;
   } catch (err) {
-    await client.query('ROLLBACK');
+    try {
+      await client.query('ROLLBACK');
+    } catch (rbErr) {
+      releaseErr = rbErr instanceof Error ? rbErr : new Error(String(rbErr));
+    }
     throw err;
   } finally {
-    client.release();
+    client.release(releaseErr);
   }
 }
 
@@ -302,6 +307,7 @@ export async function withTenantContext<T>(
   const pool = getDatabasePool();
   const client = await pool.connect();
 
+  let releaseErr: Error | undefined;
   try {
     await client.query('BEGIN');
     await client.query('SELECT set_config($1, $2, true)', ['request.jwt.claim.sub', userId.trim()]);
@@ -309,10 +315,14 @@ export async function withTenantContext<T>(
     await client.query('COMMIT');
     return result;
   } catch (err) {
-    await client.query('ROLLBACK');
+    try {
+      await client.query('ROLLBACK');
+    } catch (rbErr) {
+      releaseErr = rbErr instanceof Error ? rbErr : new Error(String(rbErr));
+    }
     throw err;
   } finally {
-    client.release();
+    client.release(releaseErr);
   }
 }
 
@@ -339,6 +349,7 @@ export async function withWorkspaceContext<T>(
   const pool = getDatabasePool();
   const client = await pool.connect();
 
+  let releaseErr: Error | undefined;
   try {
     await client.query('BEGIN');
     await client.query('SELECT set_config($1, $2, true)', ['request.jwt.claim.sub', userId.trim()]);
@@ -347,10 +358,14 @@ export async function withWorkspaceContext<T>(
     await client.query('COMMIT');
     return result;
   } catch (err) {
-    await client.query('ROLLBACK');
+    try {
+      await client.query('ROLLBACK');
+    } catch (rbErr) {
+      releaseErr = rbErr instanceof Error ? rbErr : new Error(String(rbErr));
+    }
     throw err;
   } finally {
-    client.release();
+    client.release(releaseErr);
   }
 }
 

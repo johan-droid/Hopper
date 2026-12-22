@@ -166,6 +166,7 @@ export async function fetchJobLogStream(options: FetchJobLogOptions): Promise<st
   }
 
   try {
+    assertValidRepoFullName(options.repoFullName);
     if (options.workflowRunEvent && options.githubRunId) {
       const jobsUrl = `https://api.github.com/repos/${options.repoFullName}/actions/runs/${options.githubRunId}/jobs?filter=latest&per_page=100`;
       const jobs = await defaultGitHubApiClient.request<{ jobs?: Array<{ id: number; conclusion?: string }> }>(jobsUrl, {
@@ -270,7 +271,9 @@ index 10a2b3c..45d6e7f 100644
   }
 
   try {
-    const url = `https://api.github.com/repos/${options.repoFullName}/commits/${options.commitSha}`;
+    assertValidRepoFullName(options.repoFullName);
+    assertValidGitRef(options.commitSha, 'commitSha');
+    const url = `https://api.github.com/repos/${options.repoFullName}/commits/${encodeURIComponent(options.commitSha)}`;
     const response = await defaultGitHubApiClient.request<string>(url, {
       method: 'GET',
       headers: {
@@ -316,8 +319,15 @@ jobs:
   }
 
   try {
-    // Normalize workflow path
-    let path = options.workflowPathOrName;
+    assertValidRepoFullName(options.repoFullName);
+    if (options.ref) {
+      assertValidGitRef(options.ref, 'ref');
+    }
+    // Normalize workflow path and reject traversal segments
+    let path = options.workflowPathOrName.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (path.includes('..') || path.includes('\0')) {
+      return null;
+    }
     if (!path.startsWith('.github/workflows/')) {
       if (path.endsWith('.yml') || path.endsWith('.yaml')) {
         path = `.github/workflows/${path}`;
@@ -325,9 +335,9 @@ jobs:
         path = `.github/workflows/${path}.yml`;
       }
     }
-
+    const encodedPath = path.split('/').map((seg) => encodeURIComponent(seg)).join('/');
     const refQuery = options.ref ? `?ref=${encodeURIComponent(options.ref)}` : '';
-    const url = `https://api.github.com/repos/${options.repoFullName}/contents/${path}${refQuery}`;
+    const url = `https://api.github.com/repos/${options.repoFullName}/contents/${encodedPath}${refQuery}`;
     const response = await defaultGitHubApiClient.request<string>(url, {
       method: 'GET',
       headers: {
@@ -363,7 +373,9 @@ export async function fetchCommitModifiedFiles(options: FetchCommitFilesOptions)
   }
 
   try {
-    const url = `https://api.github.com/repos/${options.repoFullName}/commits/${options.commitSha}`;
+    assertValidRepoFullName(options.repoFullName);
+    assertValidGitRef(options.commitSha, 'commitSha');
+    const url = `https://api.github.com/repos/${options.repoFullName}/commits/${encodeURIComponent(options.commitSha)}`;
     const response = await defaultGitHubApiClient.request<{ files?: Array<{ filename: string }> }>(url, {
       method: 'GET',
       headers: {
@@ -377,7 +389,22 @@ export async function fetchCommitModifiedFiles(options: FetchCommitFilesOptions)
     const data = response.data;
     return (data.files || []).map((f) => f.filename).slice(0, 50);
   } catch {
-    return ['src/auth/jwt-verifier.ts', 'src/auth/jwt-verifier.spec.ts'];
+    return [];
+  }
+}
+
+const REPO_FULL_NAME_PATTERN = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
+const SAFE_GIT_REF_PATTERN = /^[A-Za-z0-9._/-]{1,200}$/;
+
+function assertValidRepoFullName(repoFullName: string): void {
+  if (!repoFullName || !REPO_FULL_NAME_PATTERN.test(repoFullName) || repoFullName.includes('..')) {
+    throw new PermanentJobError(`Invalid repository full name: ${repoFullName.slice(0, 100)}`);
+  }
+}
+
+function assertValidGitRef(ref: string, fieldName: string): void {
+  if (!ref || !SAFE_GIT_REF_PATTERN.test(ref) || ref.includes('..')) {
+    throw new PermanentJobError(`Invalid ${fieldName}`);
   }
 }
 

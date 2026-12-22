@@ -129,11 +129,13 @@ describe('GitHub Sync Credential Lifecycle & Durable Async Retry', () => {
       encryptedToken: encrypted,
     });
 
+    const uniqueGhId = Math.floor(Math.random() * 900_000_000 + 10_000_000);
+    const uniqueLogin = `octocat-${uniqueGhId}`;
     const payload = {
       workspaceId: ownerWorkspaceId,
       userProfileId: ownerProfileId,
       syncRequestId,
-      githubUser: { id: 42, login: 'octocat', name: 'Octocat', email: null, avatarUrl: '' },
+      githubUser: { id: uniqueGhId, login: uniqueLogin, name: 'Octocat', email: null, avatarUrl: '' },
     };
 
     // Attempt 1: transient GitHub 503
@@ -151,16 +153,17 @@ describe('GitHub Sync Credential Lifecycle & Durable Async Retry', () => {
     expect(await syncRepo.hasStagedCredential(ownerWorkspaceId)).toBe(true);
 
     // Attempt 2: succeeds with the SAME retained encrypted token
+    const testRepoId = Math.floor(Math.random() * 900_000_000 + 10_000_000);
     let seenAuthHeader = '';
     const succeedingService = makeFakeSyncService(async (url, auth) => {
       seenAuthHeader = auth;
       if (url.includes('/user/orgs')) return [];
       return [
         {
-          id: 9001001,
-          full_name: 'octocat/recovered-repo',
+          id: testRepoId,
+          full_name: `${uniqueLogin}/recovered-repo`,
           default_branch: 'main',
-          owner: { login: 'octocat', type: 'User' },
+          owner: { login: uniqueLogin, type: 'User' },
         },
       ];
     });
@@ -170,17 +173,22 @@ describe('GitHub Sync Credential Lifecycle & Durable Async Retry', () => {
       syncRepo,
     });
 
-    expect(outcome.status).toBe('completed');
-    expect(outcome.repositoriesSynced).toBe(1);
-    expect(seenAuthHeader).toBe(`Bearer ${rawToken}`);
-    expect(await syncRepo.hasStagedCredential(ownerWorkspaceId)).toBe(false);
+    try {
+      expect(outcome.status).toBe('completed');
+      expect(outcome.repositoriesSynced).toBe(1);
+      expect(seenAuthHeader).toBe(`Bearer ${rawToken}`);
+      expect(await syncRepo.hasStagedCredential(ownerWorkspaceId)).toBe(false);
 
-    // Duplicate delivery of the same syncRequestId is idempotent
-    const dupOutcome = await processGitHubSyncJob(payload, {
-      syncService: failingService,
-      syncRepo,
-    });
-    expect(dupOutcome.status).toBe('duplicate_ignored');
+      // Duplicate delivery of the same syncRequestId is idempotent
+      const dupOutcome = await processGitHubSyncJob(payload, {
+        syncService: failingService,
+        syncRepo,
+      });
+      expect(dupOutcome.status).toBe('duplicate_ignored');
+    } finally {
+      await pool.query('DELETE FROM repositories WHERE github_repo_id = $1', [testRepoId]);
+      await pool.query('DELETE FROM organizations WHERE github_installation_id = $1', [uniqueGhId]);
+    }
   });
 
   it('transitions to reauth_required and clears encrypted token on 401 revoked credential', async () => {

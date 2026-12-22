@@ -301,7 +301,7 @@ export class PostgresCoordination implements CoordinationBackend {
         isHealthy: false,
         latencyMs: Date.now() - start,
         backend: 'postgres',
-        error: err.message || 'PostgreSQL coordination check failed',
+        error: 'PostgreSQL coordination check failed',
       };
     }
   }

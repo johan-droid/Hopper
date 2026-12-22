@@ -244,7 +244,7 @@ export function createAuthRouter(
         userId: userUuid,
         username: ghUser.login,
         email: ghUser.email || null,
-        emailVerified: Boolean(ghUser.email),
+        emailVerified: Boolean(ghUser.email && ghUser.emailVerified),
         githubUserId: ghUser.id,
         authProvider: 'github',
         fullName: ghUser.name,
@@ -353,7 +353,7 @@ export function createAuthRouter(
         userId: userUuid,
         username: ghUser.login,
         email: ghUser.email || null,
-        emailVerified: Boolean(ghUser.email),
+        emailVerified: Boolean(ghUser.email && ghUser.emailVerified),
         githubUserId: ghUser.id,
         authProvider: 'github',
         fullName: ghUser.name,
@@ -470,7 +470,7 @@ export function createAuthRouter(
         userId: userUuid,
         username: ghUser.login,
         email: ghUser.email || null,
-        emailVerified: Boolean(ghUser.email),
+        emailVerified: Boolean(ghUser.email && ghUser.emailVerified),
         githubUserId: ghUser.id,
         authProvider: 'github',
         fullName: ghUser.name,
@@ -814,6 +814,13 @@ export function createAuthRouter(
             409,
             'SYNC_REAUTH_REQUIRED',
             'GitHub authorization expired or was revoked. Please sign in again.'
+          );
+        }
+        if (existingState.userProfileId !== profile.id) {
+          throw new ApiError(
+            409,
+            'SYNC_REAUTH_REQUIRED',
+            'This workspace sync credential belongs to another member. Sign in with GitHub to authorize synchronization.'
           );
         }
         if (existingState.status === 'queued' || existingState.status === 'syncing') {

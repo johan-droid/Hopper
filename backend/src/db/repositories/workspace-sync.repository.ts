@@ -97,7 +97,10 @@ export class WorkspaceSyncRepository {
          status = 'queued',
          encrypted_github_token = CASE
            WHEN $6::boolean THEN EXCLUDED.encrypted_github_token
-           WHEN $7::boolean AND workspace_sync_states.revoked_at IS NULL THEN workspace_sync_states.encrypted_github_token
+           WHEN $7::boolean
+             AND workspace_sync_states.revoked_at IS NULL
+             AND workspace_sync_states.user_profile_id = EXCLUDED.user_profile_id
+           THEN workspace_sync_states.encrypted_github_token
            ELSE NULL
          END,
          active_sync_request_id = COALESCE(EXCLUDED.active_sync_request_id, workspace_sync_states.active_sync_request_id),

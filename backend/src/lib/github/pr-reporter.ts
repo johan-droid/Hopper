@@ -8,6 +8,7 @@ import { defaultGitHubApiClient } from './api-client.js';
 import { isSyntheticGitHubInstallationToken } from './app-auth.js';
 import { RequestPriority } from './rate-limiter.js';
 import { getDatabaseExecutor, DatabaseExecutor } from '../../db/client.js';
+import { scrubSecrets } from '../parser/secret-scrubber.js';
 
 export const STICKY_COMMENT_MARKER = '<!-- ci-failure-diagnosis-sticky-marker -->';
 export const MAX_PR_COMMENT_CHARS = 60_000;
@@ -156,9 +157,28 @@ function safeGitHubRunUrl(rawUrl: string, repoFullName: string): string {
 }
 
 function safeDashboardUrl(rawUrl: string): string {
+  const allowedHosts = new Set<string>(['hopper.dev']);
+  for (const envUrl of [process.env.FRONTEND_URL, process.env.APP_URL]) {
+    if (!envUrl) continue;
+    try {
+      allowedHosts.add(new URL(envUrl).hostname.toLowerCase());
+    } catch {
+      // Ignore malformed env URL
+    }
+  }
   try {
     const parsed = new URL(rawUrl);
-    if (parsed.protocol === 'https:' && parsed.hostname === 'hopper.dev' && !parsed.username && !parsed.password) {
+    const isHttps = parsed.protocol === 'https:';
+    const isLocalHttp =
+      process.env.NODE_ENV !== 'production' &&
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+    if (
+      (isHttps || isLocalHttp) &&
+      allowedHosts.has(parsed.hostname.toLowerCase()) &&
+      !parsed.username &&
+      !parsed.password
+    ) {
       return parsed.toString();
     }
   } catch {
@@ -300,20 +320,21 @@ export async function upsertPrStickyComment(
     const isRetryable = err.isRetryable ?? false;
     const failureStatus: PublicationStatus = isRetryable ? 'retryable_failure' : 'permanent_failure';
 
+    const scrubbedErr = scrubSecrets(String(err?.message || err));
     await recordPublicationAttempt({
       reportId,
       targetType: 'pr_comment',
       status: failureStatus,
-      errorMessage: err.message,
+      errorMessage: scrubbedErr,
       payload: { repoFullName, prNumber },
     });
 
-    console.warn(`[PrReporter] Failed to upsert sticky PR comment: ${err.message}.`);
+    console.warn(`[PrReporter] Failed to upsert sticky PR comment: ${scrubbedErr}.`);
     return {
       commentId: 0,
       action: 'created',
       status: failureStatus,
-      error: err.message,
+      error: scrubbedErr,
     };
   }
 }
@@ -392,7 +413,7 @@ export async function createGitHubCheckRun(
       start_line: lineNum,
       end_line: lineNum,
       annotation_level: flakinessScore >= 65 ? 'warning' : 'failure',
-      message: `${line.explanation} (Line: ${line.content.trim()})`,
+      message: scrubSecrets(`${line.explanation} (Line: ${line.content.trim()})`),
       title: `Hopper: ${diagnosis.error_category}`,
       raw_details: diagnosis.suggested_next_check,
     });
