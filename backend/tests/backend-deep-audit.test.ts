@@ -32,6 +32,7 @@ import { AiGateway } from '../src/lib/ai/gateway/gateway.js';
 import { verifyDiagnosisGrounding } from '../src/lib/ai/diagnosis/grounding-validator.js';
 import { ToolRegistry } from '../src/lib/ai/gateway/orchestration/tool-registry.js';
 import type { TelemetryRecord } from '../src/lib/ai/gateway/telemetry.js';
+import { AiBudgetController } from '../src/lib/ai/budget-controller.js';
 import {
   renderGitHubPrComment,
   upsertPrStickyComment,
@@ -2006,5 +2007,84 @@ describe('Backend Deep Audit Regression Suite', () => {
     expect(oversized.error).toMatch(/10KB/i);
     const toolNames = registry.getProviderToolDefinitions().map((t) => t.name);
     expect(toolNames.every((n) => n.startsWith('get_'))).toBe(true);
+  });
+
+  it('BE-058/059/060: prevents concurrent budget overspend, clamps negative tokens, reconciles expired reservations, and scrubs metrics/alerts (live PG)', async () => {
+    const randId = Math.floor(Math.random() * 800_000_000 + 100_000_000);
+    const orgRes = await query<{ id: string }>(
+      `INSERT INTO organizations (github_installation_id, github_account_login, github_account_type, plan)
+       VALUES ($1, $2, 'Organization', 'free') RETURNING id`,
+      [randId, `be060-org-${randId}`]
+    );
+    const orgId = orgRes.rows[0].id;
+    const ctrl = new AiBudgetController();
+
+    try {
+      // Nominal cap $0.03 allows EXACTLY 2 x $0.015 reservations; hard limit $0.04.
+      await query(
+        `INSERT INTO ai_budget_ledgers (organization_id, period_start, period_end, budget_limit_usd, nominal_cap_usd)
+         VALUES ($1, date_trunc('month', NOW()), date_trunc('month', NOW()) + INTERVAL '1 month', 0.0400, 0.0300)`,
+        [orgId]
+      );
+
+      const results = await Promise.all(
+        Array.from({ length: 6 }, (_, i) =>
+          ctrl.reserveBudget({
+            organizationId: orgId,
+            idempotencyKey: `be060-race-${randId}-${i}`,
+            provider: 'groq',
+            model: 'openai/gpt-oss-120b',
+          })
+        )
+      );
+      const allowed = results.filter((r) => r.allowed);
+      const rejected = results.filter((r) => !r.allowed);
+      expect(allowed).toHaveLength(2);
+      expect(rejected).toHaveLength(4);
+
+      const ledgerAfterRace = await ctrl.getActiveLedger(orgId);
+      expect(ledgerAfterRace!.reservedSpendUsd).toBeCloseTo(0.03, 4);
+
+      // Negative/NaN tokens clamped to 0 (cannot issue negative spend credits)
+      const resId1 = allowed[0].reservationId!;
+      const cost1 = await ctrl.settleReservation({
+        reservationId: resId1,
+        promptTokens: -1_000_000,
+        completionTokens: Number.NaN,
+      });
+      expect(cost1).toBe(0);
+      // Duplicate settlement is idempotent
+      const cost1Repeat = await ctrl.settleReservation({
+        reservationId: resId1,
+        promptTokens: 5000,
+        completionTokens: 2000,
+      });
+      expect(cost1Repeat).toBe(0);
+
+      // Expire the 2nd pre-flight reservation & reconcile cleanly
+      const resId2 = allowed[1].reservationId!;
+      await query(
+        `UPDATE ai_cost_reservations SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1`,
+        [resId2]
+      );
+      const reconciled = await ctrl.reconcileExpiredReservations();
+      expect(reconciled).toBeGreaterThanOrEqual(1);
+      const ledgerAfterReap = await ctrl.getActiveLedger(orgId);
+      expect(ledgerAfterReap!.reservedSpendUsd).toBeCloseTo(0, 4);
+      expect(ledgerAfterReap!.settledSpendUsd).toBeCloseTo(0, 4);
+    } finally {
+      await query('DELETE FROM ai_cost_reservations WHERE organization_id = $1', [orgId]);
+      await query('DELETE FROM ai_budget_ledgers WHERE organization_id = $1', [orgId]);
+      await query('DELETE FROM organizations WHERE id = $1', [orgId]);
+    }
+
+    // Verify BE-058, BE-059, and cron reconciliation wiring
+    const snapSrc = fs.readFileSync(path.join(process.cwd(), 'src/lib/observability/metrics-snapshot.ts'), 'utf8');
+    const alertSrc = fs.readFileSync(path.join(process.cwd(), 'src/lib/observability/alert-dispatch.ts'), 'utf8');
+    const cronSrc = fs.readFileSync(path.join(process.cwd(), 'src/server/routes/cron.ts'), 'utf8');
+    expect(snapSrc).toContain('scrubSecrets(');
+    expect(alertSrc).toContain('parseCooldownMs');
+    expect(alertSrc).toContain('res.body?.cancel()');
+    expect(cronSrc).toContain('reconcileExpiredReservations');
   });
 });

@@ -12,10 +12,10 @@
 | Check | Command | Result | Evidence |
 |---|---|---|---|
 | Typecheck (Backend + Frontend) | `npm run lint` | **PASS** | Backend `4.5s`, Frontend `1.8s` (`0` errors) |
-| Backend Test Suite (full + new regression suite) | `npm test` | **PASS** | **68/68 test files, 528/528 tests passed** (`33.72s`, `0` failed, `0` skipped) — updated after Phase 11 |
-| New Audit Regression Suite | `backend/tests/backend-deep-audit.test.ts` | **PASS** | **39/39 tests passed** (`428ms`) covering `BE-001`–`BE-010`, `BE-012`, `BE-013`, `BE-015`, `BE-016`, `BE-019`, `BE-020`, `BE-022`, `BE-024`–`BE-057` |
+| Backend Test Suite (full + new regression suite) | `npm test` | **PASS** | **68/68 test files, 529/529 tests passed** (`34.69s`, `0` failed, `0` skipped) — updated after Phase 12 |
+| New Audit Regression Suite | `backend/tests/backend-deep-audit.test.ts` | **PASS** | **40/40 tests passed** (`469ms`) covering `BE-001`–`BE-010`, `BE-012`, `BE-013`, `BE-015`, `BE-016`, `BE-019`, `BE-020`, `BE-022`, `BE-024`–`BE-060` |
 | RLS & Function Privilege Suite | `backend/tests/rls-coverage.test.ts` | **PASS** | All `public` tables RLS-enabled, 0 `anon`/`authenticated` table grants, 0 `PUBLIC`/`anon`/`authenticated` custom function `EXECUTE` grants (**BE-017**, incl. `0034` functions), `hopper_app` writes AI telemetry (**BE-018**), blocks cross-tenant `NULL`-workspace repo insert & privilege self-escalation (**BE-023**) |
-| Backend Production Build | `npm run build:backend` | **PASS** | `dist/` JS (`114ms`) + `.d.ts` (`8703ms`) artifacts generated cleanly |
+| Backend Production Build | `npm run build:backend` | **PASS** | `dist/` JS (`115ms`) + `.d.ts` (`8767ms`) artifacts generated cleanly |
 | 10 MB Log Stream Benchmark | `node` (`dist/index.js`) | **PASS** | `streamLogWithHeadTailBuffer`: **`3.06 ms`**, **`0.57 MB` heap delta**, **`327,745` bytes** retained (**BE-047**) |
 | Migration Idempotency (`0034`) | `psql` (`hopper_db`, applied twice) | **PASS** | Both runs exited `0` with `NOTICE: already exists, skipping` on re-run; `migrations.test.ts` verified `33` transactional migrations |
 | Tenant-Context Pooling Probe | `psql` (`BEGIN` / `COMMIT` / `ROLLBACK`) | **PASS** | `set_config(..., true)` clears both `request.jwt.claim.sub` and `app.current_workspace_id` cleanly |

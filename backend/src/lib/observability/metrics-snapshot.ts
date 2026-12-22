@@ -14,6 +14,7 @@ import { checkDatabaseHealth, getDatabaseExecutor } from '../../db/client.js';
 import { getJobStore } from '../../queue/job-store.js';
 import { getHttpMetrics, HttpMetricsSnapshot } from './http-metrics.js';
 import { getAiGateway } from '../ai/gateway/gateway.js';
+import { scrubSecrets } from '../parser/secret-scrubber.js';
 
 export type AlertSeverity = 'critical' | 'warning';
 
@@ -90,7 +91,10 @@ export async function buildMetricsSnapshot(): Promise<MetricsSnapshot> {
       });
     }
   } catch (error: any) {
-    database = { healthy: false, error: error instanceof Error ? error.message : 'Unknown database health error' };
+    database = {
+      healthy: false,
+      error: scrubSecrets(error instanceof Error ? error.message : 'Unknown database health error').slice(0, 200),
+    };
     alerts.push({
       severity: 'critical',
       code: 'DATABASE_UNREACHABLE',
@@ -158,7 +162,10 @@ export async function buildMetricsSnapshot(): Promise<MetricsSnapshot> {
       });
     }
   } catch (error: any) {
-    queue = { unavailable: true, error: error instanceof Error ? error.message : 'Unknown queue metrics error' };
+    queue = {
+      unavailable: true,
+      error: scrubSecrets(error instanceof Error ? error.message : 'Unknown queue metrics error').slice(0, 200),
+    };
     alerts.push({
       severity: 'warning',
       code: 'QUEUE_METRICS_UNAVAILABLE',
@@ -213,7 +220,10 @@ export async function buildMetricsSnapshot(): Promise<MetricsSnapshot> {
       });
     }
   } catch (error: any) {
-    aiGateway24h = { unavailable: true, error: error instanceof Error ? error.message : 'Unknown AI gateway metrics error' };
+    aiGateway24h = {
+      unavailable: true,
+      error: scrubSecrets(error instanceof Error ? error.message : 'Unknown AI gateway metrics error').slice(0, 200),
+    };
   }
 
   // Budget exhaustion (active ledgers at/over limit) + circuit breaker state.

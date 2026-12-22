@@ -50,9 +50,14 @@ export interface DispatchSummary {
   results: AlertDispatchResult[];
 }
 
+function parseCooldownMs(raw: string | undefined, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
 const COOLDOWN_MS: Record<AlertSeverity, number> = {
-  critical: Number(process.env.ALERT_COOLDOWN_CRITICAL_MS || 5 * 60 * 1000),
-  warning: Number(process.env.ALERT_COOLDOWN_WARNING_MS || 30 * 60 * 1000),
+  critical: parseCooldownMs(process.env.ALERT_COOLDOWN_CRITICAL_MS, 5 * 60 * 1000),
+  warning: parseCooldownMs(process.env.ALERT_COOLDOWN_WARNING_MS, 30 * 60 * 1000),
 };
 
 const MAX_ATTEMPTS = 3;
@@ -122,6 +127,11 @@ async function sendWithRetry(
         redirect: 'error',
       });
       if (res.ok) return;
+      try {
+        await res.body?.cancel();
+      } catch {
+        // best effort: release socket before retrying
+      }
       lastError = `webhook responded ${res.status}`;
     } catch (error: any) {
       lastError = error instanceof Error ? error.message : String(error);

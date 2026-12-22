@@ -480,3 +480,25 @@ flowchart LR
 - **Evidence grounding:** `verifyDiagnosisGrounding()` rejects empty/whitespace-only and `<6`-char punctuation matches (**BE-056**), dropping unverified outputs to `low` confidence (`<= 20`).
 - **Cost & resource bounds:** `AI_MAX_RETRIES` capped `0..5`, `AI_MAX_CONCURRENT_REQUESTS` `1..100`, request timeout `<= 120s`, overall deadline `<= 300s` (**BE-055**); `QuotaManager` reconciles reservations in `finally` on every exit path.
 - **Zero live provider calls in CI:** All Phase 11 tests run offline with deterministic mocks (`fetchImpl`).
+
+---
+
+## 19. Phase 12 — Resource Governance & Operational Reliability Report
+
+### Part A — AI Budget & Resource Governance
+- **Atomic reservation & concurrency control:** `AiBudgetController.reserveBudget()` locks the active `ai_budget_ledgers` row via `FOR UPDATE`, preventing concurrent over-admission. Live PostgreSQL 6-way concurrent race (`$0.03` nominal / `$0.04` hard cap) admitted exact `2` reservations and rejected `4`.
+- **Settlement integrity (`BE-060`):** `settleReservation()` clamps `promptTokens`, `completionTokens`, `cacheWriteTokens`, `cacheReadTokens` non-negative (`Number.isFinite(n) && n > 0`) and `latencyMs >= 0`; duplicate settlement is idempotent.
+- **Expired reservation recovery (`BE-060`):** Previously `reconcileExpiredReservations()` had zero callers in `backend/src/`. Now wired best-effort into `POST /api/cron/queue-drain` returning `budgetReconciled`, reclaiming crashed pre-flight holds on every 15-minute cron cycle without blocking queue draining.
+
+### Part B — Observability & Alerting
+- **Protected metrics endpoint:** `GET /api/metrics` fails closed (`503` without `METRICS_TOKEN`/`CRON_SECRET`, `401` on invalid bearer). `buildMetricsSnapshot()` is the single source of truth shared with `dispatchOperationalAlerts()`.
+- **Secret redaction (`BE-058`):** `database.error`, `queue.error`, and `aiGateway24h.error` now pass through `scrubSecrets(...).slice(0, 200)`.
+- **Alert dispatch resilience (`BE-059`):** `COOLDOWN_MS` validated via `parseCooldownMs()` (`finite >= 0`); non-OK retry responses cancel `res.body` before retrying; `hopper_alert_state` (`0023`) enforces dedupe/cooldown/warning→critical escalation without recursive alert loops; SSRF-guarded (`assertSafeOutboundUrl`); `last_error` sanitized prior to persistence.
+- **Non-blocking observability:** Telemetry, alert dispatch, and budget reconciliation run inside best-effort guards so observability failures never crash request handling or queue draining.
+- **No paid monitoring dependencies:** Built entirely on PostgreSQL tables, structured JSON logs with `x-request-id`, and optional webhook delivery (`ALERT_WEBHOOK_URL` / `DISCORD_WEBHOOK_URL`).
+
+### Part C — Operations & Runbooks
+- **Disaster recovery (`docs/operations/DISASTER_RECOVERY.md`):** Local staging-grade `pg_dump -Fc` / `pg_restore` drill verified (`217 ms` dump, `555 ms` restore, all RLS/indexes/constraints intact). Production Supabase PITR remains **UNVERIFIED / BLOCKED** on operator credentials.
+- **Retention & cleanup:** Bounded 90-day pruning via `hopper_prune_operational_records` and `hopper_prune_extended_records` invoked in `POST /api/cron/queue-drain` (24h queue coordination pruning also wired).
+- **Credential rotation (`docs/security/CREDENTIAL_ROTATION_RUNBOOK.md`):** `SEC-003` code guard blocks retired `0008` baseline password in production; Staging/Production operator execution of `backend/scripts/rotate-runtime-role.mjs` remains an open gate.
+- **Runbook drift noted:** `docs/operations/OPERATIONAL_RUNBOOK.md` still references migration range `0001`–`0021` and `54 files / 385 tests` (current branch: `0001`–`0034`, `68 files / 529 tests`). Also note `ALERT_WEBHOOK_URL`/`DISCORD_WEBHOOK_URL` is not configured in local env; production channel verification is a staging gate.

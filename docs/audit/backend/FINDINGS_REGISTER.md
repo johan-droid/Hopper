@@ -360,6 +360,24 @@ All findings are derived from direct source inspection with exact file and line 
 - **Remediation:** Added best-effort `await response.body?.cancel()` before retry sleep and deadline exit in `provider-runner.ts`; aligned `get_flakiness_statistics` description with additive heuristic (`2–99`).
 - **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-057/058`).
 
+### BE-058 — Medium (Phase 12): Unscrubbed Error Messages in `metrics-snapshot.ts`
+- **Files & Lines:** `backend/src/lib/observability/metrics-snapshot.ts:91-97,162-168,220-226`
+- **Evidence:** Catch handlers for `database.error`, `queue.error`, and `aiGateway24h.error` returned raw `error.message` without calling `scrubSecrets()`, risking credential or connection-URI leakage through `/api/metrics` and alert evaluations.
+- **Remediation:** Applied `scrubSecrets(...).slice(0, 200)` across all three error paths.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-058/059/060`).
+
+### BE-059 — Medium (Phase 12): Uncancelled Error Bodies & Unbounded `COOLDOWN_MS` in `alert-dispatch.ts`
+- **Files & Lines:** `backend/src/lib/observability/alert-dispatch.ts:53-61,127-136`
+- **Evidence:** `COOLDOWN_MS` parsed `ALERT_COOLDOWN_CRITICAL_MS`/`ALERT_COOLDOWN_WARNING_MS` with bare `Number(...)` (accepting `NaN` or negative values), and `sendWithRetry()` did not cancel `!res.ok` response bodies before retrying.
+- **Remediation:** Added `parseCooldownMs()` (`Number.isFinite(n) && n >= 0`) and best-effort `await res.body?.cancel()` before retry sleep on non-OK HTTP responses.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-058/059/060`).
+
+### BE-060 — High (Phase 12): Negative/NaN Token Credit Bypass & Orphaned `reconcileExpiredReservations()`
+- **Files & Lines:** `backend/src/lib/ai/budget-controller.ts:468-480`, `backend/src/server/routes/cron.ts:46-52,73`
+- **Evidence:** `AiBudgetController.settleReservation()` rounded `promptTokens`, `completionTokens`, `cacheWriteTokens`, `cacheReadTokens`, and `latencyMs` without clamping negative or non-finite values (allowing negative token counts to credit spend back into `ai_budget_ledgers`). Additionally, `reconcileExpiredReservations()` had **zero callers** anywhere in `backend/src/`, meaning crashed pre-flight reservations held `reserved_spend_usd` indefinitely.
+- **Remediation:** Added `safeTokens()` (`Number.isFinite(n) && n > 0 ? Math.round(n) : 0`) and clamped `latencyMs >= 0` in `settleReservation()`, and wired best-effort `new AiBudgetController().reconcileExpiredReservations()` into `POST /api/cron/queue-drain` returning `budgetReconciled`.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-058/059/060`, live PG: 6-way concurrent race yields `2` allowed / `4` rejected, negative/NaN tokens clamp to `0`, duplicate settle idempotent, expired reservation reconciled).
+
 ---
 
 ## Deferred / Informational Findings (Documented, Not Modified)

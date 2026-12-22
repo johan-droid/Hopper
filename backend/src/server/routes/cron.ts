@@ -5,6 +5,7 @@ import { getJobStore } from '../../queue/job-store.js';
 import { pruneCoordination } from '../../queue/coordination.js';
 import { pruneExtendedRecords, pruneOperationalTelemetry } from '../../lib/telemetry/event-recorder.js';
 import { dispatchOperationalAlerts } from '../../lib/observability/alert-dispatch.js';
+import { AiBudgetController } from '../../lib/ai/budget-controller.js';
 import { scrubSecrets } from '../../lib/parser/secret-scrubber.js';
 
 function isValidBearerToken(headerValue: string, expectedSecret: string): boolean {
@@ -42,6 +43,12 @@ export function createCronRouter(): Router {
       const pruned = await pruneCoordination(24);
       const retentionPruned = await pruneOperationalTelemetry(90);
       const extendedRetentionPruned = await pruneExtendedRecords(90);
+      let budgetReconciled = 0;
+      try {
+        budgetReconciled = await new AiBudgetController().reconcileExpiredReservations();
+      } catch {
+        // Best-effort in offline/mock environments; never blocks queue draining.
+      }
       const metrics = await store.metrics();
       const deadLetters = await store.deadLetterCount();
 
@@ -63,6 +70,7 @@ export function createCronRouter(): Router {
         pruned,
         retentionPruned,
         extendedRetentionPruned,
+        budgetReconciled,
         metrics,
         deadLetters,
         alertDispatch,

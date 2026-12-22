@@ -465,12 +465,19 @@ export class AiBudgetController {
       const pricing = PRICING_REGISTRY[reservation.model] || PRICING_REGISTRY['claude-3-5-haiku-20241022'];
       const reservedAmount = parseFloat(reservation.total_reserved_usd);
 
-      // Calculate exact actual cost
-      const inputTokens = Math.round(params.promptTokens);
-      const outputTokens = Math.round(params.completionTokens);
-      const cacheWriteTokens = Math.round(params.cacheWriteTokens || 0);
-      const cacheReadTokens = Math.round(params.cacheReadTokens || 0);
-      const roundedLatencyMs = params.latencyMs != null ? Math.round(params.latencyMs) : null;
+      // Calculate exact actual cost (clamp token counts non-negative to block negative spend credits)
+      const safeTokens = (val: unknown): number => {
+        const n = Number(val);
+        return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+      };
+      const inputTokens = safeTokens(params.promptTokens);
+      const outputTokens = safeTokens(params.completionTokens);
+      const cacheWriteTokens = safeTokens(params.cacheWriteTokens);
+      const cacheReadTokens = safeTokens(params.cacheReadTokens);
+      const roundedLatencyMs =
+        params.latencyMs != null && Number.isFinite(params.latencyMs)
+          ? Math.max(0, Math.round(params.latencyMs))
+          : null;
 
       let actualCost = 0;
       if (reservation.provider === 'mock') {
