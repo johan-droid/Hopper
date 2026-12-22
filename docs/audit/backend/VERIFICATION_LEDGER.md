@@ -48,3 +48,4 @@
 - Frontend production build (`npm run build:frontend`) and Playwright browser E2E (`frontend/e2e/`) were not re-run since zero frontend source files were modified on this branch.
 - Live GitHub App integration (real private key token minting, public webhook delivery, real PR comment/check-run API calls) was not executed; Phase 07 verified all failure and lifecycle paths offline via test seams and realistic fixtures.
 - Full CI run on GitHub Actions has not been triggered yet (changes are committed on local branch `audit/backend-deep-inspection`, not pushed to `main` per audit rule #15).
+- See [FINAL_VERIFICATION_LEDGER.md](./FINAL_VERIFICATION_LEDGER.md) for the complete Phase 13 verification ladder (`npm audit`, `test:frontend`, `test:local`, `test:smoke`, prod-parity smoke test, and `build:frontend`).

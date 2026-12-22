@@ -3,38 +3,72 @@
 **Repository:** `https://github.com/johan-droid/Hopper.git`  
 **Audit Branch:** `audit/backend-deep-inspection` (branched from `main` at `f4d3796`)  
 **Date:** 2026-12-22  
-**Architecture Preserved:** Express 4 + TypeScript, PostgreSQL 16 + `pgvector` durable outbox, Vercel deployment. No Redis, BullMQ, Cloudflare, or billing dependencies introduced.
+**Architecture Preserved:** Express 4 + TypeScript (Docker container on Vercel), PostgreSQL 16 + `pgvector` durable outbox, Next.js 16 frontend. Zero Redis, BullMQ, Cloudflare, or billing dependencies introduced.
+
+---
+
+## Final Verdict
+
+> **VERDICT: `READY FOR STAGING` (`CONDITIONAL GO` for production — NOT yet `PRODUCTION READY`)**
+
+Hopper's backend is **architecturally sound, thoroughly hardened, and green across every local/offline verification gate** (`0` production dependency vulnerabilities, `68/68` backend test files / `529/529` tests, `15/15` frontend test files / `116/116` tests, `48/48` orchestrator tests, clean backend & frontend production builds, and local production-parity smoke tests).
+
+It is **not** marked `PRODUCTION READY` solely from local verification because the following live/staging gates have not been executed:
+1. **Runtime DB role / tenant RLS wiring (`BE-018`, High — partially mitigated):** Decide whether production `DATABASE_URL` connects as `hopper_app` with `withTenantContext()`/`withWorkspaceContext()` wired through Express (and add `organizations` write policy under `FORCE RLS`).
+2. **Production credential rotation (`SEC-003`):** Authorized operator execution of `backend/scripts/rotate-runtime-role.mjs` on Staging and Production Supabase (`validateRuntimeConfig()` already blocks the retired `0008` credential in production).
+3. **Production Supabase PITR & backups:** Confirm PITR is enabled and execute one authorized staging restore drill (`docs/operations/DISASTER_RECOVERY.md`).
+4. **Live external integrations:** Real GitHub App private-key auth, live webhook delivery, sticky PR comment/Check Run API calls, Groq/NVIDIA NIM live inference, and `ALERT_WEBHOOK_URL` delivery on Vercel staging.
+5. **Production environment checklist:** Ensure `FRONTEND_URL`, `GITHUB_APP_PRIVATE_KEY`, `HOPPER_ENCRYPTION_KEY`, `CORS_ALLOWED_ORIGINS`, `CRON_SECRET`, `METRICS_TOKEN`, and `AUTO_MIGRATE=false` are set on the Vercel backend container (keep `DIRECT_URL` off runtime services).
 
 ---
 
 ## Executive Summary
 
-A source-level, execution-path inspection of the Hopper backend uncovered **59 confirmed defects** (**1 Critical**, **13 High**, **28 Medium**, **1 Low/Medium**, **16 Low**) across Phases 01–03, 05–12 plus **21 open deferred/informational items** (`BE-INFO-04` closed by `BE-047`, `BE-INFO-06` closed by `BE-034`; `BE-INFO-20`–`BE-INFO-23` added). **58** confirmed defects are fully remediated and **1** (`BE-018`) is partially mitigated (system telemetry tables fixed; tenant-context RLS wiring tracked as architectural follow-up). All fixes are covered by regression tests (`backend/tests/backend-deep-audit.test.ts`, `backend/tests/rls-coverage.test.ts`, `backend/tests/migrations.test.ts`, `backend/tests/ai-gateway-hardening.test.ts`, `backend/tests/ai-provider-reliability.test.ts`, `backend/tests/alert-dispatch.test.ts` + full existing suite).
-
-Historical migration files `0001`–`0033` were left untouched; Phase 05 added `0033_tenant_rls_hardening.sql` and Phase 08 added `0034_queue_processed_events_lease_and_recovery.sql` (forward-only, idempotent). No new npm dependencies were added.
-
----
-
-## Subsystem Verdicts
-
-| Subsystem | Verdict | Key Findings |
-|---|---|---|
-| **Authentication & OAuth** (`middleware/auth.ts`, `routes/auth.ts`, `lib/github/user-auth.ts`) | **CONDITIONAL PASS** | Fixed **BE-002**, **BE-004**, **BE-005**. Deferred **BE-INFO-02** (`user_metadata.provider_id` Supabase config check) & **BE-INFO-10**. |
-| **Platform & Tenant Authorization** (`role-guards.ts`, `tenant-access.ts`, `rbac.ts`, `workspaces.ts`, `organizations.ts`, `repositories.ts`, `0033`) | **CONDITIONAL PASS** | Fixed **BE-001**, **BE-003**, **BE-023** (`repositories` `NULL`-workspace RLS bypass & `user_profiles` privilege self-escalation trigger), **BE-024** (atomic advisory-locked member mutations), **BE-025** (CAS `repoRepo.linkWorkspace` + leaf propagation), **BE-026** (worker membership re-check), **BE-027** (`org_login` join scoping), and **BE-028** (`UUID_REGEX` in `rbac.ts`, null profile guards, `'member'` read role, repo-scoped signature lookup). Tenant `withTenantContext` wiring remains deferred under **BE-018**. |
-| **Webhooks & Cron Ingress** (`routes/webhooks.ts`, `routes/cron.ts`, `queue/coordination.ts`) | **PASS** | HMAC-SHA256 verified over raw body; durable delivery state machine with lease fencing; `CRON_SECRET` via `timingSafeEqual`. Fixed **BE-031** (scrubbed cron/webhook error logs & JSON + eliminated duplicate prod org lookup) and **BE-036** (strict positive-int IDs & required `workflow_job.id` in prod `422` guard). Noted **BE-INFO-07**, **BE-INFO-19**, **BE-INFO-20**. |
-| **Durable Queue & Workers** (`queue/*`, `workers/*`, `routes/cron.ts`, `0010`, `0029`, `0034`) | **PASS** | At-least-once PostgreSQL outbox (`FOR UPDATE SKIP LOCKED`) with idempotent side effects. Fixed **BE-006**, **BE-033**, **BE-038**, **BE-039** (`in_flight` vs. `completed` `hopper_processed_events` lease & reap recovery in `0034`), **BE-040** (single-statement atomic CTE `fail()` + DLQ insert + `scrubSecrets()`), **BE-041** (lease-loss log, fenced `processQueuedJob`, UUID cron `workerId`, clamped `QUEUE_DRAIN_BATCH`/`maxAttempts`), **BE-042** (atomic `requeueDeadLetter()`, clamped `WORKER_CONCURRENCY`, scrubbed worker errors), **BE-043** (expired `renewLease()` block), and **BE-044** (scrubbed coordination logs, `InMemoryJobStore` per-queue idempotency & reaped `lastError`). Noted **BE-INFO-08**, **BE-INFO-21**. |
-| **GitHub Integration & Log Pipeline** (`app-auth.ts`, `api-client.ts`, `rate-limiter.ts`, `log-fetcher.ts`, `pr-reporter.ts`, `sync-service.ts`, `lib/parser/*`, `engine/normalization/*`) | **PASS** | Fixed **BE-003**, **BE-007**, **BE-009**, **BE-010**, **BE-033**–**BE-038**, **BE-045** (truncated PEM + Groq/NVIDIA/npm/Cookie redaction), **BE-046** (OSC/NUL/bidi/CR strip, tail-reserved exit summary, Cargo/Playwright detection), **BE-047** (chunked `Uint8Array.set()` ring buffer: **10 MB in 3.06 ms, 0.57 MB heap delta**, closing **BE-INFO-04**), **BE-048** (accurate `scrubbedSecretCount`), and **BE-049** (`tool-registry.ts` `</untrusted_ci_log>` tag strip + `scrubSecrets()`). Noted **BE-INFO-20**, **BE-INFO-22**. |
-| **SSRF & Crypto Controls** (`ssrf-guard.ts`, `credential-crypto.ts`, `session-revocation.ts`) | **CONDITIONAL PASS** | Fixed **BE-009** (IPv6 transition ranges, trailing dots, prod loopback). Deferred **BE-INFO-01** (DNS rebinding pinning via `undici`) & **BE-INFO-05**. |
-| **Database Layer & Migrations** (`db/client.ts`, `db/migrator.ts`, repositories, `0001`–`0032`) | **CONDITIONAL PASS** | Fixed **BE-011**, **BE-017** (`PUBLIC:EXECUTE` revoked on all custom functions + default privileges locked), **BE-019** (fail-fast `HOPPER_APP_PASSWORD` check & fail-closed `PASSWORD NULL` on migration failure), **BE-020** (`FOR UPDATE` lock on attachment cap), **BE-021** (7 hot FK/lookup indexes added, 2 duplicate indexes dropped), and **BE-022** (non-finite embedding guard). Partially mitigated **BE-018** (`ai_gateway_requests`/`ai_circuit_breakers` runtime write policies added; tenant-table `withTenantContext` wiring deferred). Documented **BE-INFO-13**–**BE-INFO-18**. |
-| **Feedback, Security Disclosures & Notifications** (`feedback.ts`, `admin-feedback.ts`, `security-reports.ts`, `admin-security-reports.ts`, `notifications.ts`, `attachment-validator.ts`) | **PASS** | Magic-byte binary validation, AES-256-GCM at rest with `503` fail-closed when unconfigured, strict role separation after **BE-001**. Noted **BE-INFO-09**. |
-| **AI Gateway & Agent Orchestration** (`lib/ai/gateway/*`, `lib/ai/diagnosis/*`, `engine/diagnosis/*`, `lib/ai/budget-controller.ts`) | **PASS** | Fixed **BE-049** (`tool-registry.ts` tag strip + scrub), **BE-055** (hard upper caps on `AI_MAX_RETRIES` `0..5`, concurrency `1..100`, timeouts `120s`/`300s`), **BE-056** (whitespace & <6-char punctuation grounding false positives), **BE-057** (`provider-runner.ts` transient retry body cancel + accurate heuristic tool description), and **BE-060** (non-negative token clamping in `settleReservation()` + cron wiring for `reconcileExpiredReservations()`). 6-way concurrent budget race test passed cleanly (`2` allowed / `4` rejected). |
-| **Observability, Telemetry & Core APIs** (`telemetry.ts`, `metrics.ts`, `metrics-snapshot.ts`, `alert-dispatch.ts`, `diagnose.ts`, `failures.ts`, `signatures.ts`, `dashboard.ts`, `fingerprinter.ts`, `flakiness-engine.ts`, `embeddings.ts`, `intelligence.engine.ts`) | **PASS** | Fixed **BE-008**, **BE-011**, **BE-027**, **BE-029**, **BE-030**, **BE-032**, **BE-050**, **BE-051**, **BE-053**, **BE-054**, **BE-058** (`scrubSecrets()` on `metrics-snapshot.ts` error paths), and **BE-059** (`parseCooldownMs()` + `!res.ok` response body cancellation in `alert-dispatch.ts`). Noted **BE-INFO-19**, **BE-INFO-23** (`modelType: 'heuristic'`, not calibrated Bayesian posterior). |
+Across **Phases 01–03 and 05–13** on `audit/backend-deep-inspection`, direct source inspection and execution-path tracing uncovered:
+- **59 confirmed code/schema defects:** **1 Critical**, **13 High**, **28 Medium**, **1 Low/Medium**, **16 Low**
+  - **58 fixed & verified** with targeted regression tests
+  - **1 partially mitigated (`BE-018`, High):** AI system telemetry write policies added in `0032`; tenant-table RLS kept strict pending `withTenantContext` wiring
+- **21 open deferred / informational items** (`BE-INFO-01`–`03`, `05`, `07`–`23`; `BE-INFO-04` closed by `BE-047`, `BE-INFO-06` closed by `BE-034`) + **4 Phase 13 deployment observations** (`Dockerfile` root user, `.env.example` `FRONTEND_URL`/`AUTO_MIGRATE` drift, CI `audit/**` trigger, single `*/15` cron schedule)
+- **3 forward-only, idempotent SQL migrations added:** `0032_database_hardening_and_indexes.sql`, `0033_tenant_rls_hardening.sql`, `0034_queue_processed_events_lease_and_recovery.sql` (**historical `0001`–`0031` untouched**)
+- **0 new npm dependencies added**; `npm audit --omit=dev --audit-level=high` reports **`0` vulnerabilities**
 
 ---
 
-## Documents in This Audit Package
+## Phase-by-Phase Verdict Matrix
 
-- [FINDINGS_REGISTER.md](./FINDINGS_REGISTER.md) — Exact file/line evidence, reproduction steps, root causes, and remediations.
-- [REMEDIATION_TRACKER.md](./REMEDIATION_TRACKER.md) — Status table for every finding and deferred item.
-- [ARCHITECTURE_MAP.md](./ARCHITECTURE_MAP.md) — Verified middleware pipeline, router auth matrix, and trust boundaries.
-- [VERIFICATION_LEDGER.md](./VERIFICATION_LEDGER.md) — Exact test, typecheck, and build verification output.
+| Phase | Scope | Commit | Findings (Fixed / Partial / Info) | Verdict |
+|---|---|---|---|---|
+| **Baseline** | Initial deep inspection (`BE-001`–`BE-011`) | `9676d7d` | 11 fixed (`BE-001` Critical) | **PASS** |
+| **Phase 01** | Complete Backend Discovery | `2d748f6` | Inventory, route-to-DB map, baseline | **PASS** |
+| **Phase 02** | Express Server & Middleware | `6cdb8c7` | `BE-012`–`BE-016` fixed; `BE-INFO-11`, `12` | **PASS** |
+| **Phase 03** | Database Engineering & Migrations (`0001`–`0032`) | `8a4cd9b` | `BE-017`, `019`–`022` fixed; `BE-018` partial; `BE-INFO-13`–`18` | **CONDITIONAL PASS** |
+| **Phase 05** | Multi-Tenant Security & Authorization (`0033`) | `3b27d15` | `BE-023`–`BE-028` fixed (`BE-018` deferred) | **CONDITIONAL PASS** |
+| **Phase 06** | Complete Backend API Audit | `be159f4` | `BE-029`–`BE-032` fixed; `BE-INFO-19` | **PASS** |
+| **Phase 07** | GitHub Integration & Webhook Reliability | `4dc77cd` | `BE-033`–`BE-038` fixed (closes `BE-INFO-06`); `BE-INFO-20` | **PASS** |
+| **Phase 08** | Durable Queue & Worker Engineering (`0034`) | `12dcc6b` | `BE-039`–`BE-044` fixed; `BE-INFO-21` | **PASS** |
+| **Phase 09** | CI Log Ingestion & Parser Audit | `19965c8` | `BE-045`–`BE-049` fixed (closes `BE-INFO-04`); `BE-INFO-22` | **PASS** |
+| **Phase 10** | Failure Signature & Flakiness Engine | `0b8e6d1` | `BE-050`, `051`, `053`, `054` fixed (`BE-052` math test); `BE-INFO-23` | **PASS** |
+| **Phase 11** | AI Gateway & Agent Orchestration | `4aeec3a` | `BE-055`–`BE-057` fixed | **PASS** |
+| **Phase 12** | Resource Governance & Operational Reliability | `23a7234` | `BE-058`–`BE-060` fixed (6-way PG budget race green) | **PASS** |
+| **Phase 13** | Deployment Engineering & Final Assurance | *(this commit)* | 4 deployment notes documented; full ladder green; `0` audit vulns | **READY FOR STAGING (`CONDITIONAL GO`)** |
+
+*(Phase 04 was intentionally consolidated across Phases 02, 05, and 06 per the audit sequence.)*
+
+---
+
+## Final Deliverable Index
+
+### Final Phase 13 Reports
+1. [MASTER_BACKEND_AUDIT.md](./MASTER_BACKEND_AUDIT.md) — Executive summary, phase verdicts, final verdict.
+2. [FINAL_SECURITY_ASSESSMENT.md](./FINAL_SECURITY_ASSESSMENT.md) — Consolidated security posture across auth, RBAC, RLS, SSRF, webhooks, log scrubbing, prompt injection, and supply chain.
+3. [DATABASE_AND_MIGRATION_REPORT.md](./DATABASE_AND_MIGRATION_REPORT.md) — PostgreSQL 16 + `pgvector`, migrations `0001`–`0034`, RLS/ACL posture, and recovery drills.
+4. [BACKEND_RELIABILITY_REPORT.md](./BACKEND_RELIABILITY_REPORT.md) — HTTP lifecycle, GitHub integration, durable queue recovery, streaming parser, AI gateway, budget race, and alerting.
+5. [REMEDIATION_SUMMARY.md](./REMEDIATION_SUMMARY.md) — Consolidated register of `BE-001`–`BE-060` with commits and test coverage.
+6. [REMAINING_RISKS.md](./REMAINING_RISKS.md) — Open defects, deferred informational items, deployment notes, and staging/production gates.
+7. [FINAL_VERIFICATION_LEDGER.md](./FINAL_VERIFICATION_LEDGER.md) — Exact Phase 13 verification ladder outputs and unexecuted live checks.
+
+### Detailed Audit Artifacts (Maintained Throughout Phases 01–12)
+- [FINDINGS_REGISTER.md](./FINDINGS_REGISTER.md) — Line-level evidence, reproduction steps, root causes, and remediations.
+- [REMEDIATION_TRACKER.md](./REMEDIATION_TRACKER.md) — Tracking table for every `BE-*` and `BE-INFO-*` item.
+- [ARCHITECTURE_MAP.md](./ARCHITECTURE_MAP.md) — Verified middleware pipeline, endpoint matrix, diagrams, and phase subsystem reports.
+- [VERIFICATION_LEDGER.md](./VERIFICATION_LEDGER.md) — Rolling verification history from Phases 01–12.
