@@ -12,10 +12,10 @@
 | Check | Command | Result | Evidence |
 |---|---|---|---|
 | Typecheck (Backend + Frontend) | `npm run lint` | **PASS** | Backend `4.5s`, Frontend `1.9s` (`0` errors) |
-| Backend Test Suite (full + new regression suite) | `npm test` | **PASS** | **68/68 test files, 508/508 tests passed** (`33.30s`, `0` failed, `0` skipped) — updated after Phase 06 |
-| New Audit Regression Suite | `backend/tests/backend-deep-audit.test.ts` | **PASS** | 19/19 tests covering `BE-001`–`BE-010`, `BE-012`, `BE-013`, `BE-015`, `BE-016`, `BE-019`, `BE-020`, `BE-022`, `BE-024`–`BE-032` |
+| Backend Test Suite (full + new regression suite) | `npm test` | **PASS** | **68/68 test files, 514/514 tests passed** (`33.09s`, `0` failed, `0` skipped) — updated after Phase 07 |
+| New Audit Regression Suite | `backend/tests/backend-deep-audit.test.ts` | **PASS** | **25/25 tests passed** (`259ms`) covering `BE-001`–`BE-010`, `BE-012`, `BE-013`, `BE-015`, `BE-016`, `BE-019`, `BE-020`, `BE-022`, `BE-024`–`BE-038` |
 | RLS & Function Privilege Suite | `backend/tests/rls-coverage.test.ts` | **PASS** | All `public` tables RLS-enabled, 0 `anon`/`authenticated` table grants, 0 `PUBLIC`/`anon`/`authenticated` custom function `EXECUTE` grants (**BE-017**), `hopper_app` writes AI telemetry (**BE-018**), blocks cross-tenant `NULL`-workspace repo insert & privilege self-escalation (**BE-023**) |
-| Backend Production Build | `npm run build:backend` | **PASS** | `dist/` JS (`114ms`) + `.d.ts` (`9026ms`) artifacts generated cleanly |
+| Backend Production Build | `npm run build:backend` | **PASS** | `dist/` JS (`114ms`) + `.d.ts` (`8364ms`) artifacts generated cleanly |
 | Tenant-Context Pooling Probe | `psql` (`BEGIN` / `COMMIT` / `ROLLBACK`) | **PASS** | `set_config(..., true)` clears both `request.jwt.claim.sub` and `app.current_workspace_id` cleanly |
 | Historical Migration Integrity | `git diff -- backend/supabase/migrations/00[0-2]* backend/supabase/migrations/003[0-2]*` | **PASS** | Empty diff; only forward-only `0033_tenant_rls_hardening.sql` added in Phase 05 |
 | Frontend Unit Tests | `npm run test:frontend` | **PASS** | **15/15 test files, 116/116 tests passed** (`1.13s`, unchanged frontend) |
@@ -37,10 +37,12 @@
   2. Initial `BE-011` `checkQueueHealth()` returned a static string that broke `queue-lifecycle.test.ts` exact message assertion — updated to return `scrubSecrets(err.message).slice(0, 200)` preserving both safety and contract.
   3. Initial `db/client.ts` edit leaked clients on the happy path — immediately caught on diff inspection and fixed with `try / catch / finally { client.release(releaseErr); }`.
   4. `github-sync-lifecycle.test.ts` collided with a stale local `octocat` row (`installation_id = 42`), proving `BE-003` blocks cross-tenant writes on real PostgreSQL — updated test to generate isolated IDs and clean up in `finally` with zero weakened assertions.
+  5. Phase 07 `BE-036` regression test caught an additional `TypeError` crash when `repositories_added` / `repositories_removed` contained `null` entries during audit-event mapping in `sync-service.ts` — fixed by recording only validated `acceptedRepos`/`acceptedRemoved` entries and verified with regression assertions.
 
 ---
 
 ## Not Executed in This Audit Pass
 
 - Frontend production build (`npm run build:frontend`) and Playwright browser E2E (`frontend/e2e/`) were not re-run since zero frontend source files were modified on this branch.
+- Live GitHub App integration (real private key token minting, public webhook delivery, real PR comment/check-run API calls) was not executed; Phase 07 verified all failure and lifecycle paths offline via test seams and realistic fixtures.
 - Full CI run on GitHub Actions has not been triggered yet (changes are committed on local branch `audit/backend-deep-inspection`, not pushed to `main` per audit rule #15).

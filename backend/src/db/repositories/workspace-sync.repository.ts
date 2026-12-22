@@ -144,6 +144,7 @@ export class WorkspaceSyncRepository {
     revokedAt: string | null;
     status: WorkspaceSyncStatus;
   } | null> {
+    // BE-033: Fence against stale queued sync jobs overwriting a newer active_sync_request_id.
     const res = await this.executor.query<{
       encrypted_github_token: string | null;
       user_profile_id: string;
@@ -159,6 +160,7 @@ export class WorkspaceSyncRepository {
            last_error = NULL,
            updated_at = NOW()
        WHERE workspace_id = $1
+         AND ($2::text IS NULL OR active_sync_request_id IS NULL OR active_sync_request_id = $2::text)
        RETURNING encrypted_github_token, user_profile_id, active_sync_request_id, revoked_at, status`,
       [workspaceId, syncRequestId ?? null]
     );
@@ -185,17 +187,15 @@ export class WorkspaceSyncRepository {
     await this.executor.query(
       `UPDATE workspace_sync_states
        SET status = 'completed',
-           encrypted_github_token = CASE
-             WHEN $4::text IS NULL OR active_sync_request_id IS NOT DISTINCT FROM $4::text THEN NULL
-             ELSE encrypted_github_token
-           END,
+           encrypted_github_token = NULL,
            organizations_synced = $2,
            repositories_synced = $3,
            retryable = false,
            last_error = NULL,
            completed_at = NOW(),
            updated_at = NOW()
-       WHERE workspace_id = $1`,
+       WHERE workspace_id = $1
+         AND ($4::text IS NULL OR active_sync_request_id IS NOT DISTINCT FROM $4::text)`,
       [workspaceId, stats.organizationsSynced, stats.repositoriesSynced, syncRequestId ?? null]
     );
   }
@@ -236,13 +236,11 @@ export class WorkspaceSyncRepository {
       `UPDATE workspace_sync_states
        SET status = $2,
            retryable = false,
-           encrypted_github_token = CASE
-             WHEN $4::text IS NULL OR active_sync_request_id IS NOT DISTINCT FROM $4::text THEN NULL
-             ELSE encrypted_github_token
-           END,
+           encrypted_github_token = NULL,
            last_error = $3,
            updated_at = NOW()
-       WHERE workspace_id = $1`,
+       WHERE workspace_id = $1
+         AND ($4::text IS NULL OR active_sync_request_id IS NOT DISTINCT FROM $4::text)`,
       [workspaceId, status, errorMessage.slice(0, 500), syncRequestId ?? null]
     );
   }

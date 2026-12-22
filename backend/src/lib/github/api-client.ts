@@ -323,6 +323,12 @@ export class GitHubApiClient {
         const nextMethod = [301, 302, 303].includes(response.status) && method === 'POST' ? 'GET' : method;
         const nextBody = nextMethod === 'GET' ? undefined : body;
 
+        try {
+          await response.body?.cancel();
+        } catch {
+          // Best-effort cleanup to release underlying socket on redirect hop
+        }
+
         return this.executeWithRedirectHandling(
           nextUrl,
           nextMethod,

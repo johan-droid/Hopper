@@ -15,7 +15,19 @@ import {
   fetchWorkflowDefinition,
   fetchCommitModifiedFiles,
 } from '../src/lib/github/log-fetcher.js';
-import { renderGitHubPrComment } from '../src/lib/github/pr-reporter.js';
+import {
+  renderGitHubPrComment,
+  upsertPrStickyComment,
+  createGitHubCheckRun,
+  triggerWorkflowRerun,
+} from '../src/lib/github/pr-reporter.js';
+import {
+  generateAppJwt,
+  getInstallationToken,
+  clearTokenCache,
+} from '../src/lib/github/app-auth.js';
+import { GitHubRateLimiter } from '../src/lib/github/rate-limiter.js';
+import { DiagnosisOutputSchema } from '../src/lib/ai/diagnose.js';
 import { isPrivateOrReservedIp, assertSafeOutboundUrl } from '../src/lib/security/ssrf-guard.js';
 import {
   DEFAULT_DEV_JWT_SECRET,
@@ -768,5 +780,458 @@ describe('Backend Deep Audit Regression Suite', () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it('BE-033: fences markSyncing/markCompleted/markTerminalFailure on active_sync_request_id and ignores superseded sync jobs', async () => {
+    const queries: string[] = [];
+    const syncRepo = new WorkspaceSyncRepository({
+      query: async (sql: string) => {
+        queries.push(sql);
+        return { rows: [], rowCount: 0 };
+      },
+    } as any);
+
+    await syncRepo.markSyncing('ws-1', 'req-old');
+    await syncRepo.markCompleted('ws-1', { organizationsSynced: 1, repositoriesSynced: 2 }, 'req-old');
+    await syncRepo.markTerminalFailure('ws-1', 'reauth_required', 'expired', 'req-old');
+
+    expect(queries[0]).toMatch(/active_sync_request_id IS NULL OR active_sync_request_id = \$2::text/);
+    expect(queries[1]).toMatch(/WHERE workspace_id = \$1\s+AND \(\$4::text IS NULL OR active_sync_request_id IS NOT DISTINCT FROM \$4::text\)/);
+    expect(queries[2]).toMatch(/WHERE workspace_id = \$1\s+AND \(\$4::text IS NULL OR active_sync_request_id IS NOT DISTINCT FROM \$4::text\)/);
+
+    let syncCalled = false;
+    const outcome = await processGitHubSyncJob(
+      {
+        syncRequestId: 'req-stale',
+        workspaceId: '11111111-1111-4111-8111-111111111111',
+        userProfileId: '22222222-2222-4222-8222-222222222222',
+        githubUser: { id: 1, login: 'octocat' },
+      },
+      {
+        syncRepo: {
+          getByWorkspaceId: async () => ({
+            workspaceId: '11111111-1111-4111-8111-111111111111',
+            activeSyncRequestId: 'req-newer',
+            status: 'syncing',
+          }),
+          markSyncing: async () => null,
+        } as any,
+        workspaceRepo: {
+          getUserRoleInWorkspace: async () => 'owner',
+        } as any,
+        syncService: {
+          syncUserGitHubResources: async () => {
+            syncCalled = true;
+            throw new Error('stale job must not run');
+          },
+        } as any,
+      }
+    );
+
+    expect(outcome.status).toBe('duplicate_ignored');
+    expect(syncCalled).toBe(false);
+  });
+
+  it('BE-034: generateAppJwt fails closed without GITHUB_APP_ID in prod and getInstallationToken rejects empty token or invalid expires_at', async () => {
+    const prevAppId = process.env.GITHUB_APP_ID;
+    const prevPk = process.env.GITHUB_APP_PRIVATE_KEY;
+    const { privateKey } = crypto.generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    });
+
+    try {
+      clearTokenCache();
+      process.env.NODE_ENV = 'production';
+      delete process.env.GITHUB_APP_ID;
+      process.env.GITHUB_APP_PRIVATE_KEY = privateKey;
+      expect(() => generateAppJwt()).toThrow(/GITHUB_APP_ID is required/i);
+
+      process.env.GITHUB_APP_ID = '12345';
+      const spy = vi.spyOn(defaultGitHubApiClient, 'request');
+
+      spy.mockResolvedValueOnce({
+        data: { token: '   ', expires_at: new Date(Date.now() + 3600_000).toISOString() },
+        status: 201,
+        headers: new Headers(),
+      } as any);
+      await expect(getInstallationToken(777001, { forceRefresh: true })).rejects.toThrow(/missing a valid token/i);
+
+      clearTokenCache();
+      spy.mockResolvedValueOnce({
+        data: { token: 'ghs_fixture_token_value', expires_at: 'not-a-timestamp' },
+        status: 201,
+        headers: new Headers(),
+      } as any);
+      await expect(getInstallationToken(777002, { forceRefresh: true })).rejects.toThrow(/missing a valid expires_at/i);
+    } finally {
+      clearTokenCache();
+      if (prevAppId === undefined) delete process.env.GITHUB_APP_ID;
+      else process.env.GITHUB_APP_ID = prevAppId;
+      if (prevPk === undefined) delete process.env.GITHUB_APP_PRIVATE_KEY;
+      else process.env.GITHUB_APP_PRIVATE_KEY = prevPk;
+    }
+  });
+
+  it('BE-035: validates repoFullName/runId/prNumber, scrubs secrets in check runs & reruns, and handles PR comment retry (503 -> PATCH)', async () => {
+    const fakeSecret = 'ghp_1234567890abcdefghijklmnopqrstuvwxyz1234';
+    const diagnosis = DiagnosisOutputSchema.parse({
+      error_category: 'test_assertion',
+      root_cause_clues: `Failed with token ${fakeSecret}`,
+      likely_flaky_test: {
+        test_name: 'auth.spec.ts',
+        is_likely_flaky: false,
+        reasoning: 'Deterministic.',
+      },
+      relevant_log_lines: [
+        { line_number: 1, content: 'FAIL auth.spec.ts', explanation: 'boom' },
+        { line_number: 2, content: 'AssertionError: expected true', explanation: 'mismatch' },
+        { line_number: 3, content: 'exit code 1', explanation: 'failed' },
+      ],
+      suggested_next_check: `Rotate ${fakeSecret}`,
+      local_repro_command: 'npx vitest run auth.spec.ts',
+    });
+
+    // Traversal / invalid repo names & IDs rejected before outbound call
+    const reqSpy = vi.spyOn(defaultGitHubApiClient, 'request');
+    const badComment = await upsertPrStickyComment({
+      installationToken: 'ghs_real_fixture_token',
+      repoFullName: '../evil',
+      prNumber: 1,
+      markdownContent: 'hi',
+    });
+    expect(badComment.status).toBe('permanent_failure');
+    expect(badComment.error).toMatch(/invalid repository/i);
+
+    const badCheck = await createGitHubCheckRun({
+      installationToken: 'ghs_real_fixture_token',
+      repoFullName: 'acme/..',
+      commitSha: 'a'.repeat(40),
+      diagnosis,
+      flakinessScore: 20,
+    });
+    expect(badCheck.status).toBe('permanent_failure');
+
+    const badRerun = await triggerWorkflowRerun({
+      installationToken: 'ghs_real_fixture_token',
+      repoFullName: 'acme/repo',
+      runId: -1,
+      flakinessScore: 95,
+      autoRetryPolicy: true,
+    });
+    expect(badRerun.triggered).toBe(false);
+    expect(badRerun.status).toBe('permanent_failure');
+    expect(reqSpy).not.toHaveBeenCalled();
+
+    // Check Run scrubs summary, raw_details, and error output
+    let capturedBody: any = null;
+    reqSpy.mockImplementationOnce(async (_url, init: any) => {
+      capturedBody = init.body;
+      throw Object.assign(new Error(`502 upstream leaked ${fakeSecret}`), { isRetryable: true });
+    });
+    const failedCheck = await createGitHubCheckRun({
+      installationToken: 'ghs_real_fixture_token',
+      repoFullName: 'acme/repo',
+      commitSha: 'a'.repeat(40),
+      diagnosis,
+      flakinessScore: 20,
+    });
+    expect(failedCheck.status).toBe('retryable_failure');
+    expect(failedCheck.error).not.toContain(fakeSecret);
+    expect(capturedBody.output.summary).not.toContain(fakeSecret);
+    expect(capturedBody.output.annotations[0].raw_details).not.toContain(fakeSecret);
+
+    // Rerun scrubs error output
+    reqSpy.mockRejectedValueOnce(Object.assign(new Error(`503 leaked ${fakeSecret}`), { isRetryable: true }));
+    const failedRerun = await triggerWorkflowRerun({
+      installationToken: 'ghs_real_fixture_token',
+      repoFullName: 'acme/repo',
+      runId: 42,
+      flakinessScore: 90,
+      autoRetryPolicy: true,
+    });
+    expect(failedRerun.status).toBe('retryable_failure');
+    expect(failedRerun.reason).not.toContain(fakeSecret);
+
+    // PR comment retry simulation: 503 -> retry -> finds existing sticky comment -> PATCH
+    reqSpy.mockRejectedValueOnce(Object.assign(new Error('503 Service Unavailable'), { isRetryable: true }));
+    const attempt1 = await upsertPrStickyComment({
+      installationToken: 'ghs_real_fixture_token',
+      repoFullName: 'acme/repo',
+      prNumber: 7,
+      markdownContent: '<!-- ci-failure-diagnosis-sticky-marker -->\nAttempt 1',
+    });
+    expect(attempt1.status).toBe('retryable_failure');
+
+    reqSpy
+      .mockResolvedValueOnce({
+        data: [{ id: 555, body: '<!-- ci-failure-diagnosis-sticky-marker -->\nold' }],
+        status: 200,
+        headers: new Headers(),
+      } as any)
+      .mockResolvedValueOnce({
+        data: { id: 555 },
+        status: 200,
+        headers: new Headers(),
+      } as any);
+    const attempt2 = await upsertPrStickyComment({
+      installationToken: 'ghs_real_fixture_token',
+      repoFullName: 'acme/repo',
+      prNumber: 7,
+      markdownContent: '<!-- ci-failure-diagnosis-sticky-marker -->\nAttempt 2',
+    });
+    expect(attempt2).toEqual({ commentId: 555, action: 'updated', status: 'succeeded' });
+  });
+
+  it('BE-036: rejects malformed production webhook identity fields and skips cross-org / invalid repos during installation sync', async () => {
+    const prevEnv: Record<string, string | undefined> = {
+      GITHUB_APP_WEBHOOK_SECRET: process.env.GITHUB_APP_WEBHOOK_SECRET,
+      DATABASE_URL: process.env.DATABASE_URL,
+      GITHUB_APP_PRIVATE_KEY: process.env.GITHUB_APP_PRIVATE_KEY,
+      HOPPER_ENCRYPTION_KEY: process.env.HOPPER_ENCRYPTION_KEY,
+      CORS_ALLOWED_ORIGINS: process.env.CORS_ALLOWED_ORIGINS,
+      GROQ_API_KEY: process.env.GROQ_API_KEY,
+    };
+    process.env.NODE_ENV = 'production';
+    process.env.GITHUB_APP_WEBHOOK_SECRET = 'phase07-webhook-secret';
+    process.env.JWT_SECRET = 'phase07-jwt-secret-that-is-definitely-not-default';
+    process.env.DATABASE_URL = 'postgresql://runner:pw@db.example.com/hopper';
+    process.env.GITHUB_APP_PRIVATE_KEY = '-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----';
+    process.env.HOPPER_ENCRYPTION_KEY = 'b'.repeat(64);
+    process.env.FRONTEND_URL = 'https://app.hopper.example';
+    process.env.CORS_ALLOWED_ORIGINS = 'https://app.hopper.example';
+    process.env.GROQ_API_KEY = 'gsk_phase07_fixture';
+
+    const app = createApp({ serverless: true });
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise<void>((resolve) => server.once('listening', () => resolve()));
+    const address = server.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+
+    try {
+      const payload = JSON.stringify({
+        action: 'completed',
+        installation: { id: 'not-a-number' },
+        organization: { login: 'acme' },
+        repository: { id: 100, full_name: 'acme/app' },
+        workflow_job: { id: 200, run_id: 300, head_sha: 'a'.repeat(40), conclusion: 'failure' },
+      });
+      const sig = `sha256=${crypto.createHmac('sha256', 'phase07-webhook-secret').update(payload).digest('hex')}`;
+      const res = await fetch(`http://127.0.0.1:${port}/api/webhooks/github`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-github-event': 'workflow_job',
+          'x-github-delivery': `be036-${Date.now()}`,
+          'x-hub-signature-256': sig,
+        },
+        body: payload,
+      });
+      // Either 422 (identity guard) or 503 (DB unavailable in isolated unit test); never 200/500 fabrication
+      expect([422, 503]).toContain(res.status);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      for (const [k, v] of Object.entries(prevEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+
+    const upserted: number[] = [];
+    const deactivated: number[] = [];
+    const auditEvents: any[] = [];
+    const syncService = new GitHubSyncService(
+      {
+        findByGithubInstallationId: async () => ({ id: 'org-1', workspace_id: 'ws-1', github_account_login: 'acme' }),
+        upsert: async () => ({ id: 'org-1', workspace_id: 'ws-1', github_account_login: 'acme' }),
+        recordAuditEvent: async (evt: any) => {
+          auditEvents.push(evt);
+        },
+      } as any,
+      {
+        findByGithubRepoId: async (id: number) => (id === 999 ? { id: 'r-other', org_id: 'org-other' } : null),
+        upsert: async (input: any) => {
+          upserted.push(input.githubRepoId);
+          return input;
+        },
+        updateSyncMetadata: async () => undefined,
+        deactivateByGithubRepoId: async (id: number) => {
+          deactivated.push(id);
+        },
+      } as any,
+      {} as any,
+      {} as any
+    );
+
+    await syncService.handleRepositoriesAdded({
+      installation: { id: 42 },
+      repositories_added: [
+        null,
+        { id: 'bad', full_name: 'acme/bad' },
+        { id: 999, full_name: 'other/stolen', default_branch: 'main' },
+        { id: 101, full_name: 'acme/valid', default_branch: 'main' },
+      ],
+    });
+    expect(upserted).toEqual([101]);
+    expect(auditEvents[0].details.added).toEqual([{ id: 101, fullName: 'acme/valid' }]);
+
+    await syncService.handleRepositoriesRemoved({
+      installation: { id: 42 },
+      repositories_removed: [null, { id: 'bad' }, { id: 101, full_name: 'acme/valid' }],
+    });
+    expect(deactivated).toEqual([101]);
+    expect(auditEvents[1].details.removed).toEqual([{ id: 101, fullName: 'acme/valid' }]);
+
+    // Missing account.login or non-positive installation id must be ignored
+    const orgUpsert = vi.fn();
+    const guardService = new GitHubSyncService(
+      { upsert: orgUpsert } as any,
+      { upsert: vi.fn() } as any,
+      {} as any,
+      {} as any
+    );
+    await guardService.handleInstallationCreated({ installation: { id: 0, account: { login: 'acme' } } });
+    await guardService.handleInstallationCreated({ installation: { id: 10, account: { login: '   ' } } });
+    expect(orgUpsert).not.toHaveBeenCalled();
+  });
+
+  it('BE-037: ignores malformed rate-limit headers, cancels 3xx redirect bodies, and classifies 401/403/404/410/429/5xx + timeout', async () => {
+    const dbQuery = vi.fn(async () => ({ rows: [], rowCount: 0 }));
+    const limiter = new GitHubRateLimiter({ query: dbQuery } as any);
+    await limiter.recordResponse(
+      99,
+      'core',
+      200,
+      new Headers({
+        'x-ratelimit-limit': 'not-a-num',
+        'x-ratelimit-remaining': 'NaN',
+        'x-ratelimit-reset': '-5',
+      })
+    );
+    expect(dbQuery).not.toHaveBeenCalled();
+
+    let cancelled = false;
+    const redirectClient = new GitHubApiClient(limiter, {
+      validateRedirect: async (u) => new URL(u),
+      fetchImpl: async (url) => {
+        if (String(url).includes('/start')) {
+          const res = new Response('redirecting...', {
+            status: 302,
+            headers: { location: 'https://api.github.com/repos/acme/app/final' },
+          });
+          vi.spyOn(res.body!, 'cancel').mockImplementation(async () => {
+            cancelled = true;
+          });
+          return res;
+        }
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+    const out = await redirectClient.request<{ ok: boolean }>('https://api.github.com/repos/acme/app/start', {
+      maxRetries: 0,
+    });
+    expect(out.data.ok).toBe(true);
+    expect(cancelled).toBe(true);
+
+    // Offline matrix for 401, 403, 404, 410, 429, 502 and timeout
+    const cases: Array<{ status: number; retryable: boolean; throttled: boolean }> = [
+      { status: 401, retryable: false, throttled: false },
+      { status: 403, retryable: false, throttled: false },
+      { status: 404, retryable: false, throttled: false },
+      { status: 410, retryable: false, throttled: false },
+      { status: 429, retryable: true, throttled: true },
+      { status: 502, retryable: true, throttled: false },
+    ];
+    for (const tc of cases) {
+      const errClient = new GitHubApiClient(new GitHubRateLimiter({ query: async () => ({ rows: [], rowCount: 0 }) } as any), {
+        fetchImpl: async () =>
+          new Response(JSON.stringify({ message: `HTTP ${tc.status}` }), {
+            status: tc.status,
+            headers: {
+              'content-type': 'application/json',
+              ...(tc.status === 429 ? { 'retry-after': '1' } : {}),
+            },
+          }),
+      });
+      await expect(
+        errClient.request('https://api.github.com/repos/acme/app', { maxRetries: 0 })
+      ).rejects.toMatchObject({
+        status: tc.status,
+        isRetryable: tc.retryable,
+        isThrottled: tc.throttled,
+      });
+    }
+
+    const timeoutClient = new GitHubApiClient(new GitHubRateLimiter({ query: async () => ({ rows: [], rowCount: 0 }) } as any), {
+      fetchImpl: async () => {
+        const e = new Error('The operation was aborted.');
+        e.name = 'AbortError';
+        throw e;
+      },
+    });
+    await expect(
+      timeoutClient.request('https://api.github.com/repos/acme/app', { maxRetries: 0 })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('BE-038: scrubs tokens from GitHubSyncError on pagination interruption and marks retryable', async () => {
+    const fakeSecret = 'gho_1234567890abcdefghijklmnopqrstuvwxyz1234';
+    const limiter = new GitHubRateLimiter({ query: async () => ({ rows: [], rowCount: 0 }) } as any);
+    let callCount = 0;
+    const apiClient = new GitHubApiClient(limiter, {
+      fetchImpl: async (url) => {
+        callCount += 1;
+        if (String(url).includes('/user/orgs')) {
+          return new Response(JSON.stringify([]), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        if (new URL(String(url)).searchParams.get('page') === '1') {
+          return new Response(
+            JSON.stringify(
+              Array.from({ length: 100 }, (_, i) => ({
+                id: i + 1,
+                name: `repo-${i + 1}`,
+                full_name: `acme/repo-${i + 1}`,
+                owner: { id: 1, login: 'acme', type: 'Organization' },
+                default_branch: 'main',
+              }))
+            ),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        return new Response(JSON.stringify({ message: `Upstream error with ${fakeSecret}` }), {
+          status: 503,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+    vi.spyOn(apiClient as any, 'calculateBackoff').mockReturnValue(0);
+
+    const syncService = new GitHubSyncService(
+      { upsert: async (o: any) => ({ id: 'org-1', ...o }), findByGithubLogin: async () => null } as any,
+      { upsert: async (r: any) => ({ id: `repo-${r.githubRepoId}`, ...r }) } as any,
+      { listByUserId: async () => [{ id: 'ws-1' }] } as any,
+      { updateCurrentWorkspace: async () => undefined } as any,
+      apiClient
+    );
+
+    process.env.NODE_ENV = 'production';
+    await expect(
+      syncService.syncUserGitHubResources({
+        githubToken: fakeSecret,
+        githubUser: { id: 1, login: 'octocat', name: 'Octocat', email: null, avatarUrl: '', htmlUrl: 'https://github.com/octocat' },
+        userProfileId: 'prof-1',
+        workspaceId: 'ws-1',
+        throwOnError: true,
+      })
+    ).rejects.toMatchObject({
+      status: 503,
+      isRetryable: true,
+      message: expect.not.stringContaining(fakeSecret),
+    });
+    expect(callCount).toBeGreaterThanOrEqual(3); // orgs + page 1 + page 2 failure
   });
 });

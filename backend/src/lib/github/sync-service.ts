@@ -12,6 +12,7 @@ import { UserProfileRepository } from '../../db/repositories/user-profile.reposi
 import { GitHubUserProfile, isSyntheticGitHubToken } from './user-auth.js';
 import { GitHubApiClient, GitHubApiError, defaultGitHubApiClient } from './api-client.js';
 import { RequestPriority } from './rate-limiter.js';
+import { scrubSecrets } from '../parser/secret-scrubber.js';
 
 export class GitHubSyncError extends Error {
   constructor(
@@ -181,7 +182,7 @@ export class GitHubSyncService {
             process.env.NODE_ENV === 'production'
               ? '[GitHubSync] Production repository sync failed'
               : '[GitHubSync] Repository sync failed';
-          throw new GitHubSyncError(`${prefix}: ${err.message}`, status, isRetryable, isThrottled);
+          throw new GitHubSyncError(`${prefix}: ${scrubSecrets(String(err?.message || 'unknown'))}`, status, isRetryable, isThrottled);
         }
         console.warn(`[GitHubSync] Network sync failed (${err.message}). Using local deterministic sync.`);
       }
@@ -382,10 +383,11 @@ export class GitHubSyncService {
 
   async handleInstallationCreated(payload: any, ipAddress?: string): Promise<void> {
     const installation = payload.installation;
-    if (!installation) return;
+    if (!installation || typeof installation.id !== 'number' || installation.id <= 0) return;
 
     const account = installation.account || {};
-    const orgLogin = account.login;
+    const orgLogin = typeof account.login === 'string' ? account.login.trim() : '';
+    if (!orgLogin) return;
     const accountType = account.type === 'Organization' ? 'Organization' : 'User';
 
     const org = await this.orgRepo.upsert({
@@ -415,6 +417,12 @@ export class GitHubSyncService {
     // If repositories list is supplied in payload, sync them
     if (Array.isArray(payload.repositories)) {
       for (const repo of payload.repositories) {
+        if (!repo || typeof repo.id !== 'number' || typeof repo.full_name !== 'string') continue;
+        const existingRepo =
+          typeof this.repoRepo.findByGithubRepoId === 'function'
+            ? await this.repoRepo.findByGithubRepoId(repo.id)
+            : null;
+        if (existingRepo && existingRepo.org_id !== org.id) continue;
         await this.repoRepo.upsert({
           orgId: org.id,
           githubRepoId: repo.id,
@@ -496,8 +504,15 @@ export class GitHubSyncService {
     const org = await this.orgRepo.findByGithubInstallationId(installationId);
     if (!org) return;
 
-    const reposAdded = payload.repositories_added || [];
+    const reposAdded = Array.isArray(payload.repositories_added) ? payload.repositories_added : [];
+    const acceptedRepos: Array<{ id: number; fullName: string }> = [];
     for (const repo of reposAdded) {
+      if (!repo || typeof repo.id !== 'number' || typeof repo.full_name !== 'string') continue;
+      const existingRepo =
+        typeof this.repoRepo.findByGithubRepoId === 'function'
+          ? await this.repoRepo.findByGithubRepoId(repo.id)
+          : null;
+      if (existingRepo && existingRepo.org_id !== org.id) continue;
       await this.repoRepo.upsert({
         orgId: org.id,
         githubRepoId: repo.id,
@@ -511,6 +526,7 @@ export class GitHubSyncService {
         lastSyncedAt: new Date(),
         fullName: repo.full_name,
       });
+      acceptedRepos.push({ id: repo.id, fullName: repo.full_name });
     }
 
     await this.orgRepo.recordAuditEvent({
@@ -519,7 +535,7 @@ export class GitHubSyncService {
       eventType: 'installation_repositories.added',
       actorLogin: payload.sender?.login || null,
       details: {
-        added: reposAdded.map((r: any) => ({ id: r.id, fullName: r.full_name })),
+        added: acceptedRepos,
       },
       ipAddress,
     });
@@ -532,9 +548,15 @@ export class GitHubSyncService {
     const org = await this.orgRepo.findByGithubInstallationId(installationId);
     if (!org) return;
 
-    const reposRemoved = payload.repositories_removed || [];
+    const reposRemoved = Array.isArray(payload.repositories_removed) ? payload.repositories_removed : [];
+    const acceptedRemoved: Array<{ id: number; fullName: string | null }> = [];
     for (const repo of reposRemoved) {
+      if (!repo || typeof repo.id !== 'number') continue;
       await this.repoRepo.deactivateByGithubRepoId(repo.id, org.id);
+      acceptedRemoved.push({
+        id: repo.id,
+        fullName: typeof repo.full_name === 'string' ? repo.full_name : null,
+      });
     }
 
     await this.orgRepo.recordAuditEvent({
@@ -543,7 +565,7 @@ export class GitHubSyncService {
       eventType: 'installation_repositories.removed',
       actorLogin: payload.sender?.login || null,
       details: {
-        removed: reposRemoved.map((r: any) => ({ id: r.id, fullName: r.full_name })),
+        removed: acceptedRemoved,
       },
       ipAddress,
     });

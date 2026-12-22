@@ -4,6 +4,7 @@ import { GitHubApiError } from '../../lib/github/api-client.js';
 import { WorkspaceSyncRepository } from '../../db/repositories/workspace-sync.repository.js';
 import { WorkspaceRepository } from '../../db/repositories/workspace.repository.js';
 import { decryptSecret } from '../../lib/security/credential-crypto.js';
+import { scrubSecrets } from '../../lib/parser/secret-scrubber.js';
 
 export interface GitHubSyncProcessorDependencies {
   syncService?: GitHubSyncService;
@@ -23,7 +24,7 @@ export function classifyGitHubSyncError(err: unknown): {
   status: 'failed' | 'reauth_required';
   message: string;
 } {
-  const message = err instanceof Error ? err.message : 'GitHub synchronization failed';
+  const message = scrubSecrets(err instanceof Error ? err.message : 'GitHub synchronization failed');
   const status =
     err instanceof GitHubSyncError || err instanceof GitHubApiError
       ? err.status
@@ -111,6 +112,17 @@ export async function processGitHubSyncJob(
   }
 
   const staged = await syncRepo.markSyncing(payload.workspaceId, payload.syncRequestId);
+  if (!staged) {
+    // Either no sync state exists or a newer syncRequestId superseded this job (BE-033).
+    const latest = await syncRepo.getByWorkspaceId(payload.workspaceId);
+    if (latest && latest.activeSyncRequestId && latest.activeSyncRequestId !== payload.syncRequestId) {
+      return {
+        organizationsSynced: 0,
+        repositoriesSynced: 0,
+        status: 'duplicate_ignored',
+      };
+    }
+  }
   if (staged && staged.userProfileId !== payload.userProfileId) {
     await syncRepo.markTerminalFailure(
       payload.workspaceId,

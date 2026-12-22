@@ -13,6 +13,17 @@ import { scrubSecrets } from '../parser/secret-scrubber.js';
 export const STICKY_COMMENT_MARKER = '<!-- ci-failure-diagnosis-sticky-marker -->';
 export const MAX_PR_COMMENT_CHARS = 60_000;
 
+const REPO_SEGMENT_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/;
+
+function isValidRepoFullName(repoFullName: string): boolean {
+  if (typeof repoFullName !== 'string') return false;
+  const parts = repoFullName.split('/');
+  if (parts.length !== 2) return false;
+  return parts.every(
+    (part) => part !== '.' && part !== '..' && !part.includes('..') && REPO_SEGMENT_PATTERN.test(part)
+  );
+}
+
 export type PublicationStatus = 'pending' | 'succeeded' | 'retryable_failure' | 'permanent_failure';
 
 export async function recordPublicationAttempt(params: {
@@ -217,6 +228,14 @@ export async function upsertPrStickyComment(
   options: UpsertStickyCommentOptions
 ): Promise<StickyCommentResult> {
   const { installationId, reportId, installationToken, repoFullName, prNumber, markdownContent } = options;
+  if (!isValidRepoFullName(repoFullName) || !Number.isInteger(prNumber) || prNumber <= 0) {
+    return {
+      commentId: 0,
+      action: 'created',
+      status: 'permanent_failure',
+      error: 'Invalid repository name or pull request number',
+    };
+  }
   const safeMarkdownContent = boundPrComment(markdownContent);
 
   // Mock / offline fallback in development or test
@@ -375,6 +394,14 @@ export async function createGitHubCheckRun(
     flakinessScore,
   } = options;
 
+  if (!isValidRepoFullName(repoFullName)) {
+    return {
+      checkRunId: 0,
+      status: 'permanent_failure',
+      error: 'Invalid repository name',
+    };
+  }
+
   if (!installationToken || isSyntheticGitHubInstallationToken(installationToken)) {
     const mockId = 999900001;
     await recordPublicationAttempt({
@@ -415,7 +442,7 @@ export async function createGitHubCheckRun(
       annotation_level: flakinessScore >= 65 ? 'warning' : 'failure',
       message: scrubSecrets(`${line.explanation} (Line: ${line.content.trim()})`),
       title: `Hopper: ${diagnosis.error_category}`,
-      raw_details: diagnosis.suggested_next_check,
+      raw_details: scrubSecrets(diagnosis.suggested_next_check),
     });
   }
 
@@ -427,7 +454,7 @@ export async function createGitHubCheckRun(
     completed_at: new Date().toISOString(),
     output: {
       title: `CI Failure Diagnosis: ${diagnosis.error_category}`,
-      summary: `**Root Cause Clues:**\n${diagnosis.root_cause_clues}\n\n**Flaky Assessment (${flakinessScore}%):**\n${diagnosis.likely_flaky_test.reasoning}\n\n**Suggested Action:**\n${diagnosis.suggested_next_check}`,
+      summary: scrubSecrets(`**Root Cause Clues:**\n${diagnosis.root_cause_clues}\n\n**Flaky Assessment (${flakinessScore}%):**\n${diagnosis.likely_flaky_test.reasoning}\n\n**Suggested Action:**\n${diagnosis.suggested_next_check}`),
       annotations: annotations.slice(0, 50),
     },
   };
@@ -460,20 +487,21 @@ export async function createGitHubCheckRun(
   } catch (err: any) {
     const isRetryable = err.isRetryable ?? false;
     const failureStatus: PublicationStatus = isRetryable ? 'retryable_failure' : 'permanent_failure';
+    const scrubbedErr = scrubSecrets(String(err?.message || err));
 
     await recordPublicationAttempt({
       reportId,
       targetType: 'check_run',
       status: failureStatus,
-      errorMessage: err.message,
+      errorMessage: scrubbedErr,
       payload: { repoFullName, commitSha },
     });
 
-    console.warn(`[PrReporter] Failed to create GitHub Check Run: ${err.message}`);
+    console.warn(`[PrReporter] Failed to create GitHub Check Run: ${scrubbedErr}`);
     return {
       checkRunId: 0,
       status: failureStatus,
-      error: err.message,
+      error: scrubbedErr,
     };
   }
 }
@@ -527,6 +555,14 @@ export async function triggerWorkflowRerun(
     };
   }
 
+  if (!isValidRepoFullName(repoFullName) || !Number.isInteger(runId) || runId <= 0) {
+    return {
+      triggered: false,
+      reason: 'Invalid repository name or workflow run ID',
+      status: 'permanent_failure',
+    };
+  }
+
   if (!installationToken || isSyntheticGitHubInstallationToken(installationToken)) {
     await recordPublicationAttempt({
       reportId,
@@ -569,18 +605,19 @@ export async function triggerWorkflowRerun(
   } catch (err: any) {
     const isRetryable = err.isRetryable ?? false;
     const failureStatus: PublicationStatus = isRetryable ? 'retryable_failure' : 'permanent_failure';
+    const scrubbedErr = scrubSecrets(String(err?.message || err));
 
     await recordPublicationAttempt({
       reportId,
       targetType: 'rerun',
       status: failureStatus,
-      errorMessage: err.message,
+      errorMessage: scrubbedErr,
       payload: { repoFullName, runId },
     });
 
     return {
       triggered: false,
-      reason: `Failed to trigger rerun: ${err.message}`,
+      reason: `Failed to trigger rerun: ${scrubbedErr}`,
       status: failureStatus,
     };
   }

@@ -228,23 +228,53 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
 
     // Strict Identity Extraction
     const isProduction = process.env.NODE_ENV === 'production' || req.headers['x-strict-identity'] === 'true';
-    const installationId = payload.installation?.id;
-    const orgLogin = payload.organization?.login || payload.repository?.owner?.login || (isProduction ? '' : 'default-org');
-    const repoFullName = payload.repository?.full_name;
-    const githubRepoId = payload.repository?.id;
-    const commitSha = payload.workflow_job?.head_sha || payload.workflow_run?.head_sha;
-    const githubRunId = payload.workflow_run?.id || payload.workflow_job?.run_id;
-    const githubJobId = payload.workflow_job?.id || payload.workflow_run?.id;
+    const rawInstallationId = payload.installation?.id;
+    const installationId =
+      typeof rawInstallationId === 'number' && Number.isInteger(rawInstallationId) && rawInstallationId > 0
+        ? rawInstallationId
+        : undefined;
+    const rawOrgLogin = payload.organization?.login || payload.repository?.owner?.login;
+    const orgLogin =
+      typeof rawOrgLogin === 'string' && rawOrgLogin.trim()
+        ? rawOrgLogin.trim()
+        : isProduction
+        ? ''
+        : 'default-org';
+    const repoFullName =
+      typeof payload.repository?.full_name === 'string' && payload.repository.full_name.trim()
+        ? payload.repository.full_name.trim()
+        : undefined;
+    const rawRepoId = payload.repository?.id;
+    const githubRepoId =
+      typeof rawRepoId === 'number' && Number.isInteger(rawRepoId) && rawRepoId > 0
+        ? rawRepoId
+        : undefined;
+    const commitSha =
+      typeof payload.workflow_job?.head_sha === 'string' && payload.workflow_job.head_sha.trim()
+        ? payload.workflow_job.head_sha.trim()
+        : typeof payload.workflow_run?.head_sha === 'string' && payload.workflow_run.head_sha.trim()
+        ? payload.workflow_run.head_sha.trim()
+        : undefined;
+    const rawRunId = payload.workflow_run?.id || payload.workflow_job?.run_id;
+    const githubRunId =
+      typeof rawRunId === 'number' && Number.isInteger(rawRunId) && rawRunId > 0
+        ? rawRunId
+        : undefined;
+    const rawJobId = payload.workflow_job?.id || payload.workflow_run?.id;
+    const githubJobId =
+      typeof rawJobId === 'number' && Number.isInteger(rawJobId) && rawJobId > 0
+        ? rawJobId
+        : undefined;
 
     // In strict/production mode, strictly require authentic identity parameters without fallback fabrication
     if (
       isProduction &&
-      (!installationId || !orgLogin || !repoFullName || !githubRepoId || !githubRunId || !commitSha)
+      (!installationId || !orgLogin || !repoFullName || !githubRepoId || !githubRunId || !githubJobId || !commitSha)
     ) {
       await completeDelivery();
       return res.status(422).json({
         error: 'Unprocessable Entity',
-        message: 'Missing required GitHub identity fields (installation.id, organization.login, repository.id, repository.full_name, workflow_run.id, commit_sha)',
+        message: 'Missing required GitHub identity fields (installation.id, organization.login, repository.id, repository.full_name, workflow_run.id, workflow_job.id, commit_sha)',
       });
     }
 

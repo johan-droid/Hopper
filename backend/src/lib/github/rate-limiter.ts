@@ -274,8 +274,12 @@ export class GitHubRateLimiter {
     const limit = parseInt(limitHdr, 10);
     const remaining = parseInt(remainingHdr, 10);
     const resetEpoch = parseInt(resetHdr, 10);
+    if (!Number.isFinite(limit) || !Number.isFinite(remaining) || !Number.isFinite(resetEpoch) || resetEpoch <= 0) {
+      return;
+    }
     const resetAt = new Date(resetEpoch * 1000);
-    const used = usedHdr ? parseInt(usedHdr, 10) : limit - remaining;
+    const parsedUsed = usedHdr ? parseInt(usedHdr, 10) : NaN;
+    const used = Number.isFinite(parsedUsed) ? parsedUsed : Math.max(0, limit - remaining);
 
     // In-memory update
     const observedKey = this.getMemKey(installationId, resourceHdr);

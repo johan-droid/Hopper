@@ -211,6 +211,43 @@ All findings are derived from direct source inspection with exact file and line 
 - **Remediation:** Narrowed all three with `typeof ... === 'string'`.
 - **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-029/030/031/032`).
 
+### BE-033 — High (Phase 07): Unfenced `workspace_sync_states` Transitions Allow Stale Sync Jobs to Overwrite Newer Requests
+- **Files & Lines:** `backend/src/db/repositories/workspace-sync.repository.ts:144-245`, `backend/src/workers/processors/github-sync.processor.ts:114-125`
+- **Evidence:** `markSyncing()` updated `workspace_sync_states` by `workspace_id` alone without checking `active_sync_request_id`, allowing a delayed/stale queued sync job to transition or clobber a newer request. Likewise, `markCompleted()` and `markTerminalFailure()` guarded only `encrypted_github_token` with `CASE WHEN` while unconditionally overwriting `status`, `organizations_synced`, `repositories_synced`, `retryable`, `last_error`, and `completed_at`.
+- **Root Cause:** Missing `active_sync_request_id` compare-and-set predicate in the `WHERE` clause of sync state transitions.
+- **Remediation:** Added `AND ($2::text IS NULL OR active_sync_request_id IS NULL OR active_sync_request_id = $2::text)` to `markSyncing()` and `AND ($4::text IS NULL OR active_sync_request_id IS NOT DISTINCT FROM $4::text)` to `markCompleted()` and `markTerminalFailure()`. Updated `processGitHubSyncJob()` to return `status: 'duplicate_ignored'` when `markSyncing()` returns `null` because a newer `syncRequestId` owns the row.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-033`).
+
+### BE-034 — Medium (Phase 07): Production `GITHUB_APP_ID` Default Fallback & Unvalidated Installation Token Response
+- **Files & Lines:** `backend/src/lib/github/app-auth.ts:73-102,172-182`
+- **Evidence:** `generateAppJwt()` silently fell back to `'CHANGE_ME_GITHUB_APP_ID'` even when `NODE_ENV === 'production'` (previously tracked as **BE-INFO-06**). `getInstallationToken()` accepted empty/whitespace `data.token` and `NaN` `expires_at` timestamps when caching minted tokens.
+- **Remediation:** Rejected missing `GITHUB_APP_ID` in production in `generateAppJwt()` (closing **BE-INFO-06**), and validated non-empty string `data.token` and `Number.isFinite(expiresAt)` before populating `installationTokenCache`.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-034`).
+
+### BE-035 — Medium (Phase 07): Missing `repoFullName`/`prNumber`/`runId` Validation & Unscrubbed Check Run / Rerun Data
+- **Files & Lines:** `backend/src/lib/github/pr-reporter.ts:16-26,220-230,378-490,530-595`
+- **Evidence:** `upsertPrStickyComment`, `createGitHubCheckRun`, and `triggerWorkflowRerun` interpolated `repoFullName` (and `prNumber`/`runId`) directly into GitHub REST paths without traversal/segment checks (`../`). `createGitHubCheckRun` did not pass `raw_details`, `summary`, or error messages through `scrubSecrets()`; `triggerWorkflowRerun` did not scrub error messages before logging/returning/persisting to `github_publication_attempts`.
+- **Remediation:** Added `isValidRepoFullName()` (strict 2-segment regex rejecting `.`/`..` and embedded `..`) plus positive-integer guards for `prNumber` and `runId` before mock/live execution. Applied `scrubSecrets()` to Check Run `raw_details`, `summary`, and both Check Run and Rerun error recording/logging/returns.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-035`, incl. `503` → `PATCH` retry simulation).
+
+### BE-036 — Medium (Phase 07): Loose Webhook Identity Type Checks & Malformed / Cross-Org Repo Sync Handling
+- **Files & Lines:** `backend/src/server/routes/webhooks.ts:145-190`, `backend/src/lib/github/sync-service.ts:383-440,500-565`
+- **Evidence:** The production webhook `422` guard accepted truthy non-integer/string IDs (e.g. `installation.id: "not-a-number"`) and omitted `githubJobId`. In `sync-service.ts`, `handleInstallationCreated` did not reject non-positive `installation.id` or blank `account.login`; neither `handleInstallationCreated` nor `handleRepositoriesAdded` validated repo entries or skipped repos already owned by a different `org_id`. Additionally, test execution caught that `handleRepositoriesAdded` and `handleRepositoriesRemoved` mapped raw `reposAdded`/`reposRemoved` for audit logging, throwing `TypeError` on `null` elements.
+- **Remediation:** Enforced positive-integer checks for `installationId`, `githubRepoId`, `githubRunId`, and `githubJobId`, trimmed non-empty strings for `orgLogin`, `repoFullName`, and `commitSha`, and added `githubJobId` to the production `422` guard. Validated installation/repo fields and cross-org ownership (`existingRepo.org_id !== org.id`) in `sync-service.ts`, and logged only validated `acceptedRepos`/`acceptedRemoved` entries in audit events.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-036`).
+
+### BE-037 — Low (Phase 07): Unchecked `parseInt` on Rate-Limit Headers & Uncancelled 3xx Redirect Bodies
+- **Files & Lines:** `backend/src/lib/github/rate-limiter.ts:274-283`, `backend/src/lib/github/api-client.ts:322-335`
+- **Evidence:** `GitHubRateLimiter.recordResponse()` parsed `x-ratelimit-{limit,remaining,reset,used}` with `parseInt()` without checking `Number.isFinite` or `resetEpoch > 0` (`NaN` poisoned cache/DB queries). `GitHubApiClient.executeWithRedirectHandling()` recursed on 3xx responses without cancelling the intermediate response body (socket retention risk under redirect chains).
+- **Remediation:** Added `Number.isFinite` and `resetEpoch > 0` guards (plus safe fallback for `used`), and performed best-effort `await response.body?.cancel()` before recursing on 3xx hops.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-037`, incl. 401/403/404/410/429/502 + `AbortError` timeout matrix).
+
+### BE-038 — Low (Phase 07): Unscrubbed Sync Failure Text Propagated to `workspace_sync_states.last_error`
+- **Files & Lines:** `backend/src/lib/github/sync-service.ts:185`, `backend/src/workers/processors/github-sync.processor.ts:27`
+- **Evidence:** `GitHubSyncService` wrapped upstream `err.message` into `GitHubSyncError` without `scrubSecrets()`, and `classifyGitHubSyncError()` forwarded raw `err.message` into `workspace_sync_states.last_error`.
+- **Remediation:** Applied `scrubSecrets()` at both boundaries so tokens in upstream HTTP errors never persist into sync state or logs.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-038`, pagination interruption `page=1` → `page=2` `503`).
+
 ---
 
 ## Deferred / Informational Findings (Documented, Not Modified)
@@ -222,7 +259,7 @@ All findings are derived from direct source inspection with exact file and line 
 | **BE-INFO-03** | Low | `db/migrator.ts:65-85` | No `schema_migrations` tracking table; all 31 idempotent SQL migrations are re-applied on each `migrate` invocation. |
 | **BE-INFO-04** | Low | `lib/github/log-fetcher.ts:116-124` | Byte-by-byte JS loop in `streamLogWithHeadTailBuffer` (bounded O(1) memory, sub-optimal CPU for 50MB logs vs `Uint8Array.set()` slices). |
 | **BE-INFO-05** | Low | `lib/security/credential-crypto.ts:31` | Static scrypt salt `'hopper-envelope-v1-salt'` used only when a non-32-byte passphrase is supplied (unaffected when `HOPPER_ENCRYPTION_KEY` is a 32-byte hex/base64 key). |
-| **BE-INFO-06** | Low | `lib/github/app-auth.ts:76` | `generateAppJwt()` falls back to `'CHANGE_ME_GITHUB_APP_ID'` if `GITHUB_APP_ID` is unset rather than throwing in production startup validation. |
+| **BE-INFO-06** | Low (**CLOSED**) | `lib/github/app-auth.ts:76` | **Closed by BE-034:** `generateAppJwt()` now throws in production when `GITHUB_APP_ID` is unset. |
 | **BE-INFO-07** | Informational | `queue/coordination.ts:141` | `claimWebhookDelivery(deliveryId)` ignores its optional `ttlSeconds` parameter; claims persist until the 24h prune job (stricter than 600s for OAuth state replay). |
 | **BE-INFO-08** | Low | `workers/processors/slack-alert.processor.ts:231-236` | Overwrites `failure_signatures.flakiness_score` with a single-occurrence (`totalOccurrences: 1`) score during Slack alert evaluation. Left unchanged pending dedicated flakiness history schema (`0032_*`). |
 | **BE-INFO-09** | Low | `server/routes/admin-feedback.ts:157`, `admin-security-reports.ts:138` | Assignee existence is verified, but assignee platform role (`is_feedback_admin` / `is_security_reviewer`) is not enforced on assignment. |
@@ -236,3 +273,4 @@ All findings are derived from direct source inspection with exact file and line 
 | **BE-INFO-17** | Info | `db/repositories/failure-signature.repository.ts:211-222` | `idx_failure_signatures_embedding_hnsw` is global across all repos while `findSimilarByEmbedding` filters `WHERE repo_id = $1`. Verified usable without `repo_id` filter (`Index Scan using idx_failure_signatures_embedding_hnsw`); at high repo skew consider `hnsw.iterative_scan` or over-fetching. |
 | **BE-INFO-18** | Low | Schema (`0001`–`0032`) / `workflow-failure.repository.ts` | 15 remaining low-traffic FKs (audit/history `user_profiles(id)` refs + unused `workspace_invitations`) remain unindexed; 11 infrastructure tables have `rls_enabled=t` without `FORCE RLS`; `failure_signatures.signature_hash` is `CHAR(64)` (`bpchar`), so `::text` casts bypass `idx_failure_signatures_signature_hash` (untyped `node-pg` binds use it); `workflow-failure.repository.ts` duplicates `listRecentByRepo`/`listByRepoId` without `limit` clamping; `diagnostic-report.repository.ts:122` uses non-sargable `COALESCE(r.workspace_id, o.workspace_id) = $1`. |
 | **BE-INFO-19** | Info | `routes/{cron,webhooks}.ts`, `routes/{workspaces,repositories}.ts` | `cron.ts` and `webhooks.ts` return `{ error: '...' }` rather than the global `{ success: false, error: { code, message }, requestId }` envelope (preserved for existing webhook/cron contract tests). `GET /api/workspaces/:id/members` and `GET /api/repositories` return unbounded lists (safe at current scale; consider cursor pagination later). `POST /api/auth/github/token` (retired in prod behind `INTERNAL_SERVICE_KEY`) and `POST /api/auth/supabase/sync` (tested by `supabase-github-oauth.test.ts`) have no frontend callers and were intentionally retained. |
+| **BE-INFO-20** | Info | `lib/github/{sync-service,rate-limiter,pr-reporter}.ts` | Non-production `githubToken.includes('mock')` heuristic (`sync-service.ts:124`) could treat a real dev token containing `"mock"` as synthetic; `rate-limiter.ts:314` has a harmless `CASE WHEN $7 >= 200 AND $7 < 300 THEN 0 ELSE 0 END` tautology on initial insert; out-of-order `installation.created` replayed after `installation.deleted` with the exact same `installation_id` could reactivate the row (GitHub normally assigns a new `installation.id` on reinstall); pagination is intentionally bounded at 5 org pages (500), 10 repo pages (1,000), and 10 PR comment pages (1,000). |

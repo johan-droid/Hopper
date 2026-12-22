@@ -324,3 +324,32 @@ flowchart TD
 | `GET/POST` | `/api/security-reports`, `/:id`, `/:id/messages`, `/:id/attachments*` | `requireAuth`, RL, reporter/reviewer, AES-256-GCM, 3 MB bypass | `credential-crypto`, `attachment-validator` | `SecurityReport`, `Notifications`, `UserProfile` | `security_reports*`, `feedback_audit_events`, `hopper_notifications` | `feedback-and-security-disclosures.test.ts` |
 | `GET/PATCH/POST` | `/api/admin/security-reports`, `/:id`, `/:id/messages`, `/:id/attachments/:attachmentId` | `requireAuth`, `requireSecurityReviewer` | `credential-crypto`, view audit log | `SecurityReport`, `Notifications`, `UserProfile` | `security_reports*`, `feedback_audit_events`, `hopper_notifications` | `feedback-and-security-disclosures.test.ts` |
 | `GET/PATCH/POST` | `/api/notifications`, `/:id/read`, `/read-all` | `requireAuth`, `userProfileId` scoped | — | `Notifications` | `hopper_notifications` | `feedback-and-security-disclosures.test.ts` |
+
+---
+
+## 14. Phase 07 — GitHub Integration Lifecycle, Credential Encryption/Rotation & Webhook Reliability Report
+
+### Lifecycle & Trust Boundaries
+1. **GitHub App Auth & Installation Tokens (`app-auth.ts`):** RS256 JWT (10m TTL, `-60s` clock skew) minted from `GITHUB_APP_ID` + `GITHUB_APP_PRIVATE_KEY` (prod throws if missing, **BE-034**). Installation tokens are cached per `installationId` with a 5-minute refresh buffer and in-flight promise coalescing; empty tokens or non-finite `expires_at` timestamps are rejected before caching. Synthetic tokens are strictly forbidden in production.
+2. **OAuth Identity & Token Hygiene (`user-auth.ts`, `credential-crypto.ts`, `workspace-sync.repository.ts`):** `/user/emails` requires explicit `verified: true` (**BE-004**); HMAC-signed OAuth state uses non-default secret in prod; `exchangeCodeForToken` uses a 15s timeout. One-time GitHub sync tokens are encrypted at rest with AES-256-GCM (`HOPPER_ENCRYPTION_KEY`), never placed in queue payloads, preserved only for matching `user_profile_id` (**BE-002**), retained across transient/retryable failures, and cleared only on completion, explicit revocation, or terminal `401`/`403` reauth failure. All `markSyncing`/`markCompleted`/`markTerminalFailure` writes are fenced on `active_sync_request_id` (**BE-033**).
+3. **API Client, Rate Limiter & Redirect Safety (`api-client.ts`, `rate-limiter.ts`):** Production enforces `https:`, rejects embedded credentials and loopback hosts (**BE-009**), strips `Authorization`/`Cookie`/`Proxy-Authorization` across origins, validates redirect targets via `assertSafeOutboundUrl`, and cancels intermediate 3xx response bodies (**BE-037**). Malformed/non-finite `x-ratelimit-*` headers are ignored (**BE-037**). `429`/secondary limits throw immediately (`isThrottled: true`) so queue leases are not held during backoff; `5xx` retries with capped exponential backoff + jitter.
+4. **Webhook Ingress & Delivery State Machine (`webhooks.ts`, `queue/coordination.ts`):** Raw-body HMAC-SHA256 verified with `crypto.timingSafeEqual`. `hopper_webhook_deliveries` deduplicates `x-github-delivery` IDs with atomic lease takeover, in-flight conflict rejection, dead-lettering, and state transitions. Production rejects missing/non-positive-integer identity fields (incl. `githubJobId`) with `422` (**BE-036**).
+5. **Repo/Org Sync & PR Reporting (`sync-service.ts`, `pr-reporter.ts`, `log-fetcher.ts`):** User sync checks foreign-workspace ownership (**BE-003**), re-checks actor membership in the worker (**BE-026**), and scrubs `GitHubSyncError`/`last_error` (**BE-038**). Installation webhooks validate fields, skip cross-org repos, and guard audit logging against `null` entries (**BE-036**). PR sticky comments, Check Runs, and workflow reruns validate `repoFullName`/`prNumber`/`runId`, bound comment size (`60,000` chars), escape Markdown/HTML, verify dashboard link origins (**BE-010**), and scrub secrets in `summary`, `raw_details`, and error records (**BE-035**).
+
+### Offline Simulation Matrix vs. Unexecuted Live Checks
+
+| Scenario | Verification Mode | Status | Evidence |
+|---|---|---|---|
+| Invalid HMAC signature & raw-body tampering | Offline (unit/HTTP) | **PASS** | `webhook-delivery-state.test.ts`, `webhook.test.ts` |
+| Duplicate, in-flight, replay & lease-takeover webhook deliveries | Offline + local PG | **PASS** | `webhook-delivery-state.test.ts` |
+| Out-of-order / superseded sync jobs (`active_sync_request_id` fencing) | Offline (unit) | **PASS** | `backend-deep-audit.test.ts` (`BE-033`) |
+| Missing/non-integer production webhook identity fields (`422`) | Offline (HTTP) | **PASS** | `backend-deep-audit.test.ts` (`BE-036`) |
+| Malformed/null/cross-org `installation_repositories` payloads | Offline (unit) | **PASS** | `backend-deep-audit.test.ts` (`BE-036`) |
+| Missing `GITHUB_APP_ID` / empty token / invalid `expires_at` | Offline (mocked API) | **PASS** | `backend-deep-audit.test.ts` (`BE-034`) |
+| GitHub `401`, `403`, `404`, `410`, `429`, `502` & `AbortError` timeout | Offline (`fetchImpl` seam) | **PASS** | `backend-deep-audit.test.ts` (`BE-037`) |
+| Malformed `x-ratelimit-*` headers & 3xx redirect body cancellation | Offline (`fetchImpl` seam) | **PASS** | `backend-deep-audit.test.ts` (`BE-037`) |
+| Pagination interruption (`page=1` ok → `page=2` `503`) + secret scrubbing | Offline (`fetchImpl` seam) | **PASS** | `backend-deep-audit.test.ts` (`BE-038`) |
+| Failed sync credential retention (`503`) vs. clearing (`401` / completion) | Offline + local PG | **PASS** | `github-sync-lifecycle.test.ts` |
+| Repeated sync idempotency & worker crash recovery | Offline + local PG | **PASS** | `github-sync-lifecycle.test.ts` |
+| PR comment retry (`503` → `PATCH` existing sticky) & traversal/scrub guards | Offline (mocked API) | **PASS** | `backend-deep-audit.test.ts` (`BE-035`), `pr-reporter.test.ts` |
+| Real GitHub App installation, live webhook ingress, live token minting | **Live GitHub (not executed)** | **NOT RUN** | Requires real GitHub App private key & public tunnel; intentionally excluded from offline CI |
