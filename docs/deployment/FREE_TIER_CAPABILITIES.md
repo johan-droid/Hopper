@@ -9,7 +9,7 @@
 
 | Service | Plan / Tier | Verified Capabilities & Quotas | Boundaries & Constraints |
 |---|---|---|---|
-| **Vercel** | Hobby (Free) | • Free edge/web hosting<br>• Node.js Serverless Functions (up to 60s max execution)<br>• 1024 MB function RAM<br>• Custom domains & automatic TLS | • Non-commercial personal evaluation use only<br>• Vercel Queues are non-standard on Hobby; PostgreSQL outbox acts as the durable queue |
+| **Vercel** | Hobby (Free) | • Free edge/web hosting<br>• Container & Node.js runtime<br>• Custom domains & automatic TLS | • Non-commercial personal evaluation use only<br>• **50-image cap** per VCR container repository (`vcr.vercel.com/.../backend`) — prune old images periodically<br>• Scheduled `POST /api/cron/queue-drain` (`*/15 * * * *`) serves as the production queue consumer |
 | **Supabase** | Free Tier | • 500 MB PostgreSQL database<br>• 50,000 Monthly Active Users (Auth)<br>• Row Level Security (RLS)<br>• 5 GB egress/month | • Projects pause after 7 days of inactivity (can be unpaused via dashboard)<br>• Connection limits managed via connection pooling |
 | **GitHub** | Free Developer | • Unlimited public repo GitHub Actions<br>• 2,000 private repo Actions minutes/month<br>• GitHub OAuth & GitHub Apps (zero cost)<br>• Webhook ingress | • Rate limit: 5,000 requests/hour for authenticated API tokens |
 | **Groq Cloud** | Free Developer Tier | • High-speed LPU inference across open-weights models (GPT-OSS, Qwen, Minimax)<br>• Official OpenAI-compatible endpoint (`api.groq.com`)<br>• Zero-cost API token usage within free rate limits | • Rate limit: 30 requests/minute on standard free tier; circuit breaker handles 429 failover |
@@ -42,5 +42,5 @@ Before deploying Hopper live to Vercel and Supabase:
   - `GITHUB_APP_ID`
   - `GITHUB_APP_PRIVATE_KEY`
 - [ ] In Supabase SQL Editor:
-  - Apply all forward-only migrations via `npm --prefix backend run migrate` (`0001` through `0028`).
+  - Apply all forward-only migrations via `npm --prefix backend run migrate` (`0001` through `0034`).
 
