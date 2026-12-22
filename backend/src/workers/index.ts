@@ -12,6 +12,7 @@
 import { getJobStore } from '../queue/job-store.js';
 import { drainQueue } from '../queue/consumer.js';
 import { pruneCoordination } from '../queue/coordination.js';
+import { scrubSecrets } from '../lib/parser/secret-scrubber.js';
 
 let timer: NodeJS.Timeout | null = null;
 let running = false;
@@ -67,7 +68,7 @@ export function startWorkers(options: WorkerLoopOptions = {}): void {
           if (pruned > 0) console.log(`[Worker] pruned ${pruned} expired coordination rows`);
         }
       } catch (err: any) {
-        console.error(`[Worker] poll cycle failed: ${err.message}`);
+        console.error(`[Worker] poll cycle failed: ${scrubSecrets(String(err?.message || 'unknown'))}`);
       } finally {
         tickInFlight = null;
       }

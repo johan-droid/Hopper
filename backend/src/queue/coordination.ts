@@ -16,6 +16,7 @@
 
 import crypto from 'node:crypto';
 import { DatabaseExecutor, getDatabaseExecutor } from '../db/client.js';
+import { scrubSecrets } from '../lib/parser/secret-scrubber.js';
 
 export interface DiagnosisLock {
   acquired: boolean;
@@ -89,6 +90,7 @@ export interface CoordinationBackend {
   getCoalescedDiagnosis(key: string): Promise<string | null>;
   releaseDiagnosisLock(key: string, token: string): Promise<void>;
   claimProcessedEvent(eventKey: string): Promise<boolean>;
+  completeProcessedEvent?(eventKey: string): Promise<void>;
   releaseProcessedEvent(eventKey: string): Promise<void>;
   checkHealth(): Promise<CoordinationHealth>;
   prune(retentionHours?: number): Promise<number>;
@@ -237,8 +239,9 @@ export class PostgresCoordination implements CoordinationBackend {
       return { acquired: Boolean(res.rows[0]?.acquired), key, token };
     } catch (err: any) {
       // Fail closed: expensive AI diagnosis coordination must never assume lock ownership during outages.
-      console.error(`[Coordination] diagnosis lock unavailable: ${err.message}`);
-      return { acquired: false, key, token, error: err.message };
+      const scrubbed = scrubSecrets(String(err?.message || 'unknown'));
+      console.error(`[Coordination] diagnosis lock unavailable: ${scrubbed}`);
+      return { acquired: false, key, token, error: scrubbed };
     }
   }
 
@@ -252,7 +255,7 @@ export class PostgresCoordination implements CoordinationBackend {
       );
       return Boolean(res.rows[0]?.completed);
     } catch (err: any) {
-      console.warn(`[Coordination] failed to complete diagnosis lock: ${err.message}`);
+      console.warn(`[Coordination] failed to complete diagnosis lock: ${scrubSecrets(String(err?.message || 'unknown'))}`);
       return false;
     }
   }
@@ -265,7 +268,7 @@ export class PostgresCoordination implements CoordinationBackend {
       );
       return res.rows[0]?.report_id || null;
     } catch (err: any) {
-      console.warn(`[Coordination] failed to get coalesced diagnosis: ${err.message}`);
+      console.warn(`[Coordination] failed to get coalesced diagnosis: ${scrubSecrets(String(err?.message || 'unknown'))}`);
       return null;
     }
   }
@@ -275,7 +278,7 @@ export class PostgresCoordination implements CoordinationBackend {
       await this.db.query(`SELECT hopper_release_diagnosis_lock($1, $2)`, [key, token]);
     } catch (err: any) {
       // Locks self-expire; a failed release must not fail the diagnosis.
-      console.warn(`[Coordination] lock release failed: ${err.message}`);
+      console.warn(`[Coordination] lock release failed: ${scrubSecrets(String(err?.message || 'unknown'))}`);
     }
   }
 
@@ -285,6 +288,10 @@ export class PostgresCoordination implements CoordinationBackend {
       [eventKey]
     );
     return Boolean(res.rows[0]?.claimed);
+  }
+
+  async completeProcessedEvent(eventKey: string): Promise<void> {
+    await this.db.query(`SELECT hopper_complete_processed_event($1)`, [eventKey]);
   }
 
   async releaseProcessedEvent(eventKey: string): Promise<void> {
@@ -301,7 +308,7 @@ export class PostgresCoordination implements CoordinationBackend {
         isHealthy: false,
         latencyMs: Date.now() - start,
         backend: 'postgres',
-        error: err.message || 'PostgreSQL coordination check failed',
+        error: 'PostgreSQL coordination check failed',
       };
     }
   }
@@ -544,6 +551,10 @@ export class InMemoryCoordination implements CoordinationBackend {
     return true;
   }
 
+  async completeProcessedEvent(eventKey: string): Promise<void> {
+    this.processed.add(eventKey);
+  }
+
   async releaseProcessedEvent(eventKey: string): Promise<void> {
     this.processed.delete(eventKey);
   }
@@ -683,6 +694,14 @@ export function releaseDiagnosisLock(key: string, token: string): Promise<void> 
 
 export function claimProcessedEvent(eventKey: string): Promise<boolean> {
   return getCoordination().claimProcessedEvent(eventKey);
+}
+
+export function completeProcessedEvent(eventKey: string): Promise<void> {
+  const backend = getCoordination();
+  if (typeof backend?.completeProcessedEvent === 'function') {
+    return backend.completeProcessedEvent(eventKey);
+  }
+  return Promise.resolve();
 }
 
 export function releaseProcessedEvent(eventKey: string): Promise<void> {

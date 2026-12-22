@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { ApiError } from './error-handler.js';
 import { WorkspaceRepository } from '../../db/repositories/workspace.repository.js';
 import { UserRole } from '../../db/types.js';
+import { UUID_REGEX } from './tenant-access.js';
 
 /**
  * Tenant Role-Based Access Control (RBAC) Middleware.
@@ -23,6 +24,9 @@ export function requireWorkspaceRole(
       const workspaceId = Array.isArray(rawWorkspaceId) ? rawWorkspaceId[0] : (rawWorkspaceId as string);
       if (!workspaceId) {
         throw ApiError.badRequest('Target workspace ID is missing from request route');
+      }
+      if (!UUID_REGEX.test(workspaceId)) {
+        throw ApiError.badRequest('Invalid workspace ID UUID');
       }
 
       // Check if user has an associated profile

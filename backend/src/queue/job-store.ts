@@ -14,6 +14,7 @@
  */
 
 import { DatabaseExecutor, getDatabaseExecutor } from '../db/client.js';
+import { scrubSecrets } from '../lib/parser/secret-scrubber.js';
 import {
   CI_EVENTS_QUEUE_NAME,
   QueueJobPayload,
@@ -80,7 +81,7 @@ export interface JobStore {
     options: FailOptions,
     workerId?: string
   ): Promise<{ dead: boolean; attempts: number }>;
-  retry(id: string, delaySeconds: number, reason: string): Promise<void>;
+  retry(id: string, delaySeconds: number, reason: string, workerId?: string): Promise<void>;
   /** Extends the processing lease of a job still owned by `workerId`. */
   renewLease(id: string, workerId: string, lockSeconds: number): Promise<boolean>;
   reapExpired(): Promise<number>;
@@ -89,8 +90,14 @@ export interface JobStore {
 }
 
 const DEFAULT_MAX_ATTEMPTS = 5;
+const MAX_ALLOWED_ATTEMPTS = 20;
 const BASE_BACKOFF_SECONDS = 5;
 const MAX_BACKOFF_SECONDS = 900;
+
+function normalizeMaxAttempts(value?: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_MAX_ATTEMPTS;
+  return Math.max(1, Math.min(MAX_ALLOWED_ATTEMPTS, Math.floor(value)));
+}
 
 export function computeBackoffSeconds(attempts: number): number {
   const exponential = BASE_BACKOFF_SECONDS * Math.pow(2, Math.max(0, attempts - 1));
@@ -128,7 +135,7 @@ export class PostgresJobStore implements JobStore {
       input.idempotencyKey ||
       buildWorkflowJobIdempotencyKey(input.payload as WorkflowJobEventData);
     const jobType = input.jobType || 'process-workflow-job';
-    const maxAttempts = input.maxAttempts || DEFAULT_MAX_ATTEMPTS;
+    const maxAttempts = normalizeMaxAttempts(input.maxAttempts);
     const wfPayload = input.payload as Partial<WorkflowJobEventData>;
 
     const inserted = await this.db.query<{ id: string }>(
@@ -203,78 +210,84 @@ export class PostgresJobStore implements JobStore {
     options: FailOptions,
     workerId?: string
   ): Promise<{ dead: boolean; attempts: number }> {
-    const res = await this.db.query<any>(
-      `SELECT attempts, max_attempts, queue_name, job_type, idempotency_key,
-              payload, org_login, repo_full_name, status, locked_by
-       FROM hopper_job_queue WHERE id = $1`,
-      [id]
+    // Atomic single-statement fencing, backoff computation, and DLQ insertion:
+    // eliminates the unlocked pre-SELECT and ensures a job cannot become 'dead'
+    // without a corresponding row in hopper_job_dead_letters.
+    const scrubbedError = scrubSecrets(String(options.error || 'Job failed')).slice(0, 4000);
+    const explicitDelay =
+      typeof options.delaySeconds === 'number' && Number.isFinite(options.delaySeconds)
+        ? Math.max(0, options.delaySeconds)
+        : null;
+    const jitterRatio = Math.random() * 0.2;
+    const params: unknown[] = [
+      id,
+      scrubbedError,
+      explicitDelay,
+      options.maxAttempts ?? null,
+      jitterRatio,
+    ];
+    let fenceClause = '';
+    if (workerId !== undefined) {
+      params.push(workerId);
+      fenceClause = ` AND status = 'processing' AND locked_by = $6`;
+    }
+
+    const updated = await this.db.query<{ attempts: number; status: string }>(
+      `WITH updated AS (
+         UPDATE hopper_job_queue
+         SET status = CASE WHEN attempts >= COALESCE($4::int, max_attempts) THEN 'dead' ELSE 'failed' END,
+             last_error = $2,
+             available_at = NOW() + make_interval(
+               secs => COALESCE(
+                 $3::double precision,
+                 LEAST(
+                   900.0,
+                   5.0 * POWER(2.0, GREATEST(0, attempts - 1)) * (1.0 + $5::double precision)
+                 )
+               )
+             ),
+             updated_at = NOW(),
+             locked_at = NULL,
+             locked_by = NULL,
+             lock_expires_at = NULL
+         WHERE id = $1${fenceClause}
+         RETURNING id, attempts, max_attempts, status, queue_name, job_type,
+                   idempotency_key, payload, org_login, repo_full_name
+       ),
+       dead_letter AS (
+         INSERT INTO hopper_job_dead_letters
+           (job_id, queue_name, job_type, idempotency_key, payload,
+            org_login, repo_full_name, attempts, last_error)
+         SELECT id, queue_name, job_type, idempotency_key, payload,
+                org_login, repo_full_name, attempts, $2
+         FROM updated
+         WHERE status = 'dead'
+         RETURNING 1
+       )
+       SELECT attempts, status FROM updated`,
+      params
     );
 
-    const row = res.rows[0];
+    const row = updated.rows[0];
     if (!row) {
       return { dead: false, attempts: 0 };
     }
 
-    // Fencing: a worker whose lease expired and was reclaimed must not touch
-    // the row another worker now owns.
-    if (
-      workerId !== undefined &&
-      (row.status !== 'processing' || row.locked_by !== workerId)
-    ) {
-      return { dead: false, attempts: Number(row.attempts) };
-    }
-
-    const attempts = Number(row.attempts);
-    const maxAttempts = options.maxAttempts ?? Number(row.max_attempts) ?? DEFAULT_MAX_ATTEMPTS;
-    const isDead = attempts >= maxAttempts;
-    const delaySeconds =
-      options.delaySeconds ?? computeBackoffWithJitter(attempts);
-
-    if (options.delaySeconds !== undefined && attempts >= maxAttempts) {
-      // Explicit retry requests still respect the attempt ceiling.
-    }
-
-    await this.db.query(
-      `UPDATE hopper_job_queue
-       SET status = CASE WHEN $2 THEN 'dead' ELSE 'failed' END,
-           last_error = $3,
-           available_at = NOW() + make_interval(secs => $4),
-           updated_at = NOW(),
-           locked_at = NULL,
-           locked_by = NULL,
-           lock_expires_at = NULL
-       WHERE id = $1`,
-      [id, isDead, options.error.slice(0, 4000), Math.max(0, delaySeconds)]
-    );
-
-    if (isDead) {
-      await this.db.query(
-        `INSERT INTO hopper_job_dead_letters
-           (job_id, queue_name, job_type, idempotency_key, payload,
-            org_login, repo_full_name, attempts, last_error)
-         VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9)`,
-        [
-          id,
-          row.queue_name,
-          row.job_type,
-          row.idempotency_key,
-          JSON.stringify(row.payload),
-          row.org_login,
-          row.repo_full_name,
-          attempts,
-          options.error.slice(0, 4000),
-        ]
-      );
-    }
-
-    return { dead: isDead, attempts };
+    return { dead: row.status === 'dead', attempts: Number(row.attempts) };
   }
 
   /**
    * Schedule a retry without counting it as a failure (used when a diagnosis
    * lock is held by a sibling matrix job).
    */
-  async retry(id: string, delaySeconds: number, reason: string): Promise<void> {
+  async retry(id: string, delaySeconds: number, reason: string, workerId?: string): Promise<void> {
+    const scrubbedReason = scrubSecrets(String(reason || 'retry scheduled')).slice(0, 4000);
+    const params: unknown[] = [id, scrubbedReason, Math.max(0, delaySeconds)];
+    let fenceClause = '';
+    if (workerId !== undefined) {
+      params.push(workerId);
+      fenceClause = ` AND status = 'processing' AND locked_by = $4`;
+    }
     await this.db.query(
       `UPDATE hopper_job_queue
        SET status = 'failed',
@@ -285,8 +298,8 @@ export class PostgresJobStore implements JobStore {
            locked_at = NULL,
            locked_by = NULL,
            lock_expires_at = NULL
-       WHERE id = $1`,
-      [id, reason.slice(0, 4000), Math.max(0, delaySeconds)]
+       WHERE id = $1${fenceClause}`,
+      params
     );
   }
 
@@ -297,8 +310,43 @@ export class PostgresJobStore implements JobStore {
               updated_at = NOW()
         WHERE id = $1
           AND status = 'processing'
-          AND locked_by = $2`,
+          AND locked_by = $2
+          AND (lock_expires_at IS NULL OR lock_expires_at > NOW())`,
       [id, workerId, lockSeconds]
+    );
+    return (res.rowCount ?? 0) > 0;
+  }
+
+  /**
+   * Atomically replays a dead-lettered job back into the pending queue, clearing
+   * its attempt counter, stale lock fields, and processed-event claim.
+   */
+  async requeueDeadLetter(deadLetterId: string): Promise<boolean> {
+    const res = await this.db.query<{ id: string }>(
+      `WITH removed AS (
+         DELETE FROM hopper_job_dead_letters
+         WHERE id = $1
+         RETURNING job_id, idempotency_key
+       ),
+       cleared_claim AS (
+         DELETE FROM hopper_processed_events p
+         USING removed r
+         WHERE p.event_key = r.idempotency_key
+         RETURNING 1
+       )
+       UPDATE hopper_job_queue j
+       SET status = 'pending',
+           attempts = 0,
+           available_at = NOW(),
+           locked_at = NULL,
+           locked_by = NULL,
+           lock_expires_at = NULL,
+           last_error = NULL,
+           updated_at = NOW()
+       FROM removed r
+       WHERE j.id = r.job_id
+       RETURNING j.id`,
+      [deadLetterId]
     );
     return (res.rowCount ?? 0) > 0;
   }
@@ -369,13 +417,14 @@ export class InMemoryJobStore implements JobStore {
   private sequence = 0;
 
   async enqueue(input: EnqueueInput): Promise<EnqueueResult> {
+    const queueName = input.queueName || CI_EVENTS_QUEUE_NAME;
     const idempotencyKey =
       input.idempotencyKey ||
       buildWorkflowJobIdempotencyKey(input.payload as WorkflowJobEventData);
     const wfPayload = input.payload as Partial<WorkflowJobEventData>;
 
     for (const job of this.jobs.values()) {
-      if (job.idempotencyKey === idempotencyKey) {
+      if (job.queueName === queueName && job.idempotencyKey === idempotencyKey) {
         return { id: job.id, idempotencyKey, duplicate: true };
       }
     }
@@ -383,12 +432,12 @@ export class InMemoryJobStore implements JobStore {
     const id = `job_${++this.sequence}_${Date.now()}`;
     this.jobs.set(id, {
       id,
-      queueName: input.queueName || CI_EVENTS_QUEUE_NAME,
+      queueName,
       jobType: input.jobType || 'process-workflow-job',
       idempotencyKey,
       payload: input.payload,
       attempts: 0,
-      maxAttempts: input.maxAttempts || DEFAULT_MAX_ATTEMPTS,
+      maxAttempts: normalizeMaxAttempts(input.maxAttempts),
       orgLogin: wfPayload.orgLogin ?? null,
       repoFullName: wfPayload.repoFullName ?? null,
       status: 'pending',
@@ -451,9 +500,12 @@ export class InMemoryJobStore implements JobStore {
     return { dead, attempts: job.attempts };
   }
 
-  async retry(id: string, delaySeconds: number, reason: string): Promise<void> {
+  async retry(id: string, delaySeconds: number, reason: string, workerId?: string): Promise<void> {
     const job = this.jobs.get(id);
     if (!job) return;
+    if (workerId !== undefined && (job.status !== 'processing' || job.lockedBy !== workerId)) {
+      return;
+    }
     job.status = 'failed';
     job.attempts = Math.max(0, job.attempts - 1);
     job.lastError = reason;
@@ -463,9 +515,11 @@ export class InMemoryJobStore implements JobStore {
   }
 
   async renewLease(id: string, workerId: string, lockSeconds: number): Promise<boolean> {
+    const now = Date.now();
     const job = this.jobs.get(id);
     if (!job || job.status !== 'processing' || job.lockedBy !== workerId) return false;
-    job.lockExpiresAt = Date.now() + Math.max(30, lockSeconds) * 1000;
+    if (job.lockExpiresAt !== undefined && job.lockExpiresAt <= now) return false;
+    job.lockExpiresAt = now + Math.max(30, lockSeconds) * 1000;
     return true;
   }
 
@@ -476,12 +530,25 @@ export class InMemoryJobStore implements JobStore {
       if (job.status !== 'processing' || !job.lockExpiresAt) continue;
       if (job.lockExpiresAt >= now) continue;
       job.status = job.attempts >= job.maxAttempts ? 'dead' : 'failed';
+      job.lastError = job.lastError || 'lock expired: consumer did not complete the job';
       job.availableAt = now;
       job.lockExpiresAt = undefined;
       job.lockedBy = undefined;
       reaped++;
     }
     return reaped;
+  }
+
+  async requeueDeadLetter(jobId: string): Promise<boolean> {
+    const job = this.jobs.get(jobId);
+    if (!job || job.status !== 'dead') return false;
+    job.status = 'pending';
+    job.attempts = 0;
+    job.availableAt = Date.now();
+    job.lockedBy = undefined;
+    job.lockExpiresAt = undefined;
+    job.lastError = undefined;
+    return true;
   }
 
   async metrics(): Promise<QueueMetrics> {

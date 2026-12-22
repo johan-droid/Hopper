@@ -129,7 +129,7 @@ export function csrfOriginProtectionMiddleware(req: Request, _res: Response, nex
 
   // Explicit Bearer authorization headers cannot be sent automatically by CSRF form posts
   const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
+  if (authHeader && authHeader.startsWith('Bearer ') && authHeader.slice(7).trim().length > 0) {
     return next();
   }
 

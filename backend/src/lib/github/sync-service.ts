@@ -12,6 +12,7 @@ import { UserProfileRepository } from '../../db/repositories/user-profile.reposi
 import { GitHubUserProfile, isSyntheticGitHubToken } from './user-auth.js';
 import { GitHubApiClient, GitHubApiError, defaultGitHubApiClient } from './api-client.js';
 import { RequestPriority } from './rate-limiter.js';
+import { scrubSecrets } from '../parser/secret-scrubber.js';
 
 export class GitHubSyncError extends Error {
   constructor(
@@ -181,7 +182,7 @@ export class GitHubSyncService {
             process.env.NODE_ENV === 'production'
               ? '[GitHubSync] Production repository sync failed'
               : '[GitHubSync] Repository sync failed';
-          throw new GitHubSyncError(`${prefix}: ${err.message}`, status, isRetryable, isThrottled);
+          throw new GitHubSyncError(`${prefix}: ${scrubSecrets(String(err?.message || 'unknown'))}`, status, isRetryable, isThrottled);
         }
         console.warn(`[GitHubSync] Network sync failed (${err.message}). Using local deterministic sync.`);
       }
@@ -221,35 +222,65 @@ export class GitHubSyncService {
     const syncedOrgs: SyncedOrgSummary[] = [];
     const orgMap = new Map<string, string>(); // login -> Hopper org.id
     const orgWorkspaceMap = new Map<string, string | null>(); // login -> owning workspace
+    const skippedOrgLogins = new Set<string>();
 
-    // Always include user personal account as an organization tenant
+    // Always include user personal account as an organization tenant when it is
+    // unowned or already belongs to this workspace (never cross-tenant overwrite).
     const userPersonalInstallationId = githubUser.id;
-    const personalOrg = await this.orgRepo.upsert({
-      githubInstallationId: userPersonalInstallationId,
-      githubAccountLogin: githubUser.login,
-      githubAccountType: 'User',
-      plan: 'free',
-      workspaceId: activeWorkspaceId,
-    });
-    orgMap.set(githubUser.login.toLowerCase(), personalOrg.id);
-    orgWorkspaceMap.set(githubUser.login.toLowerCase(), personalOrg.workspace_id ?? null);
-    syncedOrgs.push({
-      id: personalOrg.id,
-      login: personalOrg.github_account_login,
-      type: personalOrg.github_account_type,
-      installationId: personalOrg.github_installation_id,
-    });
+    const existingPersonalOrg =
+      typeof this.orgRepo.findByGithubInstallationId === 'function'
+        ? await this.orgRepo.findByGithubInstallationId(userPersonalInstallationId)
+        : null;
+    const personalOrg =
+      existingPersonalOrg?.workspace_id && existingPersonalOrg.workspace_id !== activeWorkspaceId
+        ? null
+        : await this.orgRepo.upsert({
+            githubInstallationId: userPersonalInstallationId,
+            githubAccountLogin: githubUser.login,
+            githubAccountType: 'User',
+            plan: 'free',
+            workspaceId: activeWorkspaceId,
+          });
+    if (personalOrg && (!personalOrg.workspace_id || personalOrg.workspace_id === activeWorkspaceId)) {
+      orgMap.set(githubUser.login.toLowerCase(), personalOrg.id);
+      orgWorkspaceMap.set(githubUser.login.toLowerCase(), personalOrg.workspace_id ?? null);
+      syncedOrgs.push({
+        id: personalOrg.id,
+        login: personalOrg.github_account_login,
+        type: personalOrg.github_account_type,
+        installationId: personalOrg.github_installation_id,
+      });
+    } else {
+      skippedOrgLogins.add(githubUser.login.toLowerCase());
+    }
 
     for (const org of rawOrgs) {
       if (org.login.toLowerCase() === githubUser.login.toLowerCase()) continue;
 
+      const installationKey = org.id || Math.abs(hashCode(org.login));
+      const existingOrg =
+        typeof this.orgRepo.findByGithubInstallationId === 'function'
+          ? await this.orgRepo.findByGithubInstallationId(installationKey)
+          : null;
+      // Tenant isolation: never mutate status or attach repositories to an org
+      // already owned by another workspace during a user-initiated sync.
+      if (existingOrg?.workspace_id && existingOrg.workspace_id !== activeWorkspaceId) {
+        skippedOrgLogins.add(org.login.toLowerCase());
+        continue;
+      }
+
       const synced = await this.orgRepo.upsert({
-        githubInstallationId: org.id || Math.abs(hashCode(org.login)),
+        githubInstallationId: installationKey,
         githubAccountLogin: org.login,
         githubAccountType: 'Organization',
         plan: 'free',
         workspaceId: activeWorkspaceId,
       });
+
+      if (synced.workspace_id && synced.workspace_id !== activeWorkspaceId) {
+        skippedOrgLogins.add(org.login.toLowerCase());
+        continue;
+      }
 
       orgMap.set(org.login.toLowerCase(), synced.id);
       orgWorkspaceMap.set(org.login.toLowerCase(), synced.workspace_id ?? null);
@@ -270,9 +301,26 @@ export class GitHubSyncService {
       const batchResults = await Promise.all(
         batch.map(async (repo) => {
           const ownerLogin = repo.owner?.login?.toLowerCase() || githubUser.login.toLowerCase();
-          const orgId = orgMap.get(ownerLogin) ?? personalOrg.id;
+          if (skippedOrgLogins.has(ownerLogin)) {
+            return null;
+          }
+          const orgId = orgMap.get(ownerLogin) ?? personalOrg?.id;
+          if (!orgId) {
+            return null;
+          }
           // Never move an existing repository into a different tenant workspace.
           const repoWorkspaceId = orgWorkspaceMap.get(ownerLogin) ?? activeWorkspaceId;
+          if (repoWorkspaceId !== activeWorkspaceId) {
+            return null;
+          }
+
+          const existingRepo =
+            typeof this.repoRepo.findByGithubRepoId === 'function'
+              ? await this.repoRepo.findByGithubRepoId(repo.id)
+              : null;
+          if (existingRepo?.workspace_id && existingRepo.workspace_id !== activeWorkspaceId) {
+            return null;
+          }
 
           const synced = await this.repoRepo.upsert({
             orgId,
@@ -282,6 +330,10 @@ export class GitHubSyncService {
             workspaceId: repoWorkspaceId,
             isActive: true,
           });
+
+          if (synced.workspace_id && synced.workspace_id !== activeWorkspaceId) {
+            return null;
+          }
 
           const visibility: 'public' | 'private' | 'internal' =
             repo.visibility || (repo.private ? 'private' : 'public');
@@ -302,7 +354,9 @@ export class GitHubSyncService {
           };
         })
       );
-      syncedRepos.push(...batchResults);
+      for (const entry of batchResults) {
+        if (entry) syncedRepos.push(entry);
+      }
     }
 
     return {
@@ -329,10 +383,11 @@ export class GitHubSyncService {
 
   async handleInstallationCreated(payload: any, ipAddress?: string): Promise<void> {
     const installation = payload.installation;
-    if (!installation) return;
+    if (!installation || typeof installation.id !== 'number' || installation.id <= 0) return;
 
     const account = installation.account || {};
-    const orgLogin = account.login;
+    const orgLogin = typeof account.login === 'string' ? account.login.trim() : '';
+    if (!orgLogin) return;
     const accountType = account.type === 'Organization' ? 'Organization' : 'User';
 
     const org = await this.orgRepo.upsert({
@@ -362,6 +417,12 @@ export class GitHubSyncService {
     // If repositories list is supplied in payload, sync them
     if (Array.isArray(payload.repositories)) {
       for (const repo of payload.repositories) {
+        if (!repo || typeof repo.id !== 'number' || typeof repo.full_name !== 'string') continue;
+        const existingRepo =
+          typeof this.repoRepo.findByGithubRepoId === 'function'
+            ? await this.repoRepo.findByGithubRepoId(repo.id)
+            : null;
+        if (existingRepo && existingRepo.org_id !== org.id) continue;
         await this.repoRepo.upsert({
           orgId: org.id,
           githubRepoId: repo.id,
@@ -443,8 +504,15 @@ export class GitHubSyncService {
     const org = await this.orgRepo.findByGithubInstallationId(installationId);
     if (!org) return;
 
-    const reposAdded = payload.repositories_added || [];
+    const reposAdded = Array.isArray(payload.repositories_added) ? payload.repositories_added : [];
+    const acceptedRepos: Array<{ id: number; fullName: string }> = [];
     for (const repo of reposAdded) {
+      if (!repo || typeof repo.id !== 'number' || typeof repo.full_name !== 'string') continue;
+      const existingRepo =
+        typeof this.repoRepo.findByGithubRepoId === 'function'
+          ? await this.repoRepo.findByGithubRepoId(repo.id)
+          : null;
+      if (existingRepo && existingRepo.org_id !== org.id) continue;
       await this.repoRepo.upsert({
         orgId: org.id,
         githubRepoId: repo.id,
@@ -458,6 +526,7 @@ export class GitHubSyncService {
         lastSyncedAt: new Date(),
         fullName: repo.full_name,
       });
+      acceptedRepos.push({ id: repo.id, fullName: repo.full_name });
     }
 
     await this.orgRepo.recordAuditEvent({
@@ -466,7 +535,7 @@ export class GitHubSyncService {
       eventType: 'installation_repositories.added',
       actorLogin: payload.sender?.login || null,
       details: {
-        added: reposAdded.map((r: any) => ({ id: r.id, fullName: r.full_name })),
+        added: acceptedRepos,
       },
       ipAddress,
     });
@@ -479,9 +548,15 @@ export class GitHubSyncService {
     const org = await this.orgRepo.findByGithubInstallationId(installationId);
     if (!org) return;
 
-    const reposRemoved = payload.repositories_removed || [];
+    const reposRemoved = Array.isArray(payload.repositories_removed) ? payload.repositories_removed : [];
+    const acceptedRemoved: Array<{ id: number; fullName: string | null }> = [];
     for (const repo of reposRemoved) {
-      await this.repoRepo.deactivateByGithubRepoId(repo.id);
+      if (!repo || typeof repo.id !== 'number') continue;
+      await this.repoRepo.deactivateByGithubRepoId(repo.id, org.id);
+      acceptedRemoved.push({
+        id: repo.id,
+        fullName: typeof repo.full_name === 'string' ? repo.full_name : null,
+      });
     }
 
     await this.orgRepo.recordAuditEvent({
@@ -490,7 +565,7 @@ export class GitHubSyncService {
       eventType: 'installation_repositories.removed',
       actorLogin: payload.sender?.login || null,
       details: {
-        removed: reposRemoved.map((r: any) => ({ id: r.id, fullName: r.full_name })),
+        removed: acceptedRemoved,
       },
       ipAddress,
     });

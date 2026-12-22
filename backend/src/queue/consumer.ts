@@ -16,14 +16,14 @@
  */
 
 import { getJobStore, QueuedJob } from './job-store.js';
-import { claimProcessedEvent } from './coordination.js';
+import { claimProcessedEvent, completeProcessedEvent, releaseProcessedEvent } from './coordination.js';
 import { QueueMessageSchema, JobDiagnosticResult, QueueMessage } from './types.js';
-import { releaseProcessedEvent } from './coordination.js';
 import { processWorkflowJob, ProcessorDependencies } from '../workers/processors/workflow-job.processor.js';
 import { processSlackAlert } from '../workers/processors/slack-alert.processor.js';
 import { processGitHubSyncJob } from '../workers/processors/github-sync.processor.js';
 import { WorkspaceSyncRepository } from '../db/repositories/workspace-sync.repository.js';
 import { getDatabaseExecutor } from '../db/client.js';
+import { scrubSecrets } from '../lib/parser/secret-scrubber.js';
 import { ZodError } from 'zod';
 import { PermanentJobError, TransientRetryableError } from './types.js';
 
@@ -63,6 +63,9 @@ export async function handleQueueMessage(
   try {
     if (message.jobType === 'process-github-sync') {
       const outcome = await processGitHubSyncJob(message.payload);
+      if (outcome.status !== 'duplicate_ignored') {
+        await completeProcessedEvent(message.idempotencyKey).catch(() => undefined);
+      }
       return {
         result: {
           status: 'skipped',
@@ -80,6 +83,7 @@ export async function handleQueueMessage(
     // never notify twice; they carry the same payload schema.
     if (message.jobType === 'process-slack-alert') {
       const alertOutcome = await processSlackAlert(message.payload, options.deps);
+      await completeProcessedEvent(message.idempotencyKey).catch(() => undefined);
       return {
         result: {
           status: 'skipped',
@@ -99,6 +103,7 @@ export async function handleQueueMessage(
       return { result, duplicate: false, deferred: true };
     }
 
+    await completeProcessedEvent(message.idempotencyKey).catch(() => undefined);
     return { result, duplicate: false, deferred: false };
   } catch (err) {
     // Release the claim so the retry is allowed to process this event.
@@ -133,8 +138,17 @@ export async function drainQueue(options: {
     // Heartbeat: renew the processing lease while this worker is still alive
     // so a slow healthy job is never reclaimed by another consumer.
     const heartbeatIntervalMs = Math.max(1000, Math.floor((leaseSeconds * 1000) / 3));
+    let leaseLost = false;
     const heartbeat = setInterval(() => {
-      void store.renewLease(job.id, options.workerId, leaseSeconds).catch(() => false);
+      void store
+        .renewLease(job.id, options.workerId, leaseSeconds)
+        .then((renewed) => {
+          if (!renewed && !leaseLost) {
+            leaseLost = true;
+            console.warn(`[QueueConsumer] Lost processing lease for job ${job.id} (worker=${options.workerId})`);
+          }
+        })
+        .catch(() => false);
     }, heartbeatIntervalMs);
     heartbeat.unref?.();
 
@@ -152,7 +166,12 @@ export async function drainQueue(options: {
       );
 
       if (outcome.deferred) {
-        await store.retry(job.id, 5, outcome.result.reason || 'deferred: diagnosis lock held');
+        await store.retry(
+          job.id,
+          5,
+          outcome.result.reason || 'deferred: diagnosis lock held',
+          options.workerId
+        );
         deferred++;
         continue;
       }
@@ -178,7 +197,7 @@ export async function drainQueue(options: {
             .markTerminalFailure(
               p.workspaceId,
               'failed',
-              err?.message || 'Maximum synchronization retry attempts exhausted',
+              scrubSecrets(String(err?.message || 'Maximum synchronization retry attempts exhausted')),
               p.syncRequestId
             )
             .catch(() => undefined);
@@ -219,7 +238,8 @@ function getRetryAfterSeconds(error: unknown): number | undefined {
  */
 export async function processQueuedJob(
   job: QueuedJob,
-  deps: ProcessorDependencies = {}
+  deps: ProcessorDependencies = {},
+  workerId?: string
 ): Promise<ConsumeOutcome> {
   const store = getJobStore();
   const outcome = await handleQueueMessage(
@@ -235,11 +255,11 @@ export async function processQueuedJob(
   );
 
   if (outcome.deferred) {
-    await store.retry(job.id, 5, outcome.result.reason || 'deferred: diagnosis lock held');
+    await store.retry(job.id, 5, outcome.result.reason || 'deferred: diagnosis lock held', workerId);
     return outcome;
   }
 
-  await store.complete(job.id, outcome.result);
+  await store.complete(job.id, outcome.result, workerId);
   return outcome;
 }
 
@@ -264,7 +284,11 @@ export async function checkQueueHealth(): Promise<{
       deadLetters,
     };
   } catch (err: any) {
-    return { isHealthy: false, backend: 'postgres', error: err.message };
+    return {
+      isHealthy: false,
+      backend: 'postgres',
+      error: scrubSecrets(String(err?.message || 'Queue health check failed')).slice(0, 200),
+    };
   }
 }
 

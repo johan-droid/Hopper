@@ -33,6 +33,7 @@ import { processWorkflowJob } from '../../workers/processors/workflow-job.proces
 import { GitHubSyncService } from '../../lib/github/sync-service.js';
 import { OrganizationRepository } from '../../db/repositories/organization.repository.js';
 import { RepositoryRepository } from '../../db/repositories/repository.repository.js';
+import { scrubSecrets } from '../../lib/parser/secret-scrubber.js';
 
 export interface WebhookRouterDependencies {
   syncService?: GitHubSyncService;
@@ -174,8 +175,9 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
         await completeDelivery();
         return res.status(200).json({ status: 'ignored', reason: `Unhandled installation action: ${action}` });
       } catch (err: any) {
-        console.error(`[GitHub] Error processing installation.${action}: ${err.message}`);
-        await failDelivery(err.message);
+        const safeErr = scrubSecrets(String(err?.message || 'unknown')).slice(0, 200);
+        console.error(`[GitHub] Error processing installation.${action}: ${safeErr}`);
+        await failDelivery(safeErr);
         return res.status(500).json({ error: 'Failed to process installation lifecycle event' });
       }
     }
@@ -195,8 +197,9 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
         await completeDelivery();
         return res.status(200).json({ status: 'ignored', reason: `Unhandled installation_repositories action: ${action}` });
       } catch (err: any) {
-        console.error(`[GitHub] Error processing installation_repositories.${action}: ${err.message}`);
-        await failDelivery(err.message);
+        const safeErr = scrubSecrets(String(err?.message || 'unknown')).slice(0, 200);
+        console.error(`[GitHub] Error processing installation_repositories.${action}: ${safeErr}`);
+        await failDelivery(safeErr);
         return res.status(500).json({ error: 'Failed to process installation_repositories event' });
       }
     }
@@ -225,32 +228,64 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
 
     // Strict Identity Extraction
     const isProduction = process.env.NODE_ENV === 'production' || req.headers['x-strict-identity'] === 'true';
-    const installationId = payload.installation?.id;
-    const orgLogin = payload.organization?.login || payload.repository?.owner?.login || (isProduction ? '' : 'default-org');
-    const repoFullName = payload.repository?.full_name;
-    const githubRepoId = payload.repository?.id;
-    const commitSha = payload.workflow_job?.head_sha || payload.workflow_run?.head_sha;
-    const githubRunId = payload.workflow_run?.id || payload.workflow_job?.run_id;
-    const githubJobId = payload.workflow_job?.id || payload.workflow_run?.id;
+    const rawInstallationId = payload.installation?.id;
+    const installationId =
+      typeof rawInstallationId === 'number' && Number.isInteger(rawInstallationId) && rawInstallationId > 0
+        ? rawInstallationId
+        : undefined;
+    const rawOrgLogin = payload.organization?.login || payload.repository?.owner?.login;
+    const orgLogin =
+      typeof rawOrgLogin === 'string' && rawOrgLogin.trim()
+        ? rawOrgLogin.trim()
+        : isProduction
+        ? ''
+        : 'default-org';
+    const repoFullName =
+      typeof payload.repository?.full_name === 'string' && payload.repository.full_name.trim()
+        ? payload.repository.full_name.trim()
+        : undefined;
+    const rawRepoId = payload.repository?.id;
+    const githubRepoId =
+      typeof rawRepoId === 'number' && Number.isInteger(rawRepoId) && rawRepoId > 0
+        ? rawRepoId
+        : undefined;
+    const commitSha =
+      typeof payload.workflow_job?.head_sha === 'string' && payload.workflow_job.head_sha.trim()
+        ? payload.workflow_job.head_sha.trim()
+        : typeof payload.workflow_run?.head_sha === 'string' && payload.workflow_run.head_sha.trim()
+        ? payload.workflow_run.head_sha.trim()
+        : undefined;
+    const rawRunId = payload.workflow_run?.id || payload.workflow_job?.run_id;
+    const githubRunId =
+      typeof rawRunId === 'number' && Number.isInteger(rawRunId) && rawRunId > 0
+        ? rawRunId
+        : undefined;
+    const rawJobId = payload.workflow_job?.id || payload.workflow_run?.id;
+    const githubJobId =
+      typeof rawJobId === 'number' && Number.isInteger(rawJobId) && rawJobId > 0
+        ? rawJobId
+        : undefined;
 
     // In strict/production mode, strictly require authentic identity parameters without fallback fabrication
     if (
       isProduction &&
-      (!installationId || !orgLogin || !repoFullName || !githubRepoId || !githubRunId || !commitSha)
+      (!installationId || !orgLogin || !repoFullName || !githubRepoId || !githubRunId || !githubJobId || !commitSha)
     ) {
       await completeDelivery();
       return res.status(422).json({
         error: 'Unprocessable Entity',
-        message: 'Missing required GitHub identity fields (installation.id, organization.login, repository.id, repository.full_name, workflow_run.id, commit_sha)',
+        message: 'Missing required GitHub identity fields (installation.id, organization.login, repository.id, repository.full_name, workflow_run.id, workflow_job.id, commit_sha)',
       });
     }
 
     // In production the installation and repository must already be linked.
     // An unknown installation or removed repository is acknowledged and
     // ignored; database outages fail closed so GitHub can retry the delivery.
+    let cachedOrg: Awaited<ReturnType<typeof orgRepo.findByGithubInstallationId>> | undefined;
     if (isProduction && installationId && githubRepoId && repoFullName) {
       try {
         const installedOrg = await orgRepo.findByGithubInstallationId(installationId);
+        cachedOrg = installedOrg;
         if (!installedOrg || installedOrg.installation_status !== 'active') {
           await completeDelivery();
           return res.status(200).json({ status: 'ignored', reason: 'Unknown or inactive GitHub installation' });
@@ -266,13 +301,13 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
           return res.status(200).json({ status: 'ignored', reason: 'Unknown or inactive repository installation' });
         }
       } catch (err: any) {
-        await failDelivery(err.message);
+        await failDelivery(scrubSecrets(String(err?.message || 'unknown')).slice(0, 200));
         return res.status(503).json({ error: 'GitHub installation lookup unavailable', retryable: true });
       }
     }
 
-    // Check if installation is suspended or deleted
-    if (installationId) {
+    // Check if installation is suspended or deleted (reuse prod lookup when available — BE-031)
+    if (installationId && cachedOrg === undefined) {
       try {
         const org = await orgRepo.findByGithubInstallationId(installationId);
         if (org && org.installation_status === 'suspended') {
@@ -290,7 +325,7 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
           });
         }
       } catch (err: any) {
-        await failDelivery(err.message);
+        await failDelivery(scrubSecrets(String(err?.message || 'unknown')).slice(0, 200));
         return res.status(503).json({
           error: 'GitHub installation status lookup unavailable',
           retryable: true,
@@ -352,8 +387,9 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
         await completeDelivery();
         return res.status(200).json(syncResult);
       } catch (err: any) {
-        console.error(`[GitHub] Synchronous processing failed: ${err.message}`);
-        await failDelivery(err.message);
+        const safeErr = scrubSecrets(String(err?.message || 'unknown')).slice(0, 200);
+        console.error(`[GitHub] Synchronous processing failed: ${safeErr}`);
+        await failDelivery(safeErr);
         return res.status(500).json({
           error: 'Synchronous processing failed',
           retryable: true,
@@ -366,8 +402,9 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
     try {
       enqueued = await enqueueWorkflowJob(eventData);
     } catch (err: any) {
-      console.error(`[GitHub] Durable enqueue failed: ${err.message}`);
-      await failDelivery(err.message);
+      const safeErr = scrubSecrets(String(err?.message || 'unknown')).slice(0, 200);
+      console.error(`[GitHub] Durable enqueue failed: ${safeErr}`);
+      await failDelivery(safeErr);
       return res.status(503).json({
         error: 'Event could not be durably queued',
         retryable: true,

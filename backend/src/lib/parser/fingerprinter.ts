@@ -97,9 +97,15 @@ export function computeFailureSignature(
     .replace(/^\[L\d+\]\s*/gm, '')
     // Replace UUIDs
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<UUID>')
-    // GitHub runner checkout roots and common temporary directories vary by run.
+    // GitHub runner checkout roots, Docker action workspaces, and temp dirs vary by run.
+    // Note: use (^|[\s("'=]) instead of \b because '/' is not a word character (BE-051).
     .replace(/\/(?:home\/runner\/work|Users\/runner\/work)\/[^/\s]+\/[^/\s]+/gi, '<WORKSPACE>')
-    .replace(/\b(?:\/tmp|\/var\/folders|C:\\Users\\[^\\]+\\AppData\\Local\\Temp)\\?[^\s:)]*/gi, '<TMP_PATH>')
+    .replace(/\/github\/workspace\b/gi, '<WORKSPACE>')
+    .replace(/(^|[\s("'=])(?:\/tmp|\/var\/folders)(?:\/[^\s:)]*)?/gi, '$1<TMP_PATH>')
+    .replace(/C:\\Users\\[^\\]+\\AppData\\Local\\Temp\\?[^\s:)]*/gi, '<TMP_PATH>')
+    // Normalize dependency versions inside node_modules / .pnpm paths without touching assertion literals.
+    .replace(/(node_modules\/\.pnpm\/[^/\s@]+@)\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/gi, '$1<VER>')
+    .replace(/(node_modules\/[^/\s@]+@)\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/gi, '$1<VER>')
     // ISO timestamps and standalone commit IDs are execution metadata.
     .replace(/\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b/g, '<TIMESTAMP>')
     .replace(/\b(?:commit|sha)[:= ]+[0-9a-f]{7,40}\b/gi, '<COMMIT>')
@@ -113,8 +119,8 @@ export function computeFailureSignature(
     .replace(/:(\d+)\b/g, ':<LN>')
     // Normalize durations (e.g., "5002 ms", "30.4s")
     .replace(/\b\d+(?:\.\d+)?\s*(?:ms|s|sec|seconds|minutes)\b/gi, '<DURATION>')
-    // Normalize dynamic port numbers or PIDs
-    .replace(/\b(?:port|pid)\s+\d+\b/gi, 'port <NUM>')
+    // Normalize dynamic port numbers or PIDs without collapsing port vs pid semantics (BE-051)
+    .replace(/\b(port|pid)\s+\d+\b/gi, '$1 <NUM>')
     // Normalize ephemeral host:port values while preserving surrounding error text.
     .replace(/\b(localhost|127\.0\.0\.1|\[::1\]):\d{2,5}\b/gi, '$1:<PORT>')
     // Collapse multiple whitespace

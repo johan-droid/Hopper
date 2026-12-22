@@ -2,11 +2,14 @@ import { GitHubSyncJobEventData } from '../../queue/types.js';
 import { GitHubSyncError, GitHubSyncService } from '../../lib/github/sync-service.js';
 import { GitHubApiError } from '../../lib/github/api-client.js';
 import { WorkspaceSyncRepository } from '../../db/repositories/workspace-sync.repository.js';
+import { WorkspaceRepository } from '../../db/repositories/workspace.repository.js';
 import { decryptSecret } from '../../lib/security/credential-crypto.js';
+import { scrubSecrets } from '../../lib/parser/secret-scrubber.js';
 
 export interface GitHubSyncProcessorDependencies {
   syncService?: GitHubSyncService;
   syncRepo?: WorkspaceSyncRepository;
+  workspaceRepo?: WorkspaceRepository;
 }
 
 export interface GitHubSyncJobOutcome {
@@ -21,7 +24,7 @@ export function classifyGitHubSyncError(err: unknown): {
   status: 'failed' | 'reauth_required';
   message: string;
 } {
-  const message = err instanceof Error ? err.message : 'GitHub synchronization failed';
+  const message = scrubSecrets(err instanceof Error ? err.message : 'GitHub synchronization failed');
   const status =
     err instanceof GitHubSyncError || err instanceof GitHubApiError
       ? err.status
@@ -77,6 +80,7 @@ export async function processGitHubSyncJob(
 ): Promise<GitHubSyncJobOutcome> {
   const syncService = deps.syncService ?? new GitHubSyncService();
   const syncRepo = deps.syncRepo ?? new WorkspaceSyncRepository();
+  const workspaceRepo = deps.workspaceRepo ?? new WorkspaceRepository();
 
   // Duplicate delivery / already-completed idempotency guard
   const existing = await syncRepo.getByWorkspaceId(payload.workspaceId);
@@ -108,6 +112,17 @@ export async function processGitHubSyncJob(
   }
 
   const staged = await syncRepo.markSyncing(payload.workspaceId, payload.syncRequestId);
+  if (!staged) {
+    // Either no sync state exists or a newer syncRequestId superseded this job (BE-033).
+    const latest = await syncRepo.getByWorkspaceId(payload.workspaceId);
+    if (latest && latest.activeSyncRequestId && latest.activeSyncRequestId !== payload.syncRequestId) {
+      return {
+        organizationsSynced: 0,
+        repositoriesSynced: 0,
+        status: 'duplicate_ignored',
+      };
+    }
+  }
   if (staged && staged.userProfileId !== payload.userProfileId) {
     await syncRepo.markTerminalFailure(
       payload.workspaceId,
@@ -124,6 +139,27 @@ export async function processGitHubSyncJob(
   }
 
   if (staged?.revokedAt || staged?.status === 'reauth_required') {
+    return {
+      organizationsSynced: 0,
+      repositoriesSynced: 0,
+      terminal: true,
+      status: 'reauth_required',
+    };
+  }
+
+  // BE-026: Re-verify current workspace membership at execution time so a user
+  // removed or demoted to viewer after enqueue cannot mutate the workspace.
+  const currentRole = await workspaceRepo.getUserRoleInWorkspace(
+    payload.workspaceId,
+    payload.userProfileId
+  );
+  if (!currentRole || currentRole === 'viewer') {
+    await syncRepo.markTerminalFailure(
+      payload.workspaceId,
+      'reauth_required',
+      'User is no longer authorized to synchronize this workspace.',
+      payload.syncRequestId
+    );
     return {
       organizationsSynced: 0,
       repositoriesSynced: 0,

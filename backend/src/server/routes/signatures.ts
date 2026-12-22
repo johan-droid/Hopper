@@ -29,7 +29,12 @@ export function createSignaturesRouter(
 
   // Signatures endpoint - accepts either signature UUID id OR signature_hash string
   router.get('/:id', auth, async (req: Request, res: Response, next: NextFunction) => {
-    const rawId = decodeURIComponent(String(req.params.id || '')).trim();
+    let rawId: string;
+    try {
+      rawId = decodeURIComponent(String(req.params.id || '')).trim();
+    } catch {
+      return next(ApiError.badRequest('Invalid signature identifier encoding'));
+    }
 
     try {
       let signature = null;

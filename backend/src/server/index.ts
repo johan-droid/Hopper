@@ -39,11 +39,29 @@ if (isExecutedDirectly()) {
       console.log(`[Hopper] API gateway listening on http://localhost:${port}`);
       console.log(`[Hopper] Health: http://localhost:${port}/api/health`);
     });
+    // Align keep-alive timeouts above typical load balancer idle windows (60s)
+    // and enforce bounded header/request timeouts against slowloris stalls.
+    server.keepAliveTimeout = 61_000;
+    server.headersTimeout = 65_000;
+    server.requestTimeout = 120_000;
 
+    let shuttingDown = false;
     const shutdown = async (signal: string) => {
-      console.log(`[Hopper] ${signal} received; closing HTTP server...`);
-      server.close();
+      if (shuttingDown) return;
+      shuttingDown = true;
+      console.log(`[Hopper] ${signal} received; draining HTTP server...`);
+      const forceExitTimer = setTimeout(() => {
+        console.error('[Hopper] Forced shutdown after 10s drain timeout');
+        process.exit(1);
+      }, 10_000);
+      forceExitTimer.unref?.();
+
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeIdleConnections?.();
+      });
       await closeDatabasePool().catch(() => undefined);
+      clearTimeout(forceExitTimer);
       process.exit(0);
     };
 

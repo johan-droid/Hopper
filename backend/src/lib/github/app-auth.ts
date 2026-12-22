@@ -73,8 +73,15 @@ export function generateAppJwt(
   appId?: string,
   privateKeyPem?: string
 ): string {
-  const id = appId || process.env.GITHUB_APP_ID || 'CHANGE_ME_GITHUB_APP_ID';
+  const id = appId || process.env.GITHUB_APP_ID;
   const privateKey = privateKeyPem || process.env.GITHUB_APP_PRIVATE_KEY;
+
+  if (!id) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('GITHUB_APP_ID is required to generate GitHub App JWT in production');
+    }
+  }
+  const resolvedId = id || 'CHANGE_ME_GITHUB_APP_ID';
 
   if (!privateKey) {
     throw new Error('GITHUB_APP_PRIVATE_KEY is required to generate GitHub App JWT');
@@ -91,7 +98,7 @@ export function generateAppJwt(
     JSON.stringify({
       iat: now - 60, // 60s in the past for clock drift
       exp: now + 10 * 60, // 10 minutes max
-      iss: id,
+      iss: resolvedId,
     })
   ).toString('base64url');
 
@@ -165,7 +172,13 @@ export async function getInstallationToken(
       );
 
       const data = response.data;
+      if (!data || typeof data.token !== 'string' || !data.token.trim()) {
+        throw new Error('GitHub installation token response is missing a valid token');
+      }
       const expiresAt = new Date(data.expires_at).getTime();
+      if (!Number.isFinite(expiresAt)) {
+        throw new Error('GitHub installation token response is missing a valid expires_at timestamp');
+      }
 
       installationTokenCache.set(installationId, {
         token: data.token,

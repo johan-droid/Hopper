@@ -122,7 +122,10 @@ export function verifyJwtToken(token: string, options: JwtVerificationOptions = 
 
     const verifier = crypto.createVerify(alg === 'RS256' ? 'RSA-SHA256' : 'SHA256');
     verifier.update(signingInput);
-    const isValid = verifier.verify(publicKey, signatureBuffer);
+    const isValid =
+      alg === 'ES256'
+        ? verifier.verify({ key: publicKey, dsaEncoding: 'ieee-p1363' }, signatureBuffer)
+        : verifier.verify(publicKey, signatureBuffer);
 
     if (!isValid) {
       throw ApiError.unauthorized(`Invalid ${alg} signature`);
@@ -167,7 +170,7 @@ export function verifyJwtToken(token: string, options: JwtVerificationOptions = 
 
   // 8. Issuer check (iss)
   if (options.expectedIssuer) {
-    if (payload.iss && payload.iss !== options.expectedIssuer) {
+    if (!payload.iss || payload.iss !== options.expectedIssuer) {
       throw ApiError.unauthorized(`Invalid token issuer: expected "${options.expectedIssuer}", got "${payload.iss}"`);
     }
   } else if (payload.iss) {
@@ -210,7 +213,11 @@ export function extractAuthToken(req: Request): string | null {
   if (req.headers.cookie) {
     const match = req.headers.cookie.match(/(?:^|;\s*)hopper_session=([^;]+)/);
     if (match) {
-      return decodeURIComponent(match[1]);
+      try {
+        return decodeURIComponent(match[1]);
+      } catch {
+        return null;
+      }
     }
   }
 

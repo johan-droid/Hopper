@@ -84,44 +84,60 @@ export function sliceFailedStepLog(rawLog: string, maxLines = 45): SlicedLogResu
       detectedFramework = 'go';
     }
 
+    const cargoMatch = line.match(/^thread '([^']+)' panicked at/);
+    if (cargoMatch && !detectedTestIdentifier) {
+      detectedTestIdentifier = cargoMatch[1].trim();
+      detectedFramework = 'cargo';
+    } else if (/^error\[E\d{4}\]:/.test(line) && detectedFramework === 'generic') {
+      detectedFramework = 'cargo';
+    }
+
+    if (/Test timeout of \d+ms exceeded/.test(line) && detectedFramework === 'generic') {
+      detectedFramework = 'playwright';
+    }
+
     if (ERROR_ANCHOR_PATTERNS.some((rx) => rx.test(line))) {
       anchorIndices.push(i);
       if (anchorIndices.length >= 3) break; // Capture up to 3 primary error clusters
     }
   }
 
-  // Build merged windows around anchors; include enough preceding context for
-  // traceback frames and following lines for assertions/compiler locations.
+  // Reserve the final 8 lines FIRST so anchor windows cannot push exit summaries past maxLines.
+  const tailBudget = Math.min(8, Math.max(0, maxLines));
+  const tailStart = Math.max(0, lines.length - tailBudget);
   const selectedLineNumbers = new Set<number>();
   const anchorSet = new Set<number>(anchorIndices);
+
+  for (let idx = tailStart; idx < lines.length; idx++) {
+    selectedLineNumbers.add(idx);
+  }
 
   if (anchorIndices.length > 0) {
     for (const anchorIdx of anchorIndices) {
       const start = Math.max(0, anchorIdx - 12);
       const end = Math.min(lines.length - 1, anchorIdx + 10);
       for (let idx = start; idx <= end; idx++) {
+        if (selectedLineNumbers.size >= maxLines) break;
         selectedLineNumbers.add(idx);
       }
+      if (selectedLineNumbers.size >= maxLines) break;
     }
   }
 
-  // Always include the final 8 lines for exit summary context.
-  for (let idx = Math.max(0, lines.length - 8); idx < lines.length; idx++) {
-    selectedLineNumbers.add(idx);
-  }
+  let sortedIndices = Array.from(selectedLineNumbers).sort((a, b) => a - b);
 
-  let sortedIndices = Array.from(selectedLineNumbers)
-    .sort((a, b) => a - b)
-    .slice(0, maxLines);
-
-  // If there were no explicit anchors, use bounded head and tail fallback.
-  if (sortedIndices.length === 0) {
-    const headCount = Math.ceil(maxLines / 3);
-    const tailCount = maxLines - headCount;
-    sortedIndices = Array.from(new Set([
-      ...Array.from({ length: Math.min(headCount, lines.length) }, (_, i) => i),
-      ...Array.from({ length: Math.min(tailCount, lines.length) }, (_, i) => Math.max(0, lines.length - Math.min(tailCount, lines.length) + i)),
-    ])).sort((a, b) => a - b);
+  // If there were no explicit anchors and we only grabbed tail lines on a long log,
+  // fill remaining capacity with head context.
+  if (anchorIndices.length === 0 && lines.length > tailBudget && maxLines > tailBudget) {
+    const headCount = Math.min(Math.ceil(maxLines / 3), lines.length - tailBudget, maxLines - selectedLineNumbers.size);
+    for (let i = 0; i < headCount; i++) {
+      selectedLineNumbers.add(i);
+    }
+    const remaining = maxLines - selectedLineNumbers.size;
+    for (let idx = Math.max(0, tailStart - remaining); idx < tailStart; idx++) {
+      selectedLineNumbers.add(idx);
+    }
+    sortedIndices = Array.from(selectedLineNumbers).sort((a, b) => a - b);
   }
 
   const highlightedLines: HighlightedLine[] = sortedIndices.map((idx) => ({

@@ -82,7 +82,12 @@ export function errorHandlerMiddleware(
             : statusCode >= 500
               ? 'INTERNAL_ERROR'
               : 'BAD_REQUEST';
-  const requestId = (res.getHeader('x-request-id') as string) || (req.headers['x-request-id'] as string) || 'unknown';
+  const rawHeaderId = req.headers['x-request-id'];
+  const safeHeaderId =
+    typeof rawHeaderId === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(rawHeaderId)
+      ? rawHeaderId
+      : undefined;
+  const requestId = (res.getHeader('x-request-id') as string) || safeHeaderId || 'unknown';
 
   if (statusCode >= 500) {
     console.error(`[Hopper Error] [${requestId}] ${req.method} ${req.path}:`, scrubSecrets(String(err?.stack || err?.message || err)));

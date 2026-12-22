@@ -5,6 +5,8 @@ import { getJobStore } from '../../queue/job-store.js';
 import { pruneCoordination } from '../../queue/coordination.js';
 import { pruneExtendedRecords, pruneOperationalTelemetry } from '../../lib/telemetry/event-recorder.js';
 import { dispatchOperationalAlerts } from '../../lib/observability/alert-dispatch.js';
+import { AiBudgetController } from '../../lib/ai/budget-controller.js';
+import { scrubSecrets } from '../../lib/parser/secret-scrubber.js';
 
 function isValidBearerToken(headerValue: string, expectedSecret: string): boolean {
   const expectedHeader = `Bearer ${expectedSecret}`;
@@ -31,14 +33,22 @@ export function createCronRouter(): Router {
     try {
       const store = getJobStore();
       const reaped = await store.reapExpired();
+      const parsedBatch = Number(process.env.QUEUE_DRAIN_BATCH || 10);
+      const batchLimit = Number.isFinite(parsedBatch) ? Math.max(1, Math.min(100, Math.floor(parsedBatch))) : 10;
       const drained = await drainQueue({
-        workerId: `cron-drain-${Date.now()}`,
-        limit: Number(process.env.QUEUE_DRAIN_BATCH || 10),
+        workerId: `cron-drain-${crypto.randomUUID()}`,
+        limit: batchLimit,
         lockSeconds: 240,
       });
       const pruned = await pruneCoordination(24);
       const retentionPruned = await pruneOperationalTelemetry(90);
       const extendedRetentionPruned = await pruneExtendedRecords(90);
+      let budgetReconciled = 0;
+      try {
+        budgetReconciled = await new AiBudgetController().reconcileExpiredReservations();
+      } catch {
+        // Best-effort in offline/mock environments; never blocks queue draining.
+      }
       const metrics = await store.metrics();
       const deadLetters = await store.deadLetterCount();
 
@@ -48,7 +58,9 @@ export function createCronRouter(): Router {
       try {
         alertDispatch = await dispatchOperationalAlerts();
       } catch (err: any) {
-        alertDispatch = { error: err?.message || 'dispatch failed' };
+        alertDispatch = {
+          error: scrubSecrets(String(err?.message || 'dispatch failed')).slice(0, 200),
+        };
       }
 
       return res.status(200).json({
@@ -58,12 +70,13 @@ export function createCronRouter(): Router {
         pruned,
         retentionPruned,
         extendedRetentionPruned,
+        budgetReconciled,
         metrics,
         deadLetters,
         alertDispatch,
       });
     } catch (err: any) {
-      console.error(`[CronDrain] failed: ${err.message}`);
+      console.error(`[CronDrain] failed: ${scrubSecrets(String(err?.message || 'unknown')).slice(0, 200)}`);
       return res.status(500).json({ error: 'Queue drain failed' });
     }
   });
@@ -85,7 +98,7 @@ export function createCronRouter(): Router {
       const summary = await dispatchOperationalAlerts();
       return res.status(200).json({ ok: true, ...summary });
     } catch (err: any) {
-      console.error(`[CronAlertDispatch] failed: ${err.message}`);
+      console.error(`[CronAlertDispatch] failed: ${scrubSecrets(String(err?.message || 'unknown')).slice(0, 200)}`);
       return res.status(500).json({ error: 'Alert dispatch failed' });
     }
   });

@@ -14,9 +14,11 @@ export function parseAndGroundDiagnosis(raw: string, inputLog: string): Diagnosi
 
 export function verifyDiagnosisGrounding(output: DiagnosisOutput, inputLog: string): DiagnosisOutput {
   const source = inputLog.split(/\r?\n/).map((line) => line.replace(/^\[L\d+\]\s*/, '').trim()).filter(Boolean);
-  const verified = output.relevant_log_lines.every((citation) =>
-    source.some((line) => line.includes(citation.content.trim()) || citation.content.trim().includes(line))
-  );
+  const verified = output.relevant_log_lines.every((citation) => {
+    const cited = citation.content.trim();
+    if (!cited) return false;
+    return source.some((line) => line.includes(cited) || (line.length >= 6 && cited.includes(line)));
+  });
   output.grounding_verified = verified;
   if (!verified) {
     output.confidence = { ...output.confidence, level: 'low', score: Math.min(output.confidence.score, 20), reasoning: `${output.confidence.reasoning} Evidence citations did not match the supplied log slice.` };

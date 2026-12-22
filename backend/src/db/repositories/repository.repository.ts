@@ -88,14 +88,46 @@ export class RepositoryRepository {
     return res.rows;
   }
 
-  async linkWorkspace(repoId: string, workspaceId: string): Promise<Repository> {
-    const res = await this.db.query<Repository>(
-      'UPDATE repositories SET workspace_id = $2 WHERE id = $1 RETURNING *',
+  async linkWorkspace(
+    repoId: string,
+    workspaceId: string,
+    expectedWorkspaceId?: string | null
+  ): Promise<Repository> {
+    const res =
+      expectedWorkspaceId !== undefined
+        ? await this.db.query<Repository>(
+            'UPDATE repositories SET workspace_id = $2 WHERE id = $1 AND workspace_id IS NOT DISTINCT FROM $3 RETURNING *',
+            [repoId, workspaceId, expectedWorkspaceId]
+          )
+        : await this.db.query<Repository>(
+            'UPDATE repositories SET workspace_id = $2 WHERE id = $1 RETURNING *',
+            [repoId, workspaceId]
+          );
+    if (!res.rows[0]) {
+      throw new Error(
+        expectedWorkspaceId !== undefined
+          ? `Repository with id ${repoId} was removed or changed during workspace linking`
+          : `Repository with id ${repoId} not found`
+      );
+    }
+
+    // Keep denormalized tenant workspace_id aligned on leaf diagnostic tables (BE-025).
+    await this.db.query(
+      'UPDATE failure_signatures SET workspace_id = $2 WHERE repo_id = $1 AND workspace_id IS DISTINCT FROM $2',
       [repoId, workspaceId]
     );
-    if (!res.rows[0]) {
-      throw new Error(`Repository with id ${repoId} not found`);
-    }
+    await this.db.query(
+      'UPDATE workflow_failures SET workspace_id = $2 WHERE repo_id = $1 AND workspace_id IS DISTINCT FROM $2',
+      [repoId, workspaceId]
+    );
+    await this.db.query(
+      `UPDATE diagnostic_reports dr
+       SET workspace_id = $2
+       FROM workflow_failures wf
+       WHERE dr.failure_id = wf.id AND wf.repo_id = $1 AND dr.workspace_id IS DISTINCT FROM $2`,
+      [repoId, workspaceId]
+    );
+
     return res.rows[0];
   }
 
@@ -107,11 +139,16 @@ export class RepositoryRepository {
     return res.rowCount ?? 0;
   }
 
-  async deactivateByGithubRepoId(githubRepoId: number): Promise<boolean> {
-    const res = await this.db.query(
-      'UPDATE repositories SET is_active = FALSE WHERE github_repo_id = $1',
-      [githubRepoId]
-    );
+  async deactivateByGithubRepoId(githubRepoId: number, orgId?: string): Promise<boolean> {
+    const res = orgId
+      ? await this.db.query(
+          'UPDATE repositories SET is_active = FALSE WHERE github_repo_id = $1 AND org_id = $2',
+          [githubRepoId, orgId]
+        )
+      : await this.db.query(
+          'UPDATE repositories SET is_active = FALSE WHERE github_repo_id = $1',
+          [githubRepoId]
+        );
     return (res.rowCount ?? 0) > 0;
   }
 

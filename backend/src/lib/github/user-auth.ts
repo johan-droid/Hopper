@@ -13,6 +13,7 @@ export interface GitHubUserProfile {
   login: string;
   name: string;
   email: string | null;
+  emailVerified?: boolean;
   avatarUrl: string;
   htmlUrl: string;
   company?: string | null;
@@ -133,6 +134,7 @@ export async function exchangeCodeForToken(
       'User-Agent': 'Hopper-CI-Doctor/1.0',
     },
     body: JSON.stringify(bodyParams),
+    signal: AbortSignal.timeout(15_000),
   });
 
   if (!response.ok) {
@@ -167,6 +169,7 @@ export async function fetchGitHubUser(accessToken: string): Promise<GitHubUserPr
       login: 'johan-droid',
       name: 'Ashutosh Sahoo',
       email: 'sahooashutosh2022@gmail.com',
+      emailVerified: true,
       avatarUrl: `https://avatars.githubusercontent.com/u/${SYNTHETIC_GITHUB_USER_ID}?v=4`,
       htmlUrl: 'https://github.com/johan-droid',
       company: 'Hopper Engineering',
@@ -183,30 +186,35 @@ export async function fetchGitHubUser(accessToken: string): Promise<GitHubUserPr
 
   const user = userRes.data;
 
-  // If public email is null, query private emails with user:email scope
-  let primaryEmail = user?.email;
-  if (!primaryEmail) {
-    try {
-      const emailRes = await defaultGitHubApiClient.request<Array<{
-        email: string;
-        primary: boolean;
-        verified: boolean;
-      }>>('https://api.github.com/user/emails', {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-        skipRateLimit: true,
-      });
-      if (emailRes.ok && emailRes.data) {
-        const emails = emailRes.data;
-        const verifiedPrimary = emails.find((e) => e.primary && e.verified) || emails[0];
-        if (verifiedPrimary) {
-          primaryEmail = verifiedPrimary.email;
-        }
+  // Authoritative email verification: only mark emailVerified=true when GitHub
+  // explicitly confirms verified=true via /user/emails. Never trust unverified
+  // addresses or fall back to an unverified emails[0] entry.
+  let primaryEmail: string | null = user?.email || null;
+  let emailVerified = false;
+  try {
+    const emailRes = await defaultGitHubApiClient.request<Array<{
+      email: string;
+      primary: boolean;
+      verified: boolean;
+    }>>('https://api.github.com/user/emails', {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+      skipRateLimit: true,
+    });
+    if (emailRes.ok && Array.isArray(emailRes.data)) {
+      const emails = emailRes.data;
+      const verifiedPrimary = emails.find((e) => e.primary && e.verified);
+      const anyVerified = verifiedPrimary || emails.find((e) => e.verified);
+      if (anyVerified) {
+        primaryEmail = anyVerified.email;
+        emailVerified = true;
+      } else if (!primaryEmail && emails.find((e) => e.primary)) {
+        primaryEmail = emails.find((e) => e.primary)!.email;
       }
-    } catch (_e) {
-      // Non-fatal if emails endpoint fails
     }
+  } catch (_e) {
+    // Non-fatal if emails endpoint fails; emailVerified remains false.
   }
 
   return {
@@ -214,6 +222,7 @@ export async function fetchGitHubUser(accessToken: string): Promise<GitHubUserPr
     login: user.login,
     name: user.name || user.login,
     email: primaryEmail || null,
+    emailVerified,
     avatarUrl: user.avatar_url || `https://github.com/${user.login}.png`,
     htmlUrl: user.html_url || `https://github.com/${user.login}`,
     company: user.company || null,
@@ -243,11 +252,19 @@ export interface ParsedOAuthState {
  * With age attestation: `${nonce}.${timestamp}.a1.${hmac}`
  * Valid across all serverless function instances without shared memory.
  */
+function resolveOAuthStateSecret(secretOverride?: string): string {
+  const configured = secretOverride || process.env.JWT_SECRET || process.env.SUPABASE_JWT_SECRET;
+  if (process.env.NODE_ENV === 'production' && (!configured || configured === DEFAULT_DEV_JWT_SECRET)) {
+    throw new Error('JWT_SECRET or SUPABASE_JWT_SECRET must be explicitly configured for OAuth state signing in production');
+  }
+  return configured || DEFAULT_DEV_JWT_SECRET;
+}
+
 export function generateSignedOAuthState(
   secretOverride?: string,
   options?: SignedOAuthStateOptions
 ): string {
-  const secret = secretOverride || process.env.JWT_SECRET || process.env.SUPABASE_JWT_SECRET || DEFAULT_DEV_JWT_SECRET;
+  const secret = resolveOAuthStateSecret(secretOverride);
   const nonce = crypto.randomBytes(16).toString('hex');
   const timestamp = Math.floor(Date.now() / 1000);
   const data = options?.ageVerified ? `${nonce}.${timestamp}.a1` : `${nonce}.${timestamp}`;
@@ -274,8 +291,9 @@ export function parseSignedOAuthState(
   const nonce = parts[0];
   const timestampStr = parts[1];
   const signature = hasAgeFlag ? parts[3] : parts[2];
-  const timestamp = parseInt(timestampStr, 10);
-  if (isNaN(timestamp)) return { valid: false, ageVerified: false };
+  if (!/^\d+$/.test(timestampStr)) return { valid: false, ageVerified: false };
+  const timestamp = Number(timestampStr);
+  if (!Number.isSafeInteger(timestamp)) return { valid: false, ageVerified: false };
 
   const now = Math.floor(Date.now() / 1000);
   // Replay & expiry check (10 min max age, 30s clock drift into future)
@@ -283,7 +301,7 @@ export function parseSignedOAuthState(
     return { valid: false, ageVerified: false };
   }
 
-  const secret = secretOverride || process.env.JWT_SECRET || process.env.SUPABASE_JWT_SECRET || DEFAULT_DEV_JWT_SECRET;
+  const secret = resolveOAuthStateSecret(secretOverride);
   const data = hasAgeFlag ? `${nonce}.${timestamp}.a1` : `${nonce}.${timestamp}`;
   const expectedHmac = crypto.createHmac('sha256', secret).update(data).digest('hex');
 

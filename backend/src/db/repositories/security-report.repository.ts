@@ -410,7 +410,7 @@ export class SecurityReportRepository {
 
     return withTransaction(async (tx) => {
       const reportRes = await tx.query<{ id: string; reporter_profile_id: string }>(
-        `SELECT id, reporter_profile_id FROM security_reports WHERE id = $1`,
+        `SELECT id, reporter_profile_id FROM security_reports WHERE id = $1 FOR UPDATE`,
         [input.reportId]
       );
       const report = reportRes.rows[0];

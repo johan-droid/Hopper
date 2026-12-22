@@ -87,13 +87,15 @@ export async function streamLogWithHeadTailBuffer(
   headBytes = 64 * 1024,
   tailBytes = 256 * 1024
 ): Promise<string> {
+  const safeHeadBytes = Math.max(0, Math.floor(headBytes));
+  const safeTailBytes = Math.max(0, Math.floor(tailBytes));
   const reader = body.getReader();
   const decoder = new TextDecoder('utf-8');
 
-  const headBuf = new Uint8Array(headBytes);
+  const headBuf = new Uint8Array(safeHeadBytes);
   let headWritten = 0;
 
-  const tailRing = new Uint8Array(tailBytes);
+  const tailRing = new Uint8Array(safeTailBytes);
   let tailRingStart = 0;
   let tailRingLength = 0;
   let totalBytes = 0;
@@ -106,20 +108,36 @@ export async function streamLogWithHeadTailBuffer(
       totalBytes += value.byteLength;
 
       // 1. Fill Head Buffer
-      if (headWritten < headBytes) {
-        const canTake = Math.min(value.byteLength, headBytes - headWritten);
+      if (headWritten < safeHeadBytes) {
+        const canTake = Math.min(value.byteLength, safeHeadBytes - headWritten);
         headBuf.set(value.subarray(0, canTake), headWritten);
         headWritten += canTake;
       }
 
-      // 2. Rolling Tail Buffer
-      for (let i = 0; i < value.byteLength; i++) {
-        const byte = value[i];
-        if (tailRingLength < tailBytes) {
-          tailRing[tailRingLength++] = byte;
+      // 2. Chunked Rolling Tail Ring Buffer (O(chunk) memcpy instead of byte-by-byte JS loop)
+      if (safeTailBytes > 0 && value.byteLength > 0) {
+        const src =
+          value.byteLength >= safeTailBytes
+            ? value.subarray(value.byteLength - safeTailBytes)
+            : value;
+        if (src.byteLength === safeTailBytes) {
+          tailRing.set(src, 0);
+          tailRingStart = 0;
+          tailRingLength = safeTailBytes;
         } else {
-          tailRing[tailRingStart] = byte;
-          tailRingStart = (tailRingStart + 1) % tailBytes;
+          let srcOffset = 0;
+          let remaining = src.byteLength;
+          while (remaining > 0) {
+            const writePos = (tailRingStart + tailRingLength) % safeTailBytes;
+            const spaceToEnd = safeTailBytes - writePos;
+            const chunkLen = Math.min(remaining, spaceToEnd);
+            tailRing.set(src.subarray(srcOffset, srcOffset + chunkLen), writePos);
+            const overflow = Math.max(0, tailRingLength + chunkLen - safeTailBytes);
+            tailRingLength = Math.min(safeTailBytes, tailRingLength + chunkLen);
+            tailRingStart = (tailRingStart + overflow) % safeTailBytes;
+            srcOffset += chunkLen;
+            remaining -= chunkLen;
+          }
         }
       }
     }
@@ -127,14 +145,18 @@ export async function streamLogWithHeadTailBuffer(
     reader.releaseLock();
   }
 
-  // Linearize the tail buffer
+  // Linearize the tail buffer with two contiguous copies
   const tailLinear = new Uint8Array(tailRingLength);
-  for (let i = 0; i < tailRingLength; i++) {
-    tailLinear[i] = tailRing[(tailRingStart + i) % tailBytes];
+  if (tailRingLength > 0 && safeTailBytes > 0) {
+    const firstLen = Math.min(tailRingLength, safeTailBytes - tailRingStart);
+    tailLinear.set(tailRing.subarray(tailRingStart, tailRingStart + firstLen), 0);
+    if (tailRingLength > firstLen) {
+      tailLinear.set(tailRing.subarray(0, tailRingLength - firstLen), firstLen);
+    }
   }
 
-  if (totalBytes <= headBytes + tailBytes) {
-    // Fits within head + tail, decode tail directly
+  if (totalBytes <= safeHeadBytes + safeTailBytes) {
+    // Fits within head + tail, decode directly without truncation marker
     const full = new Uint8Array(totalBytes);
     const headPart = headBuf.subarray(0, Math.min(totalBytes, headWritten));
     full.set(headPart, 0);
@@ -166,6 +188,7 @@ export async function fetchJobLogStream(options: FetchJobLogOptions): Promise<st
   }
 
   try {
+    assertValidRepoFullName(options.repoFullName);
     if (options.workflowRunEvent && options.githubRunId) {
       const jobsUrl = `https://api.github.com/repos/${options.repoFullName}/actions/runs/${options.githubRunId}/jobs?filter=latest&per_page=100`;
       const jobs = await defaultGitHubApiClient.request<{ jobs?: Array<{ id: number; conclusion?: string }> }>(jobsUrl, {
@@ -270,7 +293,9 @@ index 10a2b3c..45d6e7f 100644
   }
 
   try {
-    const url = `https://api.github.com/repos/${options.repoFullName}/commits/${options.commitSha}`;
+    assertValidRepoFullName(options.repoFullName);
+    assertValidGitRef(options.commitSha, 'commitSha');
+    const url = `https://api.github.com/repos/${options.repoFullName}/commits/${encodeURIComponent(options.commitSha)}`;
     const response = await defaultGitHubApiClient.request<string>(url, {
       method: 'GET',
       headers: {
@@ -316,8 +341,15 @@ jobs:
   }
 
   try {
-    // Normalize workflow path
-    let path = options.workflowPathOrName;
+    assertValidRepoFullName(options.repoFullName);
+    if (options.ref) {
+      assertValidGitRef(options.ref, 'ref');
+    }
+    // Normalize workflow path and reject traversal segments
+    let path = options.workflowPathOrName.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (path.includes('..') || path.includes('\0')) {
+      return null;
+    }
     if (!path.startsWith('.github/workflows/')) {
       if (path.endsWith('.yml') || path.endsWith('.yaml')) {
         path = `.github/workflows/${path}`;
@@ -325,9 +357,9 @@ jobs:
         path = `.github/workflows/${path}.yml`;
       }
     }
-
+    const encodedPath = path.split('/').map((seg) => encodeURIComponent(seg)).join('/');
     const refQuery = options.ref ? `?ref=${encodeURIComponent(options.ref)}` : '';
-    const url = `https://api.github.com/repos/${options.repoFullName}/contents/${path}${refQuery}`;
+    const url = `https://api.github.com/repos/${options.repoFullName}/contents/${encodedPath}${refQuery}`;
     const response = await defaultGitHubApiClient.request<string>(url, {
       method: 'GET',
       headers: {
@@ -363,7 +395,9 @@ export async function fetchCommitModifiedFiles(options: FetchCommitFilesOptions)
   }
 
   try {
-    const url = `https://api.github.com/repos/${options.repoFullName}/commits/${options.commitSha}`;
+    assertValidRepoFullName(options.repoFullName);
+    assertValidGitRef(options.commitSha, 'commitSha');
+    const url = `https://api.github.com/repos/${options.repoFullName}/commits/${encodeURIComponent(options.commitSha)}`;
     const response = await defaultGitHubApiClient.request<{ files?: Array<{ filename: string }> }>(url, {
       method: 'GET',
       headers: {
@@ -377,7 +411,22 @@ export async function fetchCommitModifiedFiles(options: FetchCommitFilesOptions)
     const data = response.data;
     return (data.files || []).map((f) => f.filename).slice(0, 50);
   } catch {
-    return ['src/auth/jwt-verifier.ts', 'src/auth/jwt-verifier.spec.ts'];
+    return [];
+  }
+}
+
+const REPO_FULL_NAME_PATTERN = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
+const SAFE_GIT_REF_PATTERN = /^[A-Za-z0-9._/-]{1,200}$/;
+
+function assertValidRepoFullName(repoFullName: string): void {
+  if (!repoFullName || !REPO_FULL_NAME_PATTERN.test(repoFullName) || repoFullName.includes('..')) {
+    throw new PermanentJobError(`Invalid repository full name: ${repoFullName.slice(0, 100)}`);
+  }
+}
+
+function assertValidGitRef(ref: string, fieldName: string): void {
+  if (!ref || !SAFE_GIT_REF_PATTERN.test(ref) || ref.includes('..')) {
+    throw new PermanentJobError(`Invalid ${fieldName}`);
   }
 }
 

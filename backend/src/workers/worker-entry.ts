@@ -16,7 +16,8 @@ dotenv.config();
 import { startWorkers, stopWorkers, runWorkerOnce } from './index.js';
 import { closeDatabasePool } from '../db/client.js';
 
-const concurrency = parseInt(process.env.WORKER_CONCURRENCY || '3', 10);
+const rawConcurrency = parseInt(process.env.WORKER_CONCURRENCY || '3', 10);
+const concurrency = Number.isFinite(rawConcurrency) ? Math.max(1, Math.min(50, rawConcurrency)) : 3;
 const once = process.argv.includes('--once');
 
 async function main() {

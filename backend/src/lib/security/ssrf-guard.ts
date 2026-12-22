@@ -89,6 +89,10 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
     if ((firstHextet & 0xfe00) === 0xfc00) return true;
     if ((firstHextet & 0xffc0) === 0xfe80) return true;
     if ((firstHextet & 0xff00) === 0xff00) return true;
+    // Transition/embedded IPv4-in-IPv6 ranges that can reach internal IPv4 hosts:
+    // 64:ff9b::/96 (NAT64), 2002::/16 (6to4), and deprecated ::a.b.c.d forms.
+    if (ip.startsWith('64:ff9b:') || firstHextet === 0x2002) return true;
+    if (ip.startsWith('::') && net.isIPv4(ip.slice(2))) return true;
     return false;
   }
 
@@ -123,7 +127,7 @@ export async function assertSafeOutboundUrl(
     throw new SsrfValidationError('Blocked outbound URL containing embedded credentials');
   }
 
-  const hostname = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const hostname = parsed.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
   if (
     !hostname ||
     BLOCKED_HOSTNAMES.has(hostname) ||

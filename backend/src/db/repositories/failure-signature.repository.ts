@@ -8,6 +8,11 @@ import { DatabaseExecutor, getDatabaseExecutor } from '../client.js';
 import { FailureSignature, UpsertFailureSignatureInput, WorkflowFailure } from '../types.js';
 import { isDeterministicFallbackEmbedding } from '../../lib/ai/embeddings.js';
 
+function clampLimit(limit: number, fallback = 10, max = 100): number {
+  if (!Number.isFinite(limit)) return fallback;
+  return Math.max(1, Math.min(max, Math.floor(limit)));
+}
+
 export interface SemanticSearchResult extends FailureSignature {
   similarity: number;
 }
@@ -41,7 +46,7 @@ export class FailureSignatureRepository {
     // Get the cross-run timeline - all failures associated with this signature
     const failures = await this.db.query<WorkflowFailure>(
       'SELECT * FROM workflow_failures WHERE signature_id = $1 ORDER BY failed_at DESC LIMIT $2',
-      [signatureId, limit]
+      [signatureId, clampLimit(limit, 20)]
     );
 
     return {
@@ -63,7 +68,10 @@ export class FailureSignatureRepository {
     // Never persist synthetic deterministic fallback vectors into the pgvector
     // HNSW column: they live in a different vector space than provider embeddings.
     const usableEmbedding =
-      input.embedding && !isDeterministicFallbackEmbedding(input.embedding)
+      input.embedding &&
+      input.embedding.length > 0 &&
+      input.embedding.every((v) => Number.isFinite(v)) &&
+      !isDeterministicFallbackEmbedding(input.embedding)
         ? input.embedding
         : null;
     const embeddingStr = usableEmbedding ? `[${usableEmbedding.join(',')}]` : null;
@@ -188,7 +196,7 @@ export class FailureSignatureRepository {
       ORDER BY flakiness_score DESC, total_occurrences DESC
       LIMIT $2;
     `;
-    const res = await this.db.query<FailureSignature>(sql, [repoId, limit]);
+    const res = await this.db.query<FailureSignature>(sql, [repoId, clampLimit(limit, 10)]);
     return res.rows;
   }
 
@@ -204,9 +212,15 @@ export class FailureSignatureRepository {
     // Refuse vector-space mixing: deterministic fallback vectors cannot be
     // compared against persisted provider embeddings. Callers degrade to the
     // exact fingerprint lookup.
-    if (isDeterministicFallbackEmbedding(embedding)) {
+    if (
+      embedding.length === 0 ||
+      !embedding.every((v) => Number.isFinite(v)) ||
+      isDeterministicFallbackEmbedding(embedding)
+    ) {
       return [];
     }
+    const safeThreshold = Number.isFinite(threshold) ? Math.max(0, Math.min(1, threshold)) : 0.85;
+    const safeLimit = clampLimit(limit, 5);
     const embeddingStr = `[${embedding.join(',')}]`;
     const sql = `
       SELECT
@@ -223,8 +237,8 @@ export class FailureSignatureRepository {
     const res = await this.db.query<SemanticSearchResult>(sql, [
       repoId,
       embeddingStr,
-      threshold,
-      limit,
+      safeThreshold,
+      safeLimit,
     ]);
     return res.rows;
   }
@@ -241,7 +255,7 @@ export class FailureSignatureRepository {
       ORDER BY flakiness_score DESC, total_occurrences DESC
       LIMIT $2;
     `;
-    const res = await this.db.query<FailureSignature>(sql, [repoIds, limit]);
+    const res = await this.db.query<FailureSignature>(sql, [repoIds, clampLimit(limit, 10)]);
     return res.rows;
   }
 

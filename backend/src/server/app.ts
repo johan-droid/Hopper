@@ -30,6 +30,7 @@ import {
   parseAllowedOriginsEnv,
 } from './middleware/request-hardening.js';
 import { ApiError, errorHandlerMiddleware } from './middleware/error-handler.js';
+import { DEFAULT_DEV_JWT_SECRET } from './middleware/auth.js';
 import { checkTenantRateLimit } from '../queue/coordination.js';
 import { createWebhooksRouter } from './routes/webhooks.js';
 import { createDiagnoseRouter } from './routes/diagnose.js';
@@ -111,6 +112,15 @@ export function validateRuntimeConfig(): RuntimeConfig {
     if (!process.env.JWT_SECRET && !process.env.SUPABASE_JWT_SECRET && !process.env.SUPABASE_JWT_PUBLIC_KEY) {
       throw new Error(
         '[Hopper] JWT verification requires JWT_SECRET, SUPABASE_JWT_SECRET, or SUPABASE_JWT_PUBLIC_KEY in production'
+      );
+    }
+    if (
+      (process.env.JWT_SECRET === DEFAULT_DEV_JWT_SECRET ||
+        process.env.SUPABASE_JWT_SECRET === DEFAULT_DEV_JWT_SECRET) &&
+      !process.env.SUPABASE_JWT_PUBLIC_KEY
+    ) {
+      throw new Error(
+        '[Hopper] JWT_SECRET / SUPABASE_JWT_SECRET must not use the committed development default in production'
       );
     }
     const parsedProdOrigins = parseAllowedOriginsEnv(process.env.CORS_ALLOWED_ORIGINS, {
@@ -210,7 +220,7 @@ export function createApp(options: CreateAppOptions = {}) {
 
   if (options.serverless) {
     app.use((req: Request, _res: Response, next: NextFunction) => {
-      if (req.url.startsWith('/api/index')) {
+      if (/^\/api\/index(?:\/|\?|$)/.test(req.url)) {
         req.url = req.url.slice('/api/index'.length) || '/';
         if (!req.url.startsWith('/api')) req.url = `/api${req.url}`;
       }
@@ -230,6 +240,7 @@ export function createApp(options: CreateAppOptions = {}) {
       typeof incomingRequestId === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(incomingRequestId)
         ? incomingRequestId
         : `hopper-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+    req.headers['x-request-id'] = requestId;
     res.setHeader('x-request-id', requestId);
 
     const rawOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;

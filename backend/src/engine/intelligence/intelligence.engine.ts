@@ -3,7 +3,7 @@
  * Responsibilities:
  * - Generates normalized template and deterministic SHA-256 signature hash.
  * - Manages Cloud Moat failure signature cache (6-hour validity window).
- * - Computes Bayesian flakiness score based on confirmed retry passes.
+ * - Computes additive heuristic flakiness score (2-99, not a calibrated Bayesian probability).
  * - Performs semantic vector similarity search via pgvector.
  * - Tracks cross-run occurrence counts (30d/90d, main branch vs PRs).
  */
@@ -154,7 +154,8 @@ export class IntelligenceEngine {
 
     // 3. Evaluate Cache Hit Condition (valid < 6h, no modified file overlap)
     const sixHoursAgo = new Date(Date.now() - 6 * 60 * 60 * 1000);
-    const hasModifiedFileOverlap = modifiedFiles.some((f) => evidence.cleanedSnippet.includes(f));
+    const lowerSnippet = evidence.cleanedSnippet.toLowerCase();
+    const hasModifiedFileOverlap = modifiedFiles.some((f) => lowerSnippet.includes(f.toLowerCase()));
     const cacheHit = resolveDiagnosisCache({
       signatureHash: signatureObj.signatureHash,
       // Repository id is the tenant boundary for signatures and cached diagnoses.
