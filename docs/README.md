@@ -16,7 +16,7 @@ docs/
 ├── architecture/
 │   ├── SYSTEM_OVERVIEW.md              # High-level architecture, event flows, delivery guarantees
 │   ├── ARCHITECTURE.md                 # Frontend and backend subsystems, queue and parser details
-│   ├── DATA_MODEL.md                   # Database schema, ERD, migrations 0001-0021, RLS policies
+│   ├── DATA_MODEL.md                   # Database schema, ERD, migrations 0001-0034, RLS policies
 │   ├── STATE_MANAGEMENT.md             # Server/client/auth/URL/form state ownership and cache lifecycle
 │   ├── DATA_PROVENANCE.md              # Real-data provenance matrix for every authenticated route
 │   ├── INTEGRATIONS.md                 # GitHub App, Groq, NVIDIA NIM, Vercel, and AI providers
@@ -37,12 +37,16 @@ docs/
 ├── security/
 │   └── SECURITY_OVERVIEW.md            # Threat model, tenant isolation, secret scrubbing, auth
 │
-├── audit/                              # Historical December 2026 audit snapshots (dated; may describe removed billing/quota code)
+├── audit/                              # Backend 13-phase audit package & historical snapshots
+│   ├── backend/                        # Authoritative 13-phase audit reports (MASTER_BACKEND_AUDIT.md, etc.)
 │   ├── COMPLETE_APPLICATION_AUDIT.md   # Whole-application findings and verdict
 │   ├── DATABASE_MATURITY_AUDIT.md      # Schema, RLS, transactions, lifecycle
 │   ├── SECURITY_AUDIT.md               # Findings SEC-001..008 with runtime proof
 │   ├── FRONTEND_UX_ACCESSIBILITY_AUDIT.md
 │   └── ENGINEERING_MATURITY_AND_IMPLEMENTATION_PLAN.md  # P0–P3 programme
+│
+├── engineering/
+│   └── REPOSITORY_CLEANUP_BASELINE.md  # Cleanup baseline metrics & deletion register
 │
 ├── design/                             # Design system and motion contract
 │   ├── HOPPER_DESIGN_SYSTEM.md
@@ -60,16 +64,8 @@ docs/
 │   ├── VERCEL_COST_AND_LIMITS.md       # Quotas, Hobby limits, and upgrade triggers
 │   └── VERCEL_SETUP.md                 # Setup from zero guide
 │
-├── operations/
-│   └── OPERATIONAL_RUNBOOK.md          # Production operations, monitoring, and incident response
-│
-├── screenshots/                        # Reference UI screenshots and visual artifacts
-│
-└── archive/                            # Historical audit reports, phase ledgers, and provenance
-    ├── audit/                          # Phase 0 baseline audits and repository inventories
-    ├── engineering/                    # Phase 14-16 engineering and verification reports
-    ├── strategy/                       # Detailed commercial spreadsheets and interview guides
-    └── verification/                   # Phase H independent verification ledgers
+└── operations/
+    └── OPERATIONAL_RUNBOOK.md          # Production operations, monitoring, and incident response
 ```
 
 ---

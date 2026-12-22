@@ -416,7 +416,7 @@ Release-blocking gates and open notes from the 13-phase backend audit ([`docs/au
 - **`BE-018` (High, partially mitigated):** `withTenantContext()` / `withWorkspaceContext()` are not yet wired into Express routes; decide runtime DB role strategy before connecting exclusively as `hopper_app`.
 - **`SEC-003` (Operator gate):** Rotate `hopper_app` credential out-of-band on Staging and Production Supabase.
 - **`OPS-DR` & live integrations:** Production Supabase PITR, live GitHub App webhooks/API calls, live Groq/NVIDIA NIM calls, and `ALERT_WEBHOOK_URL` delivery remain unverified.
-- **Container & config notes:** `backend/Dockerfile` currently runs as `root` (add `USER node` in a hardening pass); `backend/.env.example` omits `FRONTEND_URL`/`AUTO_MIGRATE`; `docs/operations/OPERATIONAL_RUNBOOK.md` still cites `0001–0021` and `54/385` tests; `NEXT_PUBLIC_DMCA_AGENT_*` must be set once a Designated Agent is registered at `dmca.copyright.gov`.
+- **Container & config notes:** `backend/Dockerfile` currently runs as `root` (add `USER node` in a hardening pass); `NEXT_PUBLIC_DMCA_AGENT_*` must be set once a Designated Agent is registered at `dmca.copyright.gov`.
 - **Flakiness model (`BE-INFO-23`):** `flakiness-engine.ts` uses an additive `2–99` heuristic rather than a calibrated Bayesian posterior.
 - **SSRF DNS rebinding (`BE-INFO-01`):** Full IP pinning requires an `undici` dispatcher (deferred; outbound hosts remain allowlisted with strict redirect handling).
 - **Supabase `user_metadata.provider_id` (`BE-INFO-02`):** Verify Supabase Auth locks user mutation of `provider_id`.

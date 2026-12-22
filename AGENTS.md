@@ -15,7 +15,7 @@ Hopper solves this by:
 2. **Persisting events to a durable PostgreSQL outbox** with at-least-once delivery and replay deduplication.
 3. **Streaming, slicing, and scrubbing raw logs** (capping extraction at tail 300 KB, stripping ANSI codes, and scrubbing sensitive credentials like AWS keys, GitHub tokens, and database URIs).
 4. **Fingerprinting failures** by normalizing volatile tokens (UUIDs, memory addresses, timestamps, file line numbers) into canonical SHA-256 signatures to collapse repeated occurrences.
-5. **Detecting and scoring flakiness** across commit SHAs, retries, and branches using Bayesian heuristics.
+5. **Detecting and scoring flakiness** across commit SHAs, retries, and branches using an additive `2–99` heuristic (`modelType: 'heuristic'`; not a calibrated Bayesian posterior).
 6. **Generating root-cause diagnoses** with actionable fixes via AI reasoning (supporting Groq API, NVIDIA NIM Catalog, Anthropic Claude, OpenAI, or deterministic local mock fallback).
 7. **Posting sticky pull-request comments** with full diagnostic summaries, preventing PR noise by continuously updating a single diagnostic comment.
 
@@ -50,7 +50,7 @@ The repository is structured as an npm workspaces monorepo:
 |---|---|---|
 | **Frontend** | Next.js 16 (App Router), React 19, Tailwind CSS, TanStack Query v5, Zustand | `frontend/` (entry: `frontend/app/layout.tsx`, `frontend/app/page.tsx`) |
 | **Backend API** | Node.js 20+, Express 4, TypeScript, Zod | `backend/` (entry: `backend/src/server/app.ts`, `backend/src/server/index.ts`) |
-| **Database & Search** | PostgreSQL 16 with `pgvector` extension (Supabase in production, Docker in dev) | `backend/supabase/migrations/0001_initial_schema.sql` .. `0021_*.sql` |
+| **Database & Search** | PostgreSQL 16 (local/CI) / 17.11 (live Supabase) with `pgvector` extension | `backend/supabase/migrations/0001_initial_schema.sql` .. `0034_queue_processed_events_lease_and_recovery.sql` |
 | **Queue & Outbox** | PostgreSQL durable outbox (`hopper_job_queue`, `hopper_job_dead_letters`) + `vercel.json` scheduled `/api/cron/queue-drain` | `backend/src/queue/` (`job-store.ts`, `consumer.ts`, `transport.ts`), `vercel.json` |
 | **AI Intelligence** | Multi-provider Agentic AI Gateway: Groq (Primary), NVIDIA NIM (Secondary), Anthropic, OpenAI, Deterministic Fallback | `backend/src/lib/ai/gateway/`, `backend/src/lib/ai/diagnose.ts` |
 | **Agent Orchestrator** | 6-stage bounded diagnostic orchestrator with safe read-only tools and line-grounded validation | `backend/src/lib/ai/gateway/orchestration/` |
@@ -89,6 +89,16 @@ docs/
 │   └── KNOWN_ISSUES.md                 # Active and resolved defect register and limitations
 ├── security/
 │   └── SECURITY_OVERVIEW.md            # Threat model, tenant isolation, secret scrubbing, auth
+├── engineering/
+│   └── REPOSITORY_CLEANUP_BASELINE.md  # Cleanup baseline metrics and deletion register
+├── audit/backend/
+│   ├── MASTER_BACKEND_AUDIT.md         # 13-phase backend audit summary and verdicts
+│   ├── FINAL_SECURITY_ASSESSMENT.md    # Consolidated security posture
+│   ├── DATABASE_AND_MIGRATION_REPORT.md # PostgreSQL 16/17 + pgvector & migrations 0001–0034
+│   ├── BACKEND_RELIABILITY_REPORT.md   # Queue, GitHub, AI gateway & operational reliability
+│   ├── REMEDIATION_SUMMARY.md          # BE-001..BE-066 consolidated table
+│   ├── REMAINING_RISKS.md              # Active launch gates (BE-018, SEC-003, VCR, protection)
+│   └── FINAL_VERIFICATION_LEDGER.md    # Full verification ladder outputs
 └── decisions/
     └── ADR_INDEX.md                    # Architecture Decision Records (ADR-001 through ADR-007)
 ```
@@ -123,35 +133,33 @@ Every agent change must pass the following verification ladder before being cons
 # 1. Typecheck & static validation (backend + frontend)
 npm run lint
 
-# 2. Backend test suite (54 test files / 385 tests)
+# 2. Backend test suite (68 test files / 530 tests)
 npm test
 
-# 3. Frontend test suite (7 test files / 62 tests)
+# 3. Frontend test suite (15 test files / 116 tests)
 npm run test:frontend
 
 # 4. Production build check
 npm run build
 
-# 5. Browser E2E (desktop + mobile, production build; 105 passed / 1 skipped)
+# 5. Browser E2E (desktop + mobile, production build; CI green on main b64210b)
 npm --prefix frontend run test:e2e
 
 # 6. Full 8-stage SDLC lifecycle run (no root script; workspace command)
 npm --prefix backend run lifecycle
 ```
 
-### 5.3 Git Delivery Policy
-- `main` is the single delivery branch. Do not create long-lived feature
-  branches for agent work; commit directly on `main`.
-- After the verification ladder in §5.2 passes, commit the change and push it
-  to `origin main` in the same turn. Pushing to `main` is pre-authorized for
-  this repository — do not stop to ask for push approval when the ladder is
-  green.
-- A red gate blocks the push. Fix the failure first; never push to "see if it
-  works", never bypass a failing test or build to complete a push.
-- Never force-push, never rewrite published history, and never commit secrets,
-  private keys, or real credentials (see §2).
-- Report the pushed commit SHA and the verification results in the final
-  response.
+### 5.3 Known Operational & Architectural Invariants
+- **`BE-018` (partial):** Express does not yet call `withTenantContext()`/`withWorkspaceContext()` per request; tenant isolation is enforced in app code while RLS defends PostgREST/Supabase roles (`0032` grants `hopper_app` AI system table writes).
+- **`SEC-003`:** Retired `0008` baseline `hopper_app` password is rejected in production startup; rotate out-of-band on Supabase (`docs/security/CREDENTIAL_ROTATION_RUNBOOK.md`).
+- **Vercel Container Registry (Hobby):** 50-image repository cap on `vcr.vercel.com/.../hopper/backend`. Keep old images pruned periodically (`vercel vcr image ls backend --project hopper`).
+- **Vercel Deployment Protection:** Public `curl` to `https://hopper-rho.vercel.app` currently hits `302 Protected by Vercel Authentication` — configure bypass/public access before expecting external GitHub webhooks to deliver.
+- **GitHub Actions CI:** Uses `NODE_VERSION: '22'` (Vitest 5 requires `Map.groupBy`).
+
+### 5.4 Git Delivery Policy
+- Do not force-push, never rewrite published history, and never commit secrets, private keys, or real credentials (see §2).
+- Never bypass failing checks or branch protections; report the pushed commit SHA and verification results in the final response.
+- Do not casually move or delete core directories (`backend/src/`, `backend/supabase/migrations/`, `backend/tests/`, `frontend/app/`, `frontend/src/`, `frontend/e2e/`, `vercel.json`, `.github/workflows/`).
 
 ---
 

@@ -81,7 +81,7 @@ npm --prefix backend run migrate
 npm --prefix backend test tests/migrations.test.ts
 ```
 
-Current range: `0001` through `0021_extended_operational_retention.sql`.
+Current range: `0001` through `0034_queue_processed_events_lease_and_recovery.sql`.
 
 Key milestones:
 
@@ -94,6 +94,10 @@ Key milestones:
 - `0017`/`0018`: audit/telemetry retention and revoked-token cleanup.
 - `0019`/`0020`: feedback/security disclosures and auth identity linking.
 - `0021`: extended retention for GitHub integration audit events, dead letters, and stale rate-limit rows; adds supporting indexes and `hopper_prune_extended_records(INT)`.
+- `0031`: `user_profiles.age_attested_at` (COPPA age gate).
+- `0032`: revokes `PUBLIC:EXECUTE` on custom functions, adds AI telemetry `hopper_app` write policies, adds 7 hot indexes & drops 2 duplicates (`BE-017`, `BE-018`, `BE-021`).
+- `0033`: closes cross-tenant `NULL`-workspace repo insert & `user_profiles` privilege self-escalation under RLS (`BE-023`).
+- `0034`: adds `in_flight`/`completed` status + lease recovery to `hopper_processed_events` (`BE-039`).
 
 Retention is invoked by the authenticated cron drain (`/api/cron/queue-drain`) with a 90-day default. The function deletes in bounded batches (2,000 rows per table per call).
 
@@ -234,9 +238,9 @@ The disposable database and dump were removed after verification. This proves th
 |---|---|---|
 | Backend typecheck | `npm --prefix backend run lint` | clean |
 | Frontend typecheck | `npm --prefix frontend run lint` | clean |
-| Backend tests | `npm test` | 54 files / 385 tests passed |
-| Frontend tests | `npm run test:frontend` | 7 files / 62 tests passed |
-| Browser E2E | `npm --prefix frontend run test:e2e` | 105 passed, 1 skipped |
+| Backend tests | `npm test` | 68 files / 530 tests passed |
+| Frontend tests | `npm run test:frontend` | 15 files / 116 tests passed |
+| Browser E2E | `npm --prefix frontend run test:e2e` | green in CI on `main` (`b64210b`) |
 | Production build | `npm run build` | clean |
 | Migration idempotency | `npm --prefix backend run migrate` ×2 | clean |
 | Environment preflight | `npm run doctor` | run before deployment |
