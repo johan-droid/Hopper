@@ -5,6 +5,7 @@ import { getJobStore } from '../../queue/job-store.js';
 import { pruneCoordination } from '../../queue/coordination.js';
 import { pruneExtendedRecords, pruneOperationalTelemetry } from '../../lib/telemetry/event-recorder.js';
 import { dispatchOperationalAlerts } from '../../lib/observability/alert-dispatch.js';
+import { scrubSecrets } from '../../lib/parser/secret-scrubber.js';
 
 function isValidBearerToken(headerValue: string, expectedSecret: string): boolean {
   const expectedHeader = `Bearer ${expectedSecret}`;
@@ -48,7 +49,9 @@ export function createCronRouter(): Router {
       try {
         alertDispatch = await dispatchOperationalAlerts();
       } catch (err: any) {
-        alertDispatch = { error: err?.message || 'dispatch failed' };
+        alertDispatch = {
+          error: scrubSecrets(String(err?.message || 'dispatch failed')).slice(0, 200),
+        };
       }
 
       return res.status(200).json({
@@ -63,7 +66,7 @@ export function createCronRouter(): Router {
         alertDispatch,
       });
     } catch (err: any) {
-      console.error(`[CronDrain] failed: ${err.message}`);
+      console.error(`[CronDrain] failed: ${scrubSecrets(String(err?.message || 'unknown')).slice(0, 200)}`);
       return res.status(500).json({ error: 'Queue drain failed' });
     }
   });
@@ -85,7 +88,7 @@ export function createCronRouter(): Router {
       const summary = await dispatchOperationalAlerts();
       return res.status(200).json({ ok: true, ...summary });
     } catch (err: any) {
-      console.error(`[CronAlertDispatch] failed: ${err.message}`);
+      console.error(`[CronAlertDispatch] failed: ${scrubSecrets(String(err?.message || 'unknown')).slice(0, 200)}`);
       return res.status(500).json({ error: 'Alert dispatch failed' });
     }
   });

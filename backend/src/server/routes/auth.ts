@@ -187,8 +187,8 @@ export function createAuthRouter(
         );
       }
 
-      const code = req.query.code as string;
-      const state = req.query.state as string;
+      const code = typeof req.query.code === 'string' ? req.query.code : '';
+      const state = typeof req.query.state === 'string' ? req.query.state : '';
       const stateCookie = readCookie(req, OAUTH_STATE_COOKIE);
       res.clearCookie(OAUTH_STATE_COOKIE, {
         httpOnly: true,
@@ -337,7 +337,8 @@ export function createAuthRouter(
         }
       }
 
-      const { token: ghToken } = req.body;
+      const rawBody = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+      const { token: ghToken } = rawBody;
 
       if (!ghToken || typeof ghToken !== 'string') {
         throw ApiError.badRequest('GitHub token is required');
@@ -418,8 +419,9 @@ export function createAuthRouter(
     };
 
     try {
+      await enforceAuthRateLimit(req, 'logout', 30);
       const token = extractAuthToken(req);
-      if (token) {
+      if (token && token.length <= 4096 && token.split('.').length === 3) {
         let exp: number | undefined;
         let profileId: string | undefined = req.userProfileId;
         try {

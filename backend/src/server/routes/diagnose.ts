@@ -30,7 +30,8 @@ export function createDiagnoseRouter(
   // Live diagnosis history for the active workspace
   router.get('/history', auth, async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const workspaceId = req.query.workspaceId as string | undefined;
+      const workspaceId =
+        typeof req.query.workspaceId === 'string' ? req.query.workspaceId.trim() : undefined;
       if (!workspaceId) {
         return res.json({ success: true, count: 0, diagnoses: [] });
       }
@@ -102,7 +103,8 @@ export function createDiagnoseRouter(
         );
       }
 
-      const { rawLog, jobName = 'build', stepName = 'test', modifiedFiles = [] } = req.body;
+      const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+      const { rawLog, jobName = 'build', stepName = 'test', modifiedFiles = [] } = body;
 
       if (!rawLog || typeof rawLog !== 'string') {
         throw ApiError.badRequest('rawLog string is required');

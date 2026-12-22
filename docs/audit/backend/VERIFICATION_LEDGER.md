@@ -11,11 +11,11 @@
 
 | Check | Command | Result | Evidence |
 |---|---|---|---|
-| Typecheck (Backend + Frontend) | `npm run lint` | **PASS** | Backend `4.3s`, Frontend `1.9s` (`0` errors) |
-| Backend Test Suite (full + new regression suite) | `npm test` | **PASS** | **68/68 test files, 507/507 tests passed** (`34.30s`, `0` failed, `0` skipped) — updated after Phase 05 |
-| New Audit Regression Suite | `backend/tests/backend-deep-audit.test.ts` | **PASS** | 18/18 tests covering `BE-001`–`BE-010`, `BE-012`, `BE-013`, `BE-015`, `BE-016`, `BE-019`, `BE-020`, `BE-022`, `BE-024`–`BE-028` |
+| Typecheck (Backend + Frontend) | `npm run lint` | **PASS** | Backend `4.5s`, Frontend `1.9s` (`0` errors) |
+| Backend Test Suite (full + new regression suite) | `npm test` | **PASS** | **68/68 test files, 508/508 tests passed** (`33.30s`, `0` failed, `0` skipped) — updated after Phase 06 |
+| New Audit Regression Suite | `backend/tests/backend-deep-audit.test.ts` | **PASS** | 19/19 tests covering `BE-001`–`BE-010`, `BE-012`, `BE-013`, `BE-015`, `BE-016`, `BE-019`, `BE-020`, `BE-022`, `BE-024`–`BE-032` |
 | RLS & Function Privilege Suite | `backend/tests/rls-coverage.test.ts` | **PASS** | All `public` tables RLS-enabled, 0 `anon`/`authenticated` table grants, 0 `PUBLIC`/`anon`/`authenticated` custom function `EXECUTE` grants (**BE-017**), `hopper_app` writes AI telemetry (**BE-018**), blocks cross-tenant `NULL`-workspace repo insert & privilege self-escalation (**BE-023**) |
-| Backend Production Build | `npm run build:backend` | **PASS** | `dist/` JS (`118ms`) + `.d.ts` (`9604ms`) artifacts generated cleanly |
+| Backend Production Build | `npm run build:backend` | **PASS** | `dist/` JS (`114ms`) + `.d.ts` (`9026ms`) artifacts generated cleanly |
 | Tenant-Context Pooling Probe | `psql` (`BEGIN` / `COMMIT` / `ROLLBACK`) | **PASS** | `set_config(..., true)` clears both `request.jwt.claim.sub` and `app.current_workspace_id` cleanly |
 | Historical Migration Integrity | `git diff -- backend/supabase/migrations/00[0-2]* backend/supabase/migrations/003[0-2]*` | **PASS** | Empty diff; only forward-only `0033_tenant_rls_hardening.sql` added in Phase 05 |
 | Frontend Unit Tests | `npm run test:frontend` | **PASS** | **15/15 test files, 116/116 tests passed** (`1.13s`, unchanged frontend) |

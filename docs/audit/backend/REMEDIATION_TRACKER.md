@@ -34,6 +34,11 @@
 | **BE-026** | Medium | Background Worker Auth (`github-sync.processor.ts`) | **FIXED & VERIFIED** | Re-verifies current workspace membership (non-viewer) at worker execution time | `backend-deep-audit.test.ts` (`BE-026`) |
 | **BE-027** | Medium | Cross-Tenant Join (`telemetry.ts`) | **FIXED & VERIFIED** | Scoped queue/dead-letter joins by `org_login` in addition to `repo_full_name` | `backend-deep-audit.test.ts` (`BE-027/028`) |
 | **BE-028** | Low | Guard Hardening (`rbac.ts`, `workspaces.ts`, `failures.ts`) | **FIXED & VERIFIED** | Added `UUID_REGEX` in `rbac.ts`, null profile guards, `'member'` read role, `signature.repo_id` check | `backend-deep-audit.test.ts` (`BE-027/028`) |
+| **BE-029** | Medium | Auth Logout (`auth.ts`) | **FIXED & VERIFIED** | Added `enforceAuthRateLimit('logout', 30)` + JWT 3-segment/length guard before revocation insert | `backend-deep-audit.test.ts` (`BE-029..032`) |
+| **BE-030** | Medium | Request Body Guards (`diagnose.ts`, `auth.ts`) | **FIXED & VERIFIED** | Guarded `req.body` destructuring against `undefined`/non-object (`400` instead of `500`) | `backend-deep-audit.test.ts` (`BE-029..032`) |
+| **BE-031** | Low | Cron / Webhooks (`cron.ts`, `webhooks.ts`) | **FIXED & VERIFIED** | Scrubbed error messages in cron/webhook JSON & logs; reused prod `installedOrg` lookup | `backend-deep-audit.test.ts` (`BE-029..032`) |
+| **BE-032** | Low | Query Narrowing (`auth.ts`, `diagnose.ts`) | **FIXED & VERIFIED** | Narrowed `code`, `state`, and `workspaceId` query params with `typeof === 'string'` | `backend-deep-audit.test.ts` (`BE-029..032`) |
+| **BE-INFO-19** | Info | Envelope / Pagination / Retained Routes | **DEFERRED** | `cron`/`webhooks` error envelope contract, unbounded lists, retained `supabase/sync` & internal `github/token` | Documented in `FINDINGS_REGISTER.md` |
 | **BE-INFO-13** | Low | Repo Tx Executor | **DEFERRED** | `FeedbackRepo`/`SecurityReportRepo` use global `withTransaction()` instead of `this.executor` | Documented in `FINDINGS_REGISTER.md` |
 | **BE-INFO-14** | Low | `0029` Webhook `dead_lettered` WHERE | **DEFERRED** | Narrow concurrent state race in `hopper_begin_webhook_delivery` | Documented in `FINDINGS_REGISTER.md` |
 | **BE-INFO-15** | Low | `0002` HNSW Non-Tx Build | **DEFERRED** | `indisvalid = true` verified live and post-restart | Documented in `FINDINGS_REGISTER.md` |

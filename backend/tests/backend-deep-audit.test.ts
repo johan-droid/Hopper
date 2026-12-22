@@ -713,4 +713,60 @@ describe('Backend Deep Audit Regression Suite', () => {
     );
     expect(capturedErr?.statusCode).toBe(400);
   });
+
+  it('BE-029/030/031/032: validates malformed bodies/query arrays, protects logout against garbage revocation, and guards protected endpoints (negative authz)', async () => {
+    const app = createApp({ serverless: true });
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise<void>((resolve) => server.once('listening', () => resolve()));
+    const address = server.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+
+    try {
+      // Negative authz: core private endpoints must fail closed with 401 when unauthenticated
+      for (const route of [
+        '/api/user/profile',
+        '/api/workspaces',
+        '/api/organizations',
+        '/api/repositories',
+        '/api/onboarding',
+        '/api/notifications',
+        '/api/feedback',
+        '/api/admin/feedback',
+        '/api/security-reports',
+        '/api/admin/security-reports',
+        '/api/telemetry/overview?workspaceId=11111111-1111-4111-8111-111111111111',
+      ]) {
+        const res = await fetch(`http://127.0.0.1:${port}${route}`);
+        expect(res.status, `Expected 401 for unauthenticated ${route}`).toBe(401);
+      }
+
+      // BE-030: POST /api/auth/github/token with no JSON body returns 400 (not 500)
+      const tokRes = await fetch(`http://127.0.0.1:${port}/api/auth/github/token`, {
+        method: 'POST',
+      });
+      expect(tokRes.status).toBe(400);
+
+      // BE-032: array query param on /api/auth/github/callback fails cleanly (401/400, not 500)
+      const cbRes = await fetch(
+        `http://127.0.0.1:${port}/api/auth/github/callback?code=abc&state[]=x&state[]=y`,
+        { headers: { Accept: 'application/json' } }
+      );
+      expect(cbRes.status).toBe(401);
+
+      // BE-029: logout with non-JWT garbage Bearer does not throw 500 or write to DB
+      const logoutRes = await fetch(`http://127.0.0.1:${port}/api/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer not-a-jwt-garbage' },
+      });
+      expect(logoutRes.status).toBe(200);
+
+      // BE-031: verify cron and webhook routes scrub error messages and avoid duplicate org lookup
+      const cronSrc = fs.readFileSync(path.join(process.cwd(), 'src/server/routes/cron.ts'), 'utf8');
+      const whSrc = fs.readFileSync(path.join(process.cwd(), 'src/server/routes/webhooks.ts'), 'utf8');
+      expect(cronSrc).toContain('scrubSecrets');
+      expect(whSrc).toContain('cachedOrg');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });

@@ -187,6 +187,30 @@ All findings are derived from direct source inspection with exact file and line 
 - **Remediation:** Fixed all four guards cleanly.
 - **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-027/028`).
 
+### BE-029 — Medium (Phase 06): Unrate-Limited `POST /api/auth/logout` Accepted Arbitrary Non-JWT Strings
+- **Files & Lines:** `backend/src/server/routes/auth.ts:410-443`
+- **Evidence:** `POST /api/auth/logout` omitted `enforceAuthRateLimit()` and persisted SHA-256 hashes of arbitrary malformed `Authorization: Bearer <garbage>` strings into `hopper_revoked_tokens`.
+- **Remediation:** Added `enforceAuthRateLimit(req, 'logout', 30)` and guarded revocation with `token.length <= 4096 && token.split('.').length === 3`.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-029/030/031/032`).
+
+### BE-030 — Medium (Phase 06): Unguarded `req.body` Destructuring Causing `500` on Missing Body
+- **Files & Lines:** `backend/src/server/routes/diagnose.ts:105`, `backend/src/server/routes/auth.ts:340`
+- **Evidence:** `POST /api/diagnose/adhoc` and `POST /api/auth/github/token` destructured `req.body` directly without checking for `undefined`/array/non-object, throwing `TypeError` (`500`) instead of `400`.
+- **Remediation:** Defaulted non-object bodies cleanly to `{}` before destructuring.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-029/030/031/032`).
+
+### BE-031 — Low (Phase 06): Unscrubbed Error Strings in Cron/Webhooks & Duplicate Prod Org Lookup
+- **Files & Lines:** `backend/src/server/routes/cron.ts:51,66,88`, `backend/src/server/routes/webhooks.ts:178,198,253,277,355,369`
+- **Evidence:** `cron.ts` returned raw `err.message` in `alertDispatch.error` JSON and logged unscrubbed errors; `webhooks.ts` logged/stored unscrubbed `err.message` and executed `orgRepo.findByGithubInstallationId()` twice back-to-back in production.
+- **Remediation:** Applied `scrubSecrets(...).slice(0, 200)` across cron/webhook error responses and logs, and cached the production `installedOrg` lookup (`cachedOrg`).
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-029/030/031/032`).
+
+### BE-032 — Low (Phase 06): Unnarrowed Query Params (`code`, `state`, `workspaceId`) Vulnerable to Array Parameters
+- **Files & Lines:** `backend/src/server/routes/auth.ts:190-191`, `backend/src/server/routes/diagnose.ts:33`
+- **Evidence:** `req.query.code`, `req.query.state`, and `req.query.workspaceId` were cast `as string` without `typeof === 'string'` narrowing; duplicate params (`?state[]=x&state[]=y`) pass arrays into `Buffer.from()` / `UUID_REGEX.test()`.
+- **Remediation:** Narrowed all three with `typeof ... === 'string'`.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-029/030/031/032`).
+
 ---
 
 ## Deferred / Informational Findings (Documented, Not Modified)
@@ -211,3 +235,4 @@ All findings are derived from direct source inspection with exact file and line 
 | **BE-INFO-16** | Low | `supabase/migrations/0001_*.sql`, `0012_*.sql` | `ai_cost_reservations_modify` has asymmetric `USING` (any workspace member) vs `WITH CHECK` (admin/owner). `ai_cost_reservations.{failure_id,repo_id}` lack FKs. `flakiness_score`, `flaky_confidence`, `total_occurrences`, and `attempts` lack range `CHECK` constraints. |
 | **BE-INFO-17** | Info | `db/repositories/failure-signature.repository.ts:211-222` | `idx_failure_signatures_embedding_hnsw` is global across all repos while `findSimilarByEmbedding` filters `WHERE repo_id = $1`. Verified usable without `repo_id` filter (`Index Scan using idx_failure_signatures_embedding_hnsw`); at high repo skew consider `hnsw.iterative_scan` or over-fetching. |
 | **BE-INFO-18** | Low | Schema (`0001`–`0032`) / `workflow-failure.repository.ts` | 15 remaining low-traffic FKs (audit/history `user_profiles(id)` refs + unused `workspace_invitations`) remain unindexed; 11 infrastructure tables have `rls_enabled=t` without `FORCE RLS`; `failure_signatures.signature_hash` is `CHAR(64)` (`bpchar`), so `::text` casts bypass `idx_failure_signatures_signature_hash` (untyped `node-pg` binds use it); `workflow-failure.repository.ts` duplicates `listRecentByRepo`/`listByRepoId` without `limit` clamping; `diagnostic-report.repository.ts:122` uses non-sargable `COALESCE(r.workspace_id, o.workspace_id) = $1`. |
+| **BE-INFO-19** | Info | `routes/{cron,webhooks}.ts`, `routes/{workspaces,repositories}.ts` | `cron.ts` and `webhooks.ts` return `{ error: '...' }` rather than the global `{ success: false, error: { code, message }, requestId }` envelope (preserved for existing webhook/cron contract tests). `GET /api/workspaces/:id/members` and `GET /api/repositories` return unbounded lists (safe at current scale; consider cursor pagination later). `POST /api/auth/github/token` (retired in prod behind `INTERNAL_SERVICE_KEY`) and `POST /api/auth/supabase/sync` (tested by `supabase-github-oauth.test.ts`) have no frontend callers and were intentionally retained. |
