@@ -5,6 +5,7 @@ import {
   AuthIdentityProvider,
   UserProfileRepository,
 } from '../../db/repositories/user-profile.repository.js';
+import type { UserProfile } from '../../db/types.js';
 import { WorkspaceRepository } from '../../db/repositories/workspace.repository.js';
 import { ensureActiveWorkspace } from '../../lib/workspaces/active-workspace.js';
 import { isJwtTokenRevoked } from '../../lib/security/session-revocation.js';
@@ -27,6 +28,8 @@ declare global {
     interface Request {
       user?: AuthenticatedUser;
       userProfileId?: string;
+      /** Loaded during authenticateRequest to avoid duplicate profile queries downstream. */
+      userProfile?: UserProfile;
       /** Set when first-sign-in bootstrap created or repaired the active tenant. */
       activeWorkspaceId?: string;
     }
@@ -324,6 +327,7 @@ async function authenticateRequest(
       throw ApiError.forbidden('Authenticated profile does not match session identity');
     }
     req.userProfileId = profile.id;
+    req.userProfile = profile;
 
     // First sign-in bootstrap (or recovery from a deleted workspace): a profile
     // without an active workspace would dead-end every tenant route. Only the
@@ -405,6 +409,7 @@ export function optionalAuth(
     } catch {
       req.user = undefined;
       req.userProfileId = undefined;
+      req.userProfile = undefined;
       req.activeWorkspaceId = undefined;
     }
     next();

@@ -475,10 +475,13 @@ export async function signOut(queryClient?: QueryClient): Promise<SignOutResult>
   let message: string | undefined;
 
   try {
-    if (isSupabaseConfigured) {
-      await supabase.auth.signOut().catch(() => undefined);
+    const [, logoutOutcome] = await Promise.allSettled([
+      isSupabaseConfigured ? supabase.auth.signOut() : Promise.resolve(),
+      api.logout(),
+    ]);
+    if (logoutOutcome.status === 'rejected') {
+      throw logoutOutcome.reason;
     }
-    await api.logout();
   } catch (caught) {
     if (caught instanceof ApiError && caught.status === 401) {
       // The server already considers the session gone.

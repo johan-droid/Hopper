@@ -524,7 +524,9 @@ export function createAuthRouter(
   });
 
   const buildSessionPayload = async (req: Request) => {
-    const profile = req.userProfileId ? await userProfileRepo.findById(req.userProfileId) : null;
+    const profile =
+      req.userProfile ??
+      (req.userProfileId ? await userProfileRepo.findById(req.userProfileId) : null);
 
     if (!profile) {
       return {

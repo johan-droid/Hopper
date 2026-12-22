@@ -65,16 +65,6 @@ export class UserProfileRepository {
   }
 
   async upsert(input: UpsertUserProfileInput): Promise<UserProfile> {
-    // Ensure parent auth user record exists to satisfy foreign key constraints
-    try {
-      await this.db.query(
-        'INSERT INTO auth.users (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING',
-        [input.userId, input.email || `${input.username || 'user'}@hopper.local`]
-      );
-    } catch (_authErr) {
-      // Ignore if auth schema is managed by Supabase managed service
-    }
-
     const sql = `
       INSERT INTO user_profiles (
         user_id, username, email, email_verified, github_user_id, auth_provider,
@@ -95,7 +85,7 @@ export class UserProfileRepository {
         updated_at = NOW()
       RETURNING *
     `;
-    const res = await this.db.query<UserProfile>(sql, [
+    const params = [
       input.userId,
       input.username || null,
       input.email || null,
@@ -110,8 +100,26 @@ export class UserProfileRepository {
       input.role ?? null,
       input.currentWorkspaceId || null,
       Boolean(input.ageAttested),
-    ]);
-    return res.rows[0];
+    ];
+
+    try {
+      const res = await this.db.query<UserProfile>(sql, params);
+      return res.rows[0];
+    } catch (err: any) {
+      // Only seed local auth.users on FK violation (23503), avoiding a wasted
+      // (and failing on Supabase) round trip on every returning-user login.
+      if (err?.code !== '23503') throw err;
+      try {
+        await this.db.query(
+          'INSERT INTO auth.users (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING',
+          [input.userId, input.email || `${input.username || 'user'}@hopper.local`]
+        );
+      } catch (_authErr) {
+        // Ignore if auth schema is managed by Supabase managed service
+      }
+      const res = await this.db.query<UserProfile>(sql, params);
+      return res.rows[0];
+    }
   }
 
   async recordAgeAttestation(profileId: string): Promise<UserProfile | null> {
@@ -262,6 +270,18 @@ export class UserProfileRepository {
       }
 
       // 4. Create brand-new Hopper profile + identity record
+      // Seed local auth.users under a savepoint so a missing row in local/CI PG
+      // satisfies the FK without aborting the outer transaction on Supabase.
+      try {
+        await tx.query('SAVEPOINT sp_seed_auth_user');
+        await tx.query(
+          'INSERT INTO auth.users (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING',
+          [input.userId, input.email || `${input.username || 'user'}@hopper.local`]
+        );
+        await tx.query('RELEASE SAVEPOINT sp_seed_auth_user');
+      } catch {
+        await tx.query('ROLLBACK TO SAVEPOINT sp_seed_auth_user').catch(() => undefined);
+      }
       const created = await txRepo.upsert({
         userId: input.userId,
         username: input.username,
