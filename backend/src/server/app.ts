@@ -332,7 +332,16 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use(csrfOriginProtectionMiddleware);
 
   // Apply a shared per-client budget to every API mutation. Signed GitHub
-  // webhooks use their tenant-aware limiter; cron has its own shared secret.
+  // webhooks use their tenant-aware limiter; cron has its own shared secret;
+  // auth mutation routes listed below enforce their own stricter limiter
+  // (avoiding a duplicate DB round trip on every login/logout request).
+  const AUTH_ROUTES_WITH_DEDICATED_LIMIT = new Set([
+    '/api/auth/logout',
+    '/api/auth/sync',
+    '/api/auth/dev-login',
+    '/api/auth/supabase/sync',
+    '/api/auth/github/token',
+  ]);
   app.use((req: Request, _res: Response, next: NextFunction) => {
     if (
       config.isTest && req.headers['x-enforce-rate-limit'] !== 'true'
@@ -341,7 +350,8 @@ export function createApp(options: CreateAppOptions = {}) {
       !req.path.startsWith('/api/') ||
       !['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ||
       req.path.startsWith('/api/webhooks/') ||
-      req.path.startsWith('/api/cron/')
+      req.path.startsWith('/api/cron/') ||
+      AUTH_ROUTES_WITH_DEDICATED_LIMIT.has(req.path.replace(/\/$/, ''))
     ) return next();
 
     void checkTenantRateLimit(`api-mutation:${req.ip || 'unknown'}`, 180, 60)

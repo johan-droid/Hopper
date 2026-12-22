@@ -181,44 +181,43 @@ export async function fetchGitHubUser(accessToken: string): Promise<GitHubUserPr
     };
   }
 
-  const userRes = await defaultGitHubApiClient.request<any>('https://api.github.com/user', {
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-    },
-    skipRateLimit: true,
-  });
-
-  const user = userRes.data;
-
+  // Fetch profile and verified emails concurrently to cut OAuth login latency in half.
   // Authoritative email verification: only mark emailVerified=true when GitHub
   // explicitly confirms verified=true via /user/emails. Never trust unverified
   // addresses or fall back to an unverified emails[0] entry.
-  let primaryEmail: string | null = user?.email || null;
-  let emailVerified = false;
-  try {
-    const emailRes = await defaultGitHubApiClient.request<Array<{
-      email: string;
-      primary: boolean;
-      verified: boolean;
-    }>>('https://api.github.com/user/emails', {
+  const [userRes, emailRes] = await Promise.all([
+    defaultGitHubApiClient.request<any>('https://api.github.com/user', {
       headers: {
         Authorization: `Bearer ${accessToken}`,
       },
       skipRateLimit: true,
-    });
-    if (emailRes.ok && Array.isArray(emailRes.data)) {
-      const emails = emailRes.data;
-      const verifiedPrimary = emails.find((e) => e.primary && e.verified);
-      const anyVerified = verifiedPrimary || emails.find((e) => e.verified);
-      if (anyVerified) {
-        primaryEmail = anyVerified.email;
-        emailVerified = true;
-      } else if (!primaryEmail && emails.find((e) => e.primary)) {
-        primaryEmail = emails.find((e) => e.primary)!.email;
-      }
+    }),
+    defaultGitHubApiClient
+      .request<Array<{ email: string; primary: boolean; verified: boolean }>>(
+        'https://api.github.com/user/emails',
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+          skipRateLimit: true,
+        }
+      )
+      .catch(() => null),
+  ]);
+
+  const user = userRes.data;
+  let primaryEmail: string | null = user?.email || null;
+  let emailVerified = false;
+  if (emailRes?.ok && Array.isArray(emailRes.data)) {
+    const emails = emailRes.data;
+    const verifiedPrimary = emails.find((e) => e.primary && e.verified);
+    const anyVerified = verifiedPrimary || emails.find((e) => e.verified);
+    if (anyVerified) {
+      primaryEmail = anyVerified.email;
+      emailVerified = true;
+    } else if (!primaryEmail && emails.find((e) => e.primary)) {
+      primaryEmail = emails.find((e) => e.primary)!.email;
     }
-  } catch (_e) {
-    // Non-fatal if emails endpoint fails; emailVerified remains false.
   }
 
   return {
