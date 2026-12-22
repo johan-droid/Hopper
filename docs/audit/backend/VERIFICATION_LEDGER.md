@@ -3,7 +3,7 @@
 **Branch:** `audit/backend-deep-inspection`  
 **Base Commit:** `f4d3796`  
 **Date:** 2026-12-22  
-**Database:** Local `hopper-postgres` (PostgreSQL **16.16** + `pgvector` **1.0.0**, migrations `0001`–`0033`)
+**Database:** Local `hopper-postgres` (PostgreSQL **16.16** + `pgvector` **1.0.0**, migrations `0001`–`0034`)
 
 ---
 
@@ -12,12 +12,13 @@
 | Check | Command | Result | Evidence |
 |---|---|---|---|
 | Typecheck (Backend + Frontend) | `npm run lint` | **PASS** | Backend `4.5s`, Frontend `1.9s` (`0` errors) |
-| Backend Test Suite (full + new regression suite) | `npm test` | **PASS** | **68/68 test files, 514/514 tests passed** (`33.09s`, `0` failed, `0` skipped) — updated after Phase 07 |
-| New Audit Regression Suite | `backend/tests/backend-deep-audit.test.ts` | **PASS** | **25/25 tests passed** (`259ms`) covering `BE-001`–`BE-010`, `BE-012`, `BE-013`, `BE-015`, `BE-016`, `BE-019`, `BE-020`, `BE-022`, `BE-024`–`BE-038` |
-| RLS & Function Privilege Suite | `backend/tests/rls-coverage.test.ts` | **PASS** | All `public` tables RLS-enabled, 0 `anon`/`authenticated` table grants, 0 `PUBLIC`/`anon`/`authenticated` custom function `EXECUTE` grants (**BE-017**), `hopper_app` writes AI telemetry (**BE-018**), blocks cross-tenant `NULL`-workspace repo insert & privilege self-escalation (**BE-023**) |
-| Backend Production Build | `npm run build:backend` | **PASS** | `dist/` JS (`114ms`) + `.d.ts` (`8364ms`) artifacts generated cleanly |
+| Backend Test Suite (full + new regression suite) | `npm test` | **PASS** | **68/68 test files, 518/518 tests passed** (`33.58s`, `0` failed, `0` skipped) — updated after Phase 08 |
+| New Audit Regression Suite | `backend/tests/backend-deep-audit.test.ts` | **PASS** | **29/29 tests passed** (`366ms`) covering `BE-001`–`BE-010`, `BE-012`, `BE-013`, `BE-015`, `BE-016`, `BE-019`, `BE-020`, `BE-022`, `BE-024`–`BE-044` |
+| RLS & Function Privilege Suite | `backend/tests/rls-coverage.test.ts` | **PASS** | All `public` tables RLS-enabled, 0 `anon`/`authenticated` table grants, 0 `PUBLIC`/`anon`/`authenticated` custom function `EXECUTE` grants (**BE-017**, incl. `0034` functions), `hopper_app` writes AI telemetry (**BE-018**), blocks cross-tenant `NULL`-workspace repo insert & privilege self-escalation (**BE-023**) |
+| Backend Production Build | `npm run build:backend` | **PASS** | `dist/` JS (`118ms`) + `.d.ts` (`8589ms`) artifacts generated cleanly |
+| Migration Idempotency (`0034`) | `psql` (`hopper_db`, applied twice) | **PASS** | Both runs exited `0` with `NOTICE: already exists, skipping` on re-run; `migrations.test.ts` verified `33` transactional migrations |
 | Tenant-Context Pooling Probe | `psql` (`BEGIN` / `COMMIT` / `ROLLBACK`) | **PASS** | `set_config(..., true)` clears both `request.jwt.claim.sub` and `app.current_workspace_id` cleanly |
-| Historical Migration Integrity | `git diff -- backend/supabase/migrations/00[0-2]* backend/supabase/migrations/003[0-2]*` | **PASS** | Empty diff; only forward-only `0033_tenant_rls_hardening.sql` added in Phase 05 |
+| Historical Migration Integrity | `git diff -- backend/supabase/migrations/00[0-2]* backend/supabase/migrations/003[0-3]*` | **PASS** | Empty diff; only forward-only `0034_queue_processed_events_lease_and_recovery.sql` added in Phase 08 |
 | Frontend Unit Tests | `npm run test:frontend` | **PASS** | **15/15 test files, 116/116 tests passed** (`1.13s`, unchanged frontend) |
 | Secret Hygiene Scan | `python3 scripts/ci/verify-no-committed-secrets.py` | **PASS** | Zero committed secrets detected |
 | Tracked `.env` Guard | `git ls-files backend/.env` | **PASS** | Empty output (untracked) |

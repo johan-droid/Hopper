@@ -37,7 +37,11 @@ import {
 import { createApp } from '../src/server/app.js';
 import { createSessionToken } from '../src/lib/github/user-auth.js';
 import { WorkspaceSyncRepository } from '../src/db/repositories/workspace-sync.repository.js';
-import { PostgresJobStore } from '../src/queue/job-store.js';
+import { PostgresJobStore, InMemoryJobStore, setJobStore } from '../src/queue/job-store.js';
+import { PostgresCoordination } from '../src/queue/coordination.js';
+import { drainQueue } from '../src/queue/consumer.js';
+import { TransientRetryableError } from '../src/queue/types.js';
+import { startWorkers, stopWorkers } from '../src/workers/index.js';
 import { query } from '../src/db/client.js';
 import { runMigrations } from '../src/db/migrator.js';
 import { FailureSignatureRepository } from '../src/db/repositories/failure-signature.repository.js';
@@ -1233,5 +1237,265 @@ describe('Backend Deep Audit Regression Suite', () => {
       message: expect.not.stringContaining(fakeSecret),
     });
     expect(callCount).toBeGreaterThanOrEqual(3); // orgs + page 1 + page 2 failure
+  });
+
+  it('BE-039: recovers in_flight hopper_processed_events on worker crash reap while preserving completed dedup (live PG)', async () => {
+    const store = new PostgresJobStore();
+    const coord = new PostgresCoordination();
+    const key = `be039-crash-${crypto.randomUUID()}`;
+    const queueName = `be039-q-${crypto.randomUUID().slice(0, 8)}`;
+
+    try {
+      const { id } = await store.enqueue({
+        queueName,
+        idempotencyKey: key,
+        maxAttempts: 3,
+        payload: {
+          installationId: 777,
+          orgLogin: 'audit-org',
+          accountType: 'Organization',
+          repoFullName: 'audit-org/svc',
+          githubRepoId: 777,
+          workflowName: 'CI',
+          jobName: 'test',
+          stepName: 'run',
+          githubRunId: 1,
+          githubJobId: 1,
+          githubRunAttempt: 1,
+          commitSha: 'a'.repeat(40),
+          branch: 'main',
+          conclusion: 'success',
+        },
+      });
+
+      // Worker A claims job and marks event in_flight, then crashes (SIGKILL — no catch cleanup).
+      const [claimedA] = await store.claim({ workerId: 'worker-a', queueName, limit: 5, lockSeconds: 60 });
+      expect(claimedA?.id).toBe(id);
+      expect(await coord.claimProcessedEvent(key)).toBe(true);
+      // Duplicate while actively in_flight is suppressed.
+      expect(await coord.claimProcessedEvent(key)).toBe(false);
+
+      // Simulate lease expiry after crash.
+      await query(
+        `UPDATE hopper_job_queue SET lock_expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1`,
+        [id]
+      );
+      const reaped = await store.reapExpired();
+      expect(reaped).toBeGreaterThanOrEqual(1);
+
+      // In-flight claim was released by reap so Worker B can genuinely execute the retry!
+      expect(await coord.claimProcessedEvent(key)).toBe(true);
+      const [claimedB] = await store.claim({ workerId: 'worker-b', queueName, limit: 5, lockSeconds: 60 });
+      expect(claimedB?.id).toBe(id);
+      expect(claimedB?.attempts).toBe(2);
+
+      // Worker B completes the event; duplicate delivery MUST now stay blocked even after expiry/reap.
+      await coord.completeProcessedEvent(key);
+      await store.complete(id, { ok: true }, 'worker-b');
+      expect(await coord.claimProcessedEvent(key)).toBe(false);
+
+      // Confirm BE-017 privilege hygiene on new function.
+      const priv = await query<{ public_exec: boolean }>(
+        `SELECT has_function_privilege('anon', 'hopper_complete_processed_event(text)', 'EXECUTE') AS public_exec`
+      );
+      expect(priv.rows[0]?.public_exec).toBe(false);
+    } finally {
+      await query('DELETE FROM hopper_processed_events WHERE event_key = $1', [key]);
+      await query('DELETE FROM hopper_job_dead_letters WHERE idempotency_key = $1', [key]);
+      await query('DELETE FROM hopper_job_queue WHERE queue_name = $1', [queueName]);
+    }
+  });
+
+  it('BE-040/042/043: atomic CTE fail+DLQ with secret scrubbing, DLQ replay recovery, expired renewLease block, and maxAttempts clamping (live PG)', async () => {
+    const store = new PostgresJobStore();
+    const queueName = `be040-q-${crypto.randomUUID().slice(0, 8)}`;
+    const key = `be040-job-${crypto.randomUUID()}`;
+    const fakeSecret = 'ghp_1234567890abcdefghijklmnopqrstuvwxyz1234';
+
+    try {
+      // Negative maxAttempts clamped to 1 so the job cannot become permanently unclaimable.
+      const { id } = await store.enqueue({
+        queueName,
+        idempotencyKey: key,
+        maxAttempts: -5,
+        payload: {
+          installationId: 778,
+          orgLogin: 'audit-org',
+          accountType: 'Organization',
+          repoFullName: 'audit-org/svc',
+          githubRepoId: 778,
+          workflowName: 'CI',
+          jobName: 'test',
+          stepName: 'run',
+          githubRunId: 2,
+          githubJobId: 2,
+          githubRunAttempt: 1,
+          commitSha: 'b'.repeat(40),
+          branch: 'main',
+          conclusion: 'failure',
+        },
+      });
+      const [claimed] = await store.claim({ workerId: 'w-1', queueName, limit: 5, lockSeconds: 60 });
+      expect(claimed.maxAttempts).toBe(1);
+
+      // BE-043: expired lease cannot self-resurrect via renewLease() even before reaper runs.
+      await query(
+        `UPDATE hopper_job_queue SET lock_expires_at = NOW() - INTERVAL '10 seconds' WHERE id = $1`,
+        [id]
+      );
+      expect(await store.renewLease(id, 'w-1', 120)).toBe(false);
+
+      // Retry scrubs secret reason.
+      await store.retry(id, 0, `transient leak ${fakeSecret}`, 'w-1');
+      const retryRow = await query<{ last_error: string }>(
+        'SELECT last_error FROM hopper_job_queue WHERE id = $1',
+        [id]
+      );
+      expect(retryRow.rows[0]?.last_error).not.toContain(fakeSecret);
+
+      // Re-claim & atomically fail to dead + DLQ row with scrubbed error.
+      const [claimed2] = await store.claim({ workerId: 'w-2', queueName, limit: 5, lockSeconds: 60 });
+      expect(claimed2?.id).toBe(id);
+      const failRes = await store.fail(id, { error: `fatal boom ${fakeSecret}` }, 'w-2');
+      expect(failRes).toEqual({ dead: true, attempts: 1 });
+
+      const dlq = await query<{ id: string; last_error: string }>(
+        'SELECT id, last_error FROM hopper_job_dead_letters WHERE job_id = $1',
+        [id]
+      );
+      expect(dlq.rows).toHaveLength(1);
+      expect(dlq.rows[0].last_error).not.toContain(fakeSecret);
+
+      // BE-042: DLQ replay restores job cleanly to pending with attempts = 0 and clears DLQ row.
+      expect(await store.requeueDeadLetter(dlq.rows[0].id)).toBe(true);
+      const afterReplay = await query<{ status: string; attempts: number; last_error: string | null }>(
+        'SELECT status, attempts, last_error FROM hopper_job_queue WHERE id = $1',
+        [id]
+      );
+      expect(afterReplay.rows[0]).toEqual({ status: 'pending', attempts: 0, last_error: null });
+      const dlqAfter = await query('SELECT 1 FROM hopper_job_dead_letters WHERE job_id = $1', [id]);
+      expect(dlqAfter.rows).toHaveLength(0);
+    } finally {
+      await query('DELETE FROM hopper_processed_events WHERE event_key = $1', [key]);
+      await query('DELETE FROM hopper_job_dead_letters WHERE idempotency_key = $1', [key]);
+      await query('DELETE FROM hopper_job_queue WHERE queue_name = $1', [queueName]);
+    }
+  });
+
+  it('BE-041/Phase08: 5 concurrent PG consumers claim disjoint jobs with zero duplicates via SKIP LOCKED (live PG)', async () => {
+    const store = new PostgresJobStore();
+    const queueName = `be041-race-${crypto.randomUUID().slice(0, 8)}`;
+    const ids: string[] = [];
+
+    try {
+      for (let i = 1; i <= 6; i++) {
+        const res = await store.enqueue({
+          queueName,
+          idempotencyKey: `${queueName}-job-${i}`,
+          payload: {
+            installationId: 779,
+            orgLogin: 'race-org',
+            accountType: 'Organization',
+            repoFullName: 'race-org/svc',
+            githubRepoId: 779,
+            workflowName: 'CI',
+            jobName: 'matrix',
+            stepName: `shard-${i}`,
+            githubRunId: 100 + i,
+            githubJobId: 200 + i,
+            githubRunAttempt: 1,
+            commitSha: 'c'.repeat(40),
+            branch: 'main',
+            conclusion: 'success',
+          },
+        });
+        ids.push(res.id);
+      }
+
+      const batches = await Promise.all(
+        ['c1', 'c2', 'c3', 'c4', 'c5'].map((workerId) =>
+          store.claim({ workerId, queueName, limit: 2, lockSeconds: 60 })
+        )
+      );
+      const claimedIds = batches.flat().map((j) => j.id);
+      expect(claimedIds).toHaveLength(6);
+      expect(new Set(claimedIds).size).toBe(6);
+      expect(new Set(claimedIds)).toEqual(new Set(ids));
+    } finally {
+      await query('DELETE FROM hopper_job_queue WHERE queue_name = $1', [queueName]);
+    }
+  });
+
+  it('BE-044/Phase08: InMemory per-queue idempotency, worker restart with pending jobs, and provider timeout retry scheduling', async () => {
+    const mem = new InMemoryJobStore();
+    const p = {
+      installationId: 780,
+      orgLogin: 'mem-org',
+      accountType: 'Organization' as const,
+      repoFullName: 'mem-org/svc',
+      githubRepoId: 780,
+      workflowName: 'CI',
+      jobName: 'unit',
+      stepName: 'run',
+      githubRunId: 1,
+      githubJobId: 1,
+      githubRunAttempt: 1,
+      commitSha: 'd'.repeat(40),
+      branch: 'main',
+      conclusion: 'success' as const,
+    };
+
+    const a = await mem.enqueue({ queueName: 'q-a', idempotencyKey: 'same-key', payload: p });
+    const b = await mem.enqueue({ queueName: 'q-b', idempotencyKey: 'same-key', payload: p });
+    expect(a.duplicate).toBe(false);
+    expect(b.duplicate).toBe(false);
+
+    // Provider timeout triggers retryable failure honoring retryAfterSeconds (not dead-lettered).
+    const retryStore = new InMemoryJobStore();
+    setJobStore(retryStore);
+    try {
+      await retryStore.enqueue({ idempotencyKey: 'timeout-job', payload: p, maxAttempts: 3 });
+      const res = await drainQueue({
+        workerId: 'timeout-worker',
+        limit: 5,
+        deps: {
+          orgRepo: {
+            upsert: async () => {
+              throw new TransientRetryableError('provider timeout', 30);
+            },
+          } as any,
+        },
+      });
+      expect(res).toEqual({ claimed: 1, completed: 0, failed: 1, deferred: 0 });
+      const m = await retryStore.metrics();
+      expect(m.failed).toBe(1);
+      expect(m.dead).toBe(0);
+
+      // Worker restart picks up newly enqueued pending jobs cleanly.
+      const restartStore = new InMemoryJobStore();
+      setJobStore(restartStore);
+      await restartStore.enqueue({ idempotencyKey: 'restart-job', payload: p });
+      startWorkers({ pollIntervalMs: 20, workerId: 'restart-worker' });
+      const deadline = Date.now() + 3000;
+      while ((await restartStore.metrics()).completed < 1 && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      expect((await restartStore.metrics()).completed).toBe(1);
+      await stopWorkers();
+    } finally {
+      await stopWorkers();
+      setJobStore(null);
+    }
+
+    // PostgresCoordination scrubs secrets when DB throws.
+    const fakeSecret = 'ghp_1234567890abcdefghijklmnopqrstuvwxyz1234';
+    const brokenCoord = new PostgresCoordination({
+      query: async () => {
+        throw new Error(`DB down leaked ${fakeSecret}`);
+      },
+    });
+    const lock = await brokenCoord.acquireDiagnosisLock('r-1', 'fp-1');
+    expect(lock.acquired).toBe(false);
+    expect(lock.error).not.toContain(fakeSecret);
   });
 });

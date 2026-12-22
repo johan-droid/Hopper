@@ -353,3 +353,45 @@ flowchart TD
 | Repeated sync idempotency & worker crash recovery | Offline + local PG | **PASS** | `github-sync-lifecycle.test.ts` |
 | PR comment retry (`503` → `PATCH` existing sticky) & traversal/scrub guards | Offline (mocked API) | **PASS** | `backend-deep-audit.test.ts` (`BE-035`), `pr-reporter.test.ts` |
 | Real GitHub App installation, live webhook ingress, live token minting | **Live GitHub (not executed)** | **NOT RUN** | Requires real GitHub App private key & public tunnel; intentionally excluded from offline CI |
+
+---
+
+## 15. Phase 08 — Durable Queue State Machine, Concurrency & Fault-Injection Report
+
+### Delivery Semantics (No Exactly-Once Pretense)
+Hopper uses **PostgreSQL 16 as the sole durable queue (`hopper_job_queue`)** with **at-least-once delivery** and **idempotent side effects** (`hopper_processed_events`, sticky PR comments, upsert repositories). Vercel Queues (`queue/v2beta`) is **not enabled** because the backend deploys as a Vercel container service (`vercel.json` uses `*/15 * * * *` `POST /api/cron/queue-drain` as the authoritative production consumer; local development uses `workers/index.ts`).
+
+### Job & Processed-Event State Machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending : enqueue (UNIQUE queue_name, idempotency_key; max_attempts 1..20)
+    pending --> processing : hopper_claim_jobs (FOR UPDATE SKIP LOCKED, attempts + 1, lease)
+    failed --> processing : hopper_claim_jobs (available_at <= NOW, attempts < max_attempts)
+    processing --> processing : renewLease (workerId match AND lock_expires_at > NOW)
+    processing --> completed : complete (workerId fence) + completeProcessedEvent('completed')
+    processing --> failed : retry (deferred lock contention; attempts - 1)
+    processing --> failed : fail CTE (transient, attempts < max_attempts, exp backoff + jitter)
+    processing --> dead : fail CTE (exhausted or permanent Zod/4xx) + atomic DLQ INSERT
+    processing --> failed : hopper_reap_expired_job_locks (crash; deletes in_flight claim)
+    processing --> dead : hopper_reap_expired_job_locks (attempts >= max_attempts) + DLQ INSERT + deletes in_flight claim
+    dead --> pending : requeueDeadLetter CTE (deletes DLQ + processed claim, attempts = 0)
+    completed --> [*]
+```
+
+### Fault-Injection & Concurrency Results
+
+| Scenario | Mode | Result | Evidence |
+|---|---|---|---|
+| Worker killed (`SIGKILL`) mid-flight with active `in_flight` claim | Live PG (`0034`) | **PASS** — reap resets job AND deletes `in_flight` claim; Worker B retries & completes; `completed` stays deduped | `backend-deep-audit.test.ts` (`BE-039`) |
+| 5 simultaneous consumers racing for 6 jobs (`FOR UPDATE SKIP LOCKED`) | Live PG | **PASS** — 6/6 claimed across 5 workers, `0` duplicates | `backend-deep-audit.test.ts` (`BE-041/Phase08`) |
+| Lease expires during execution; stale worker calls `renewLease`/`complete`/`fail` | Live PG | **PASS** — `renewLease()` returns `false` (cannot self-resurrect, **BE-043**); stale `complete`/`fail` fenced out | `backend-deep-audit.test.ts` (`BE-040/042/043`), `queue-job-store-postgres.test.ts` |
+| Retry exhaustion & permanent failure with secret in error message | Live PG | **PASS** — single atomic CTE marks `'dead'` + inserts 1 DLQ row; secret scrubbed in both tables (**BE-040**) | `backend-deep-audit.test.ts` (`BE-040/042/043`) |
+| Dead-letter recovery (`requeueDeadLetter`) | Live PG | **PASS** — removes DLQ row, clears claim, resets job to `pending` (`attempts = 0`, `last_error = NULL`) | `backend-deep-audit.test.ts` (`BE-040/042/043`) |
+| Duplicate job delivery (`enqueue` same key / `handleQueueMessage` replay) | Live PG + Memory | **PASS** — `duplicate: true` per `(queueName, idempotencyKey)` (**BE-044**) | `queue-job-store-postgres.test.ts`, `queue-consumer.test.ts`, `backend-deep-audit.test.ts` |
+| Provider timeout (`TransientRetryableError` + `retryAfterSeconds`) | Memory | **PASS** — rescheduled to `failed` (not dead-lettered) | `backend-deep-audit.test.ts` (`BE-044/Phase08`) |
+| Malformed payload (`ZodError`) | Memory | **PASS** — dead-lettered immediately on attempt 1 | `queue-lifecycle.test.ts`, `queue-consumer.test.ts` |
+| PostgreSQL interruption during coordination lock | Mocked DB fault | **PASS** — fails closed, scrubs error text (**BE-044**) | `backend-deep-audit.test.ts` (`BE-044/Phase08`) |
+| Worker restart with pending jobs | Memory + Loop | **PASS** — clean restart drains pending jobs without overlapping ticks | `backend-deep-audit.test.ts` (`BE-044/Phase08`), `worker-loop.test.ts` |
+| `cron` drain contract & `vercel.json` schedule (`*/15`) | HTTP + Static | **PASS** — `CRON_SECRET` gated, UUID `workerId`, clamped batch `1..100` | `cron-api.test.ts`, `queue-production-contract.test.ts` |
+| `anon` privilege probe on `hopper_complete_processed_event` | Live PG | **PASS** — `EXECUTE = false` (preserves **BE-017**) | `backend-deep-audit.test.ts` (`BE-039`), `rls-coverage.test.ts` |

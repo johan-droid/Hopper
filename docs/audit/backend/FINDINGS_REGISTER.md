@@ -248,6 +248,43 @@ All findings are derived from direct source inspection with exact file and line 
 - **Remediation:** Applied `scrubSecrets()` at both boundaries so tokens in upstream HTTP errors never persist into sync state or logs.
 - **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-038`, pagination interruption `page=1` → `page=2` `503`).
 
+### BE-039 — High (Phase 08): Silent Job Loss on Worker `SIGKILL` via Permanent `hopper_processed_events` Claim
+- **Files & Lines:** `backend/src/queue/consumer.ts:54-109`, `backend/supabase/migrations/0010_*.sql:290-339`, `0034_queue_processed_events_lease_and_recovery.sql`
+- **Evidence:** `handleQueueMessage()` committed an entry into `hopper_processed_events` before processing and only deleted it in JS `catch`. If the worker crashed (`SIGKILL`/OOM), the row stayed permanently (never pruned by `hopper_prune_queue_coordination`). After `hopper_reap_expired_job_locks()` returned the job for retry, the next worker saw `claimProcessedEvent() === false` and silently marked the job `completed` (`duplicate_ignored`) without ever running it.
+- **Root Cause:** `hopper_processed_events` did not distinguish uncommitted `in_flight` attempts from `completed` events.
+- **Remediation:** Forward-only migration `0034_queue_processed_events_lease_and_recovery.sql` adds `status ('in_flight'|'completed')` and `lease_expires_at`, updates `hopper_claim_processed_event()` to insert `in_flight` with a 10m lease (reclaimable if expired), adds `hopper_complete_processed_event()`, and updates `hopper_reap_expired_job_locks()` to delete `in_flight` claims for reaped jobs while preserving `completed` rows (and keeping `0029`'s DLQ insert + `BE-017` ACL lock-down). `handleQueueMessage()` invokes `completeProcessedEvent()` on non-deferred success.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-039`, live PostgreSQL).
+
+### BE-040 — High (Phase 08): Split `fail()`/`DLQ` Writes, Unlocked Pre-Read & Unscrubbed Queue Error Text
+- **Files & Lines:** `backend/src/queue/job-store.ts:201-315`, `backend/src/queue/consumer.ts:187`
+- **Evidence:** `PostgresJobStore.fail()` ran three separate auto-committed statements: an unlocked `SELECT attempts`, an `UPDATE` (marking `'dead'`), and a separate `INSERT INTO hopper_job_dead_letters`. A crash between `UPDATE` and `INSERT` left a job permanently `'dead'` with no dead-letter row. Moreover, `fail()`, `retry()`, and `consumer.ts`'s `markTerminalFailure()` persisted unscrubbed error strings into PostgreSQL.
+- **Remediation:** Replaced the 3-step `fail()` with a single atomic PostgreSQL CTE (`UPDATE ... RETURNING` + `INSERT INTO hopper_job_dead_letters ... WHERE status = 'dead'`, computing exponential backoff + jitter inline), and applied `scrubSecrets()` across `fail()`, `retry()`, and `markTerminalFailure()`.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-040/042/043`, live PostgreSQL).
+
+### BE-041 — Medium (Phase 08): Lease-Loss Observability, Unfenced `processQueuedJob`, Cron Collision & Unclamped `maxAttempts`
+- **Files & Lines:** `backend/src/queue/consumer.ts:133-197,226-250`, `backend/src/queue/job-store.ts:95-136`, `backend/src/server/routes/cron.ts:33-42`
+- **Evidence:** `drainQueue()` discarded the boolean return of `store.renewLease()`; `processQueuedJob()` lacked an optional `workerId` fence; `cron.ts` built `workerId` from `Date.now()` (same-ms collision) and did not clamp `QUEUE_DRAIN_BATCH`; `enqueue()` allowed `maxAttempts <= 0`, creating permanently unclaimable jobs (`attempts < max_attempts`).
+- **Remediation:** Logged lease loss warnings in `drainQueue()`, added optional `workerId` fencing to `processQueuedJob()`, switched cron `workerId` to `crypto.randomUUID()`, clamped `QUEUE_DRAIN_BATCH` to `1..100`, and clamped `maxAttempts` to `1..20` via `normalizeMaxAttempts()`.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-040/042/043`, `BE-041/Phase08`).
+
+### BE-042 — Medium (Phase 08): Missing Dead-Letter Replay Helper, Unclamped `WORKER_CONCURRENCY` & Unscrubbed Worker Errors
+- **Files & Lines:** `backend/src/queue/job-store.ts:318-350,510-525`, `backend/src/workers/index.ts:70`, `backend/src/workers/worker-entry.ts:19-21`
+- **Evidence:** Dead-letter recovery required ad-hoc SQL; `WORKER_CONCURRENCY` lacked `Number.isFinite` clamping (`NaN`/negative); worker poll-cycle logs emitted raw `err.message`.
+- **Remediation:** Added atomic `requeueDeadLetter()` CTE on `PostgresJobStore` (removes DLQ row, clears processed-event claim, resets job to `pending`/`attempts = 0`/`available_at = NOW()`) and matching method on `InMemoryJobStore`; clamped `WORKER_CONCURRENCY` to `1..50`; applied `scrubSecrets()` to worker poll error logs.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-040/042/043`, live PostgreSQL).
+
+### BE-043 — Low (Phase 08): Expired Processing Lease Could Self-Resurrect via `renewLease()`
+- **Files & Lines:** `backend/src/queue/job-store.ts:305-316,480-488`
+- **Evidence:** `renewLease()` checked `status = 'processing' AND locked_by = $2` without checking `lock_expires_at > NOW()`, allowing a stalled worker's delayed heartbeat to extend an already-expired lease before the reaper ran.
+- **Remediation:** Added `AND (lock_expires_at IS NULL OR lock_expires_at > NOW())` to `PostgresJobStore.renewLease()` and matching guard in `InMemoryJobStore.renewLease()`.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-040/042/043`, live PostgreSQL).
+
+### BE-044 — Low (Phase 08): Unscrubbed Coordination Error Logs & `InMemoryJobStore` Parity Gaps
+- **Files & Lines:** `backend/src/queue/coordination.ts:240,255,268,278`, `backend/src/queue/job-store.ts:383-411,488-505`
+- **Evidence:** `PostgresCoordination` logged/returned raw `err.message` on DB failure; `InMemoryJobStore.enqueue()` deduplicated globally instead of per `(queueName, idempotencyKey)`; `InMemoryJobStore.reapExpired()` omitted default `lastError`.
+- **Remediation:** Applied `scrubSecrets()` in `PostgresCoordination` catch handlers; scoped `InMemoryJobStore.enqueue()` uniqueness to `(queueName, idempotencyKey)` and populated `lastError` on reap.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-044/Phase08`).
+
 ---
 
 ## Deferred / Informational Findings (Documented, Not Modified)
@@ -274,3 +311,4 @@ All findings are derived from direct source inspection with exact file and line 
 | **BE-INFO-18** | Low | Schema (`0001`–`0032`) / `workflow-failure.repository.ts` | 15 remaining low-traffic FKs (audit/history `user_profiles(id)` refs + unused `workspace_invitations`) remain unindexed; 11 infrastructure tables have `rls_enabled=t` without `FORCE RLS`; `failure_signatures.signature_hash` is `CHAR(64)` (`bpchar`), so `::text` casts bypass `idx_failure_signatures_signature_hash` (untyped `node-pg` binds use it); `workflow-failure.repository.ts` duplicates `listRecentByRepo`/`listByRepoId` without `limit` clamping; `diagnostic-report.repository.ts:122` uses non-sargable `COALESCE(r.workspace_id, o.workspace_id) = $1`. |
 | **BE-INFO-19** | Info | `routes/{cron,webhooks}.ts`, `routes/{workspaces,repositories}.ts` | `cron.ts` and `webhooks.ts` return `{ error: '...' }` rather than the global `{ success: false, error: { code, message }, requestId }` envelope (preserved for existing webhook/cron contract tests). `GET /api/workspaces/:id/members` and `GET /api/repositories` return unbounded lists (safe at current scale; consider cursor pagination later). `POST /api/auth/github/token` (retired in prod behind `INTERNAL_SERVICE_KEY`) and `POST /api/auth/supabase/sync` (tested by `supabase-github-oauth.test.ts`) have no frontend callers and were intentionally retained. |
 | **BE-INFO-20** | Info | `lib/github/{sync-service,rate-limiter,pr-reporter}.ts` | Non-production `githubToken.includes('mock')` heuristic (`sync-service.ts:124`) could treat a real dev token containing `"mock"` as synthetic; `rate-limiter.ts:314` has a harmless `CASE WHEN $7 >= 200 AND $7 < 300 THEN 0 ELSE 0 END` tautology on initial insert; out-of-order `installation.created` replayed after `installation.deleted` with the exact same `installation_id` could reactivate the row (GitHub normally assigns a new `installation.id` on reinstall); pagination is intentionally bounded at 5 org pages (500), 10 repo pages (1,000), and 10 PR comment pages (1,000). |
+| **BE-INFO-21** | Info | `queue/consumer.ts:82-93`, `vercel.json:13-19` | `process-slack-alert` intentionally treats Slack/Discord webhook delivery failures as non-fatal `deliveryWarning` results rather than retrying (the CI diagnosis is already persisted; pinned by `slack-alert.test.ts` / `queue-consumer.test.ts`). Vercel Queues (`queue/v2beta`) is **not enabled** because Hopper's backend runs as a container service; `vercel.json` `schedules.queue-drain` (`*/15 * * * *` `POST /api/cron/queue-drain`) is the authoritative production consumer (pinned by `queue-production-contract.test.ts`). |

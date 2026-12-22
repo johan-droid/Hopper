@@ -32,9 +32,11 @@ export function createCronRouter(): Router {
     try {
       const store = getJobStore();
       const reaped = await store.reapExpired();
+      const parsedBatch = Number(process.env.QUEUE_DRAIN_BATCH || 10);
+      const batchLimit = Number.isFinite(parsedBatch) ? Math.max(1, Math.min(100, Math.floor(parsedBatch))) : 10;
       const drained = await drainQueue({
-        workerId: `cron-drain-${Date.now()}`,
-        limit: Number(process.env.QUEUE_DRAIN_BATCH || 10),
+        workerId: `cron-drain-${crypto.randomUUID()}`,
+        limit: batchLimit,
         lockSeconds: 240,
       });
       const pruned = await pruneCoordination(24);
