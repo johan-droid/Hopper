@@ -446,3 +446,37 @@ GitHub Log Stream (HTTP 302 raw text, no ZIP decompression)
 - Provider embeddings (`generateEmbedding`) strictly enforce `1536` dimensions (`EMBEDDING_DIMENSION`), falling back to tagged deterministic unit vectors (`WeakSet`) that `FailureSignatureRepository` refuses to persist or compare against real pgvector HNSW embeddings.
 - `findSimilarByEmbedding` clamps `threshold ∈ [0, 1]` and `limit ∈ [1, 100]`, uses `repo_id` scoping (`BE-050`), and gracefully returns `[]` when `embedding` is empty/non-finite/synthetic.
 - Note (`BE-INFO-17`): `idx_failure_signatures_embedding_hnsw` is global across repos; revisit with `hnsw.iterative_scan` or over-fetching under high repo skew.
+
+---
+
+## 18. Phase 11 — AI Gateway Architecture, Provider Matrix & Security Report
+
+```mermaid
+flowchart LR
+    Caller["DiagnosisEngine / AgentOrchestrator (6 stages, bounded)"] --> Scrub["scrubMessages + wrapUntrustedCiLog"]
+    Scrub --> Router["ModelRouter (role, json_mode, tools, context, free-first)"]
+    Router --> Chain["Provider Chain: groq -> nvidia-nim -> deterministic"]
+    Chain --> CB["CircuitBreaker (3 fails -> open 30s -> 1 half-open probe)"]
+    CB --> Quota["QuotaManager (fail-closed reservation + reconcile)"]
+    Quota --> BH["Bulkhead (capped 1..100 concurrent)"]
+    BH --> Retry["withRetries (capped 0..5, jitter, Retry-After, deadline 300s)"]
+    Retry --> Val["Zod DiagnosisOutputSchema + OutputValidator + verifyDiagnosisGrounding"]
+    Val -->|invalid / 1 repair| FB["Deterministic Fallback (isFallback=true, failureCodes)"]
+    Val -->|valid| Tel["PostgresTelemetrySink (sanitized, no raw keys)"]
+```
+
+### Provider Reliability Matrix
+| Provider | Auto-Failover | Models / Tier | JSON Mode | Tool Calling | Status |
+|---|---|---|---|---|---|
+| **Groq** (`groq.ts`) | Yes (Primary, free) | `openai/gpt-oss-120b`, `openai/gpt-oss-20b` (prod); `qwen/qwen3.8-27b`, `minimax-m2.7` (preview) | Verified (`json_mode`) | Verified on GPT-OSS | Isolated CB/bulkhead; no keys leaked |
+| **NVIDIA NIM** (`nvidia-nim.ts`) | Yes (Secondary, free/eval) | `nemotron-3-super-120b`, `nemotron-3.5-lightning-30b`, `qwen3-next-80b`, `llama-3.3-70b` | `prompt_only` | `unverified` | Best-effort eval tier; isolated CB/bulkhead |
+| **Anthropic** (`provider-runner.ts`) | Opt-in only (not auto-constructed in `AiGateway`) | `claude-3-5-haiku-20241022` | `prompt_only` | `unverified` | Transient body cancel added (**BE-057**) |
+| **OpenAI** (`embeddings.ts` / opt-in) | Opt-in only | `gpt-4o-mini`; `text-embedding-3-small` (`1536`-dim) | `json_mode` | `unverified` | `1536`-dim enforced (**BE-053**) |
+| **Deterministic Fallback** | Always reachable | `heuristic-rules-v3` (`$0`) | Exact schema | N/A | Explicit `provider='deterministic'`, `isFallback=true`, `fallbackReason`, `failureCodes` |
+
+### AI Security Controls Verified
+- **Credential protection:** `sanitizeSensitiveText()` strips env API keys + token patterns from all provider errors, circuit records, quota accounting, and telemetry; `401`/`403` fail fast without retries.
+- **Prompt-injection & read-only tools:** All `ToolRegistry` tools are strictly read-only (`get_*`), reject unregistered tools (`exec_shell`), cap args at `10 KB`, enforce `5s` timeouts, validate input/output via Zod, and strip `</?untrusted_ci_log>` breakout tags (**BE-049**).
+- **Evidence grounding:** `verifyDiagnosisGrounding()` rejects empty/whitespace-only and `<6`-char punctuation matches (**BE-056**), dropping unverified outputs to `low` confidence (`<= 20`).
+- **Cost & resource bounds:** `AI_MAX_RETRIES` capped `0..5`, `AI_MAX_CONCURRENT_REQUESTS` `1..100`, request timeout `<= 120s`, overall deadline `<= 300s` (**BE-055**); `QuotaManager` reconciles reservations in `finally` on every exit path.
+- **Zero live provider calls in CI:** All Phase 11 tests run offline with deterministic mocks (`fetchImpl`).

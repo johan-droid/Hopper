@@ -63,6 +63,9 @@
 | **BE-053** | Low | Embeddings (`embeddings.ts`) | **FIXED & VERIFIED** | Enforced `1536`-dim provider response check & cosine `NaN`/empty guards | `backend-deep-audit.test.ts` (`BE-050/053/054`) |
 | **BE-054** | Low | Intelligence Engine (`intelligence.engine.ts`) | **FIXED & VERIFIED** | Case-insensitive `hasModifiedFileOverlap` & corrected heuristic docstring | `backend-deep-audit.test.ts` (`BE-052`, `BE-050/053/054`) |
 | **BE-INFO-23** | Info | Flakiness Model (`flakiness-engine.ts`, `AGENTS.md`) | **DEFERRED** | Additive `2–99` heuristic (not Bayesian posterior); `infra_transient` returns `2` | `backend-deep-audit.test.ts` (`BE-052`) |
+| **BE-055** | Medium | AI Gateway Bounds (`gateway.ts`) | **FIXED & VERIFIED** | Capped `AI_MAX_RETRIES` (`0..5`), concurrency (`1..100`), timeouts (`120s`/`300s`) | `backend-deep-audit.test.ts` (`BE-055`) |
+| **BE-056** | Medium | Grounding Validator (`grounding-validator.ts`) | **FIXED & VERIFIED** | Rejected whitespace-only & `<6`-char reverse-substring punctuation citations | `backend-deep-audit.test.ts` (`BE-056`) |
+| **BE-057** | Low | Provider Runner / Tool Desc (`provider-runner.ts`, `tool-registry.ts`) | **FIXED & VERIFIED** | Cancelled transient retry response bodies; aligned heuristic tool description | `backend-deep-audit.test.ts` (`BE-057/058`) |
 | **BE-INFO-19** | Info | Envelope / Pagination / Retained Routes | **DEFERRED** | `cron`/`webhooks` error envelope contract, unbounded lists, retained `supabase/sync` & internal `github/token` | Documented in `FINDINGS_REGISTER.md` |
 | **BE-INFO-13** | Low | Repo Tx Executor | **DEFERRED** | `FeedbackRepo`/`SecurityReportRepo` use global `withTransaction()` instead of `this.executor` | Documented in `FINDINGS_REGISTER.md` |
 | **BE-INFO-14** | Low | `0029` Webhook `dead_lettered` WHERE | **DEFERRED** | Narrow concurrent state race in `hopper_begin_webhook_delivery` | Documented in `FINDINGS_REGISTER.md` |

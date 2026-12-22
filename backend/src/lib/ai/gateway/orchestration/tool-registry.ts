@@ -188,7 +188,7 @@ export class ToolRegistry {
     // 6. get_flakiness_statistics
     this.register({
       name: 'get_flakiness_statistics',
-      description: 'Returns Bayesian flakiness score and retry success statistics for this failure.',
+      description: 'Returns additive heuristic flakiness score (2-99) and retry success statistics for this failure.',
       inputSchema: FlakinessStatsInputSchema,
       outputSchema: z.object({
         flakinessScore: z.number(),

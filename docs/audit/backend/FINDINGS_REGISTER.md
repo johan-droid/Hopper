@@ -342,6 +342,24 @@ All findings are derived from direct source inspection with exact file and line 
 - **Remediation:** Switched `hasModifiedFileOverlap` to case-insensitive matching and corrected the docstring.
 - **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-052`, `BE-050/053/054`).
 
+### BE-055 — Medium (Phase 11): Unbounded `AI_MAX_RETRIES`, Concurrency & Timeout Env Parsing
+- **Files & Lines:** `backend/src/lib/ai/gateway/gateway.ts:109-115,153-163,317-325`
+- **Evidence:** `AI_MAX_RETRIES` had no upper cap (e.g., `500` would trigger `501` billed attempts per provider); `AI_REQUEST_TIMEOUT_MS`, `AI_OVERALL_DEADLINE_MS`, `AI_RETRY_INITIAL_DELAY_MS`, and `AI_MAX_CONCURRENT_REQUESTS` also accepted arbitrarily large integers.
+- **Remediation:** Added optional `max` cap parameter to `envInt()`: capped retries to `0..5`, concurrency to `1..100`, per-request timeout to `<= 120s`, overall deadline to `<= 300s`, and initial retry delay to `<= 30s`.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-055`, verifies `AI_MAX_RETRIES=500` yields exactly `6` calls).
+
+### BE-056 — Medium (Phase 11): Grounding Validator Whitespace & Short-Line Reverse-Substring False Positives
+- **Files & Lines:** `backend/src/lib/ai/diagnosis/grounding-validator.ts:15-26`
+- **Evidence:** `source.some((line) => line.includes(cited) || cited.includes(line))` marked whitespace-only citations (`"   "`, `"\t"`) and fabricated lines containing a short punctuation line from the log (e.g. `"}"`) as `grounding_verified = true`.
+- **Remediation:** Rejected empty trimmed citations (`if (!cited) return false`) and required `line.length >= 6` before allowing reverse `cited.includes(line)` matching.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-056`).
+
+### BE-057 — Low (Phase 11): Uncancelled Transient Retry Bodies in `provider-runner.ts` & Stale Tool Description
+- **Files & Lines:** `backend/src/lib/ai/diagnosis/provider-runner.ts:134-156`, `backend/src/lib/ai/gateway/orchestration/tool-registry.ts:191`
+- **Evidence:** `fetchWithBoundedRetry()` did not cancel `response.body` before sleeping/retrying on transient `429`/`503`/`504` responses (socket retention risk). `get_flakiness_statistics` tool description still claimed "Bayesian flakiness score".
+- **Remediation:** Added best-effort `await response.body?.cancel()` before retry sleep and deadline exit in `provider-runner.ts`; aligned `get_flakiness_statistics` description with additive heuristic (`2–99`).
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-057/058`).
+
 ---
 
 ## Deferred / Informational Findings (Documented, Not Modified)

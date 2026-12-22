@@ -106,11 +106,11 @@ const PROVIDER_ERROR_CLASSES: ReadonlySet<string> = new Set<ProviderErrorClass>(
   'unknown',
 ]);
 
-function envInt(env: NodeJS.ProcessEnv, key: string, fallback: number): number {
+function envInt(env: NodeJS.ProcessEnv, key: string, fallback: number, max = Number.MAX_SAFE_INTEGER): number {
   const raw = env[key];
   if (!raw) return fallback;
   const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+  return Number.isFinite(parsed) && parsed > 0 ? Math.min(max, parsed) : fallback;
 }
 
 /** Strip secrets from messages before transit (gateway-level defense in depth). */
@@ -150,13 +150,15 @@ export class AiGateway {
     this.quota = options.quota ?? new QuotaManager();
     this.adapters = options.adapters ?? {};
     this.now = options.now ?? Date.now;
-    this.timeoutMs = envInt(this.env, 'AI_REQUEST_TIMEOUT_MS', DEFAULT_TIMEOUT_MS);
+    this.timeoutMs = envInt(this.env, 'AI_REQUEST_TIMEOUT_MS', DEFAULT_TIMEOUT_MS, 120_000);
     const rawRetries = this.env.AI_MAX_RETRIES;
     const parsedRetries = rawRetries === undefined ? NaN : Number.parseInt(rawRetries, 10);
     this.maxRetries =
-      Number.isFinite(parsedRetries) && parsedRetries >= 0 ? parsedRetries : DEFAULT_MAX_RETRIES;
-    this.retryInitialDelayMs = envInt(this.env, 'AI_RETRY_INITIAL_DELAY_MS', DEFAULT_INITIAL_DELAY_MS);
-    this.maxConcurrent = envInt(this.env, 'AI_MAX_CONCURRENT_REQUESTS', DEFAULT_MAX_CONCURRENT);
+      Number.isFinite(parsedRetries) && parsedRetries >= 0
+        ? Math.min(5, parsedRetries)
+        : DEFAULT_MAX_RETRIES;
+    this.retryInitialDelayMs = envInt(this.env, 'AI_RETRY_INITIAL_DELAY_MS', DEFAULT_INITIAL_DELAY_MS, 30_000);
+    this.maxConcurrent = envInt(this.env, 'AI_MAX_CONCURRENT_REQUESTS', DEFAULT_MAX_CONCURRENT, 100);
     this.envSecrets = [
       this.env.GROQ_API_KEY,
       this.env.NVIDIA_NIM_API_KEY,
@@ -318,6 +320,7 @@ export class AiGateway {
       this.env,
       'AI_OVERALL_DEADLINE_MS',
       DEFAULT_OVERALL_DEADLINE_MS,
+      300_000,
     );
     // One overall deadline spans retries and provider failover; no cascading hangs.
     const deadlineSignal = AbortSignal.timeout(overallDeadlineMs);

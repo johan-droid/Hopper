@@ -28,6 +28,10 @@ import {
   computeCosineSimilarity,
   EMBEDDING_DIMENSION,
 } from '../src/lib/ai/embeddings.js';
+import { AiGateway } from '../src/lib/ai/gateway/gateway.js';
+import { verifyDiagnosisGrounding } from '../src/lib/ai/diagnosis/grounding-validator.js';
+import { ToolRegistry } from '../src/lib/ai/gateway/orchestration/tool-registry.js';
+import type { TelemetryRecord } from '../src/lib/ai/gateway/telemetry.js';
 import {
   renderGitHubPrComment,
   upsertPrStickyComment,
@@ -1856,5 +1860,151 @@ describe('Backend Deep Audit Regression Suite', () => {
       await query('DELETE FROM repositories WHERE org_id = $1', [orgId]);
       await query('DELETE FROM organizations WHERE id = $1', [orgId]);
     }
+  });
+
+  it('BE-055: caps AI_MAX_RETRIES, AI_MAX_CONCURRENT_REQUESTS, and timeouts to prevent runaway cost multiplication', async () => {
+    let groqCalls = 0;
+    const records: TelemetryRecord[] = [];
+    const gateway = new AiGateway({
+      env: {
+        NODE_ENV: 'test',
+        GROQ_API_KEY: 'gsk_phase11_fixture_key_000000000000',
+        AI_MAX_RETRIES: '500',
+        AI_RETRY_INITIAL_DELAY_MS: '1',
+        AI_REQUEST_TIMEOUT_MS: '99999999',
+        AI_OVERALL_DEADLINE_MS: '99999999',
+        AI_MAX_CONCURRENT_REQUESTS: '9999',
+      },
+      fetchImpl: async () => {
+        groqCalls += 1;
+        return new Response('unavailable', { status: 503, statusText: 'Service Unavailable' });
+      },
+      telemetry: { record: (r) => records.push(r), recent: () => records },
+    });
+
+    const res = await gateway.execute(
+      'failure.diagnose',
+      {
+        workflowName: 'CI',
+        jobName: 'test',
+        stepName: 'run',
+        exitCode: 1,
+        commitSha: 'a'.repeat(40),
+        modifiedFiles: [],
+        historicalStats: { totalOccurrences: 1, uniquePrsAffected: 1, sameShaRetryPasses: 0, computedFlakinessScore: 5 },
+        slicedLogSnippet: '[L1] AssertionError: boom',
+      },
+      { skipBudget: true },
+      () =>
+        DiagnosisOutputSchema.parse({
+          error_category: 'test_assertion',
+          root_cause_clues: 'fallback',
+          likely_flaky_test: { test_name: null, is_likely_flaky: false, reasoning: 'fallback' },
+          relevant_log_lines: [
+            { line_number: 1, content: 'AssertionError: boom', explanation: 'e1' },
+            { line_number: 1, content: 'AssertionError: boom', explanation: 'e2' },
+            { line_number: 1, content: 'AssertionError: boom', explanation: 'e3' },
+          ],
+          suggested_next_check: 'check test',
+          local_repro_command: 'npm test',
+        })
+    );
+
+    // Must be capped at 1 initial + 5 retries = 6 calls (NOT 501!)
+    expect(groqCalls).toBe(6);
+    expect(res.provider).toBe('deterministic');
+    expect(res.fallbackReason).toBeTruthy();
+    expect(res.attemptedProviders).toContain('groq');
+  });
+
+  it('BE-056: verifyDiagnosisGrounding rejects empty/whitespace and single-char punctuation citations', () => {
+    const base = DiagnosisOutputSchema.parse({
+      error_category: 'test_assertion',
+      root_cause_clues: 'boom',
+      likely_flaky_test: { test_name: null, is_likely_flaky: false, reasoning: 'det' },
+      relevant_log_lines: [
+        { line_number: 1, content: '   ', explanation: 'blank' },
+        { line_number: 2, content: 'fabricated line with }', explanation: 'fake' },
+        { line_number: 3, content: '\t', explanation: 'whitespace' },
+      ],
+      suggested_next_check: 'check',
+      local_repro_command: 'npm test',
+      confidence: { level: 'high', score: 95, reasoning: 'test' },
+    });
+
+    const checked = verifyDiagnosisGrounding(base, '[L1] real error line\n[L2] }');
+    expect(checked.grounding_verified).toBe(false);
+    expect(checked.confidence.level).toBe('low');
+    expect(checked.confidence.score).toBeLessThanOrEqual(20);
+  });
+
+  it('BE-057/058: AI Gateway handles malformed/empty/401/429/timeout outages without leaking keys and enforces read-only ToolRegistry bounds', async () => {
+    const fakeGroqKey = 'gsk_super_secret_groq_key_1234567890';
+    const fakeNimKey = 'nvapi-super_secret_nvidia_key_1234567890';
+    const scenarios = [
+      () => new Response('not-json{{{', { status: 200, headers: { 'content-type': 'application/json' } }),
+      () => new Response(JSON.stringify({ choices: [{ message: { content: '' } }] }), { status: 200, headers: { 'content-type': 'application/json' } }),
+      () => new Response(`invalid ${fakeGroqKey}`, { status: 401, statusText: `Unauthorized ${fakeGroqKey}` }),
+      () => new Response('rate limit', { status: 429, headers: { 'retry-after': '0' } }),
+      () => {
+        const err = new Error(`aborted ${fakeNimKey}`);
+        err.name = 'AbortError';
+        throw err;
+      },
+    ];
+
+    for (const responder of scenarios) {
+      const gw = new AiGateway({
+        env: {
+          NODE_ENV: 'test',
+          GROQ_API_KEY: fakeGroqKey,
+          NVIDIA_NIM_API_KEY: fakeNimKey,
+          AI_MAX_RETRIES: '0',
+        },
+        fetchImpl: async () => responder(),
+        telemetry: { record: () => undefined, recent: () => [] },
+      });
+
+      const out = await gw.execute(
+        'failure.diagnose',
+        {
+          workflowName: 'CI',
+          jobName: 'test',
+          stepName: 'run',
+          exitCode: 1,
+          commitSha: 'c'.repeat(40),
+          modifiedFiles: [],
+          historicalStats: { totalOccurrences: 1, uniquePrsAffected: 1, sameShaRetryPasses: 0, computedFlakinessScore: 5 },
+          slicedLogSnippet: '[L1] FAIL',
+        },
+        { skipBudget: true },
+        () =>
+          DiagnosisOutputSchema.parse({
+            error_category: 'test_assertion',
+            root_cause_clues: 'fallback',
+            likely_flaky_test: { test_name: null, is_likely_flaky: false, reasoning: 'fallback' },
+            relevant_log_lines: [
+              { line_number: 1, content: 'FAIL', explanation: 'e1' },
+              { line_number: 1, content: 'FAIL', explanation: 'e2' },
+              { line_number: 1, content: 'FAIL', explanation: 'e3' },
+            ],
+            suggested_next_check: 'check',
+            local_repro_command: 'npm test',
+          })
+      );
+      expect(out.provider).toBe('deterministic');
+      expect(out.fallbackReason || '').not.toContain(fakeGroqKey);
+      expect(out.fallbackReason || '').not.toContain(fakeNimKey);
+    }
+
+    // ToolRegistry: rejects unregistered tools, >10KB args, and stays strictly read-only
+    const registry = new ToolRegistry();
+    const unknown = await registry.executeTool('exec_shell', '{"cmd":"rm -rf /"}');
+    expect(unknown.success).toBe(false);
+    const oversized = await registry.executeTool('get_sanitized_log_excerpt', JSON.stringify({ pad: 'x'.repeat(10_500) }));
+    expect(oversized.success).toBe(false);
+    expect(oversized.error).toMatch(/10KB/i);
+    const toolNames = registry.getProviderToolDefinitions().map((t) => t.name);
+    expect(toolNames.every((n) => n.startsWith('get_'))).toBe(true);
   });
 });

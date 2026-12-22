@@ -133,12 +133,22 @@ async function fetchWithBoundedRetry(
 
         const currentRemaining = overallDeadlineMs - (Date.now() - overallStartTime);
         if (delayMs >= currentRemaining) {
+          try {
+            await response.body?.cancel();
+          } catch {
+            // best effort
+          }
           throw new ProviderCallError(
             `Overall AI request deadline of ${overallDeadlineMs}ms exceeded by backoff delay (${Math.round(delayMs)}ms)`,
             'timeout',
           );
         }
 
+        try {
+          await response.body?.cancel();
+        } catch {
+          // best effort: release socket before sleeping/retrying
+        }
         await new Promise((resolve) => setTimeout(resolve, delayMs));
         continue;
       }
