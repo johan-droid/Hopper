@@ -59,6 +59,7 @@ export function createTelemetryRouter(
            INNER JOIN repositories r ON LOWER(r.full_name) = LOWER(q.repo_full_name)
            LEFT JOIN organizations o ON o.id = r.org_id
            WHERE COALESCE(r.workspace_id, o.workspace_id) = $1
+             AND (o.github_account_login IS NULL OR q.org_login IS NULL OR LOWER(o.github_account_login) = LOWER(q.org_login))
            GROUP BY q.status`,
           [workspaceId]
         ),
@@ -67,7 +68,8 @@ export function createTelemetryRouter(
            FROM hopper_job_dead_letters d
            INNER JOIN repositories r ON LOWER(r.full_name) = LOWER(d.repo_full_name)
            LEFT JOIN organizations o ON o.id = r.org_id
-           WHERE COALESCE(r.workspace_id, o.workspace_id) = $1`,
+           WHERE COALESCE(r.workspace_id, o.workspace_id) = $1
+             AND (o.github_account_login IS NULL OR d.org_login IS NULL OR LOWER(o.github_account_login) = LOWER(d.org_login))`,
           [workspaceId]
         ),
         db.query<{

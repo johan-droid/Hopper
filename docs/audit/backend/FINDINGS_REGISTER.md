@@ -149,6 +149,44 @@ All findings are derived from direct source inspection with exact file and line 
 - **Remediation:** Added `embedding.length > 0 && embedding.every((v) => Number.isFinite(v))` guards in both methods (drops invalid vector on `upsert`, returns `[]` on `findSimilarByEmbedding`).
 - **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-020/022`).
 
+### BE-023 — High (Phase 05): Cross-Tenant `NULL`-Workspace Repository Insert Bypass & `user_profiles` Privilege Self-Escalation Under RLS
+- **Files & Lines:** `backend/supabase/migrations/0008_*.sql:55-72`, `0006_*.sql:160-164`, `0033_tenant_rls_hardening.sql`
+- **Evidence:** Live 2-tenant probe under restricted `hopper_app` role (`request.jwt.claim.sub = Tenant A`) proved:
+  1. `INSERT INTO repositories (org_id, workspace_id, ...) VALUES (org_B, NULL, ...)` **SUCCEEDED** because `inherit_repository_workspace_id()` cannot read `org_B` under RLS (returning `NULL`), and `repositories_insert_policy` allowed `workspace_id IS NULL`.
+  2. `UPDATE user_profiles SET role = 'owner', is_feedback_admin = true, is_security_reviewer = true WHERE id = self` **SUCCEEDED** (1 row) under RLS (Express `PUT /api/user/profile` blocks these via Zod, so API was protected, kernel was not).
+- **Remediation:** Forward-only migration `0033_tenant_rls_hardening.sql` tightens `repositories_insert_policy` and `repositories_update_policy` so `workspace_id IS NULL` requires membership/admin rights on the parent `organizations.workspace_id`, and adds `BEFORE UPDATE` trigger `trg_protect_user_profile_privileges` blocking edits to `role`, `is_feedback_admin`, and `is_security_reviewer` whenever `request.jwt.claim.sub` is non-empty (preserving `BE-017` by revoking `PUBLIC`/`anon`/`authenticated` `EXECUTE`).
+- **Regression Test:** `backend/tests/rls-coverage.test.ts` (`BE-023`, live 2-tenant probe as `hopper_app`).
+
+### BE-024 — High (Phase 05): Membership TOCTOU Privilege Escalation / Owner Demotion Race
+- **Files & Lines:** `backend/src/db/repositories/workspace.repository.ts:156-296`, `backend/src/server/routes/workspaces.ts:262-386`
+- **Evidence:** `POST /api/workspaces/:id/members`, `PATCH /:id/members/:userId`, and `DELETE /:id/members/:userId` checked `actorRole` and `targetRole` via unlocked `getUserRoleInWorkspace()` calls before calling `addMember()` / `updateMemberRoleGuarded()` / `removeMemberGuarded()`. An `admin` racing against a concurrent `owner` promotion could overwrite/demote/remove the newly promoted owner and bypass `LastOwnerConflictError` via `addMember()`'s `ON CONFLICT DO UPDATE`.
+- **Remediation:** Added `OwnerPrivilegeRequiredError`, `addMemberGuarded()`, and `{ actorIsOwner }` checks inside the `pg_advisory_xact_lock` transaction of `updateMemberRoleGuarded()` and `removeMemberGuarded()`, and routed all three workspace member mutation routes through them.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-024`).
+
+### BE-025 — Medium (Phase 05): Repository Link-Workspace Race, Missing `req.body` Guard & Leaf `workspace_id` Drift
+- **Files & Lines:** `backend/src/db/repositories/repository.repository.ts:91-100`, `organization.repository.ts:60-64`, `backend/src/server/routes/repositories.ts:106,146`
+- **Evidence:** `repoRepo.linkWorkspace()` lacked an `expectedWorkspaceId` CAS predicate (allowing concurrent transfer overwrite across tenants); `req.body` was destructured unguarded (`500` on missing body); neither `repoRepo.linkWorkspace()` nor `orgRepo.linkWorkspace()` propagated `workspace_id` to existing `failure_signatures`, `workflow_failures`, or `diagnostic_reports` rows (`0011` triggers are `BEFORE INSERT` only).
+- **Remediation:** Added optional `expectedWorkspaceId` CAS predicate (returning `409` on concurrent change), `req.body ?? {}`, and denormalized leaf `workspace_id` propagation in both `linkWorkspace()` methods.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-025`).
+
+### BE-026 — Medium (Phase 05): Stale Background Worker Authorization in `processGitHubSyncJob`
+- **Files & Lines:** `backend/src/workers/processors/github-sync.processor.ts:110-135`
+- **Evidence:** `processGitHubSyncJob()` verified `staged.userProfileId === payload.userProfileId`, but did NOT re-verify current membership in `payload.workspaceId`. A user removed or demoted to `viewer` after enqueue could still execute the queued sync job and mutate the workspace.
+- **Remediation:** Re-checks `workspaceRepo.getUserRoleInWorkspace(payload.workspaceId, payload.userProfileId)` before invoking `syncUserGitHubResources()`; fails closed (`reauth_required`, clears staged token) if `null` or `'viewer'`.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-026`).
+
+### BE-027 — Medium (Phase 05): Cross-Tenant Queue/Dead-Letter Join Leak in `/api/telemetry/overview`
+- **Files & Lines:** `backend/src/server/routes/telemetry.ts:56-72`
+- **Evidence:** Queue and dead-letter counts joined `hopper_job_queue` / `hopper_job_dead_letters` solely on `LOWER(r.full_name) = LOWER(q.repo_full_name)` (`repositories.full_name` is not unique), allowing a colliding repo name in another tenant to leak queue counts.
+- **Remediation:** Added `AND (o.github_account_login IS NULL OR q.org_login IS NULL OR LOWER(o.github_account_login) = LOWER(q.org_login))` (and `d.org_login`) to both queries.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-027/028`).
+
+### BE-028 — Low (Phase 05): Minor Guard Gaps (`rbac.ts` UUID, `workspaces.ts` Null Guards/`'member'` Role, `failures.ts` Signature Repo Check)
+- **Files & Lines:** `backend/src/server/middleware/rbac.ts:25`, `backend/src/server/routes/workspaces.ts:236,418,503`, `backend/src/server/routes/failures.ts:55`
+- **Evidence:** `requireWorkspaceRole` lacked `UUID_REGEX` validation; `workspaces.ts` lines `418`/`503` used `req.userProfileId!` without a null check; `GET /:id/members` omitted DB-allowed `'member'` role; `failures.ts` did not assert `signature.repo_id === failure.repo_id`.
+- **Remediation:** Fixed all four guards cleanly.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-027/028`).
+
 ---
 
 ## Deferred / Informational Findings (Documented, Not Modified)

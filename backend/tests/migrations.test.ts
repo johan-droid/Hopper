@@ -18,8 +18,8 @@ describe('Database Migrations', () => {
     // Advisory lock, per-migration BEGIN/COMMIT (except CONCURRENTLY), runtime-role probe + unlock.
     expect(executed[0]).toBe('SELECT pg_advisory_lock(hashtext($1))');
     expect(executed[executed.length - 1]).toBe('SELECT pg_advisory_unlock(hashtext($1))');
-    expect(executed.filter((sql) => sql === 'BEGIN').length).toBe(31);
-    expect(executed.filter((sql) => sql === 'COMMIT').length).toBe(31);
+    expect(executed.filter((sql) => sql === 'BEGIN').length).toBe(32);
+    expect(executed.filter((sql) => sql === 'COMMIT').length).toBe(32);
 
     const findMigration = (marker: string) => executed.find((sql) => sql.includes(marker)) || '';
     expect(findMigration('hopper_job_queue')).toContain('hopper_claim_jobs');
@@ -65,6 +65,8 @@ describe('Database Migrations', () => {
     expect(findMigration('0032_database_hardening_and_indexes.sql')).toContain('idx_workspace_members_user_id');
     expect(findMigration('0032_database_hardening_and_indexes.sql')).toContain('ai_gateway_requests_runtime');
     expect(findMigration('0032_database_hardening_and_indexes.sql')).toContain('DROP INDEX IF EXISTS idx_signatures_repo_hash');
+    expect(findMigration('0033_tenant_rls_hardening.sql')).toContain('repositories_insert_policy');
+    expect(findMigration('0033_tenant_rls_hardening.sql')).toContain('trg_protect_user_profile_privileges');
     expect(findMigration('CREATE TABLE IF NOT EXISTS organizations')).toBeTruthy();
     expect(findMigration('CREATE INDEX CONCURRENTLY IF NOT EXISTS')).toContain('USING hnsw (embedding vector_cosine_ops)');
     expect(findMigration('CREATE INDEX CONCURRENTLY IF NOT EXISTS')).toContain('m = 16, ef_construction = 64');

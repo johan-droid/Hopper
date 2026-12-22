@@ -29,6 +29,13 @@ import { PostgresJobStore } from '../src/queue/job-store.js';
 import { query } from '../src/db/client.js';
 import { runMigrations } from '../src/db/migrator.js';
 import { FailureSignatureRepository } from '../src/db/repositories/failure-signature.repository.js';
+import {
+  OwnerPrivilegeRequiredError,
+  WorkspaceRepository,
+} from '../src/db/repositories/workspace.repository.js';
+import { RepositoryRepository } from '../src/db/repositories/repository.repository.js';
+import { processGitHubSyncJob } from '../src/workers/processors/github-sync.processor.js';
+import { requireWorkspaceRole } from '../src/server/middleware/rbac.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -594,5 +601,116 @@ describe('Backend Deep Audit Regression Suite', () => {
     });
     expect(queries).toHaveLength(1);
     expect(queries[0].params?.[5]).toBeNull();
+  });
+
+  it('BE-024: addMemberGuarded and updateMemberRoleGuarded reject non-owner mutation of owner inside advisory lock', async () => {
+    const ownerId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const targetId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const wsId = 'cccc0000-0000-4000-8000-000000000001';
+    const mockExecutor = {
+      query: async (sql: string) => {
+        if (sql.includes('pg_advisory_xact_lock')) return { rows: [], rowCount: 0 };
+        if (sql.includes('SELECT owner_id FROM workspaces')) {
+          return { rows: [{ owner_id: ownerId }], rowCount: 1 };
+        }
+        if (sql.includes("WHERE workspace_id = $1 AND role = 'owner'")) {
+          return { rows: [{ user_id: ownerId }, { user_id: targetId }], rowCount: 2 };
+        }
+        if (sql.includes('SELECT role FROM workspace_members')) {
+          return { rows: [{ role: 'owner' }], rowCount: 1 };
+        }
+        throw new Error(`Unexpected mutation query: ${sql}`);
+      },
+    };
+    const wsRepo = new WorkspaceRepository(mockExecutor as any);
+
+    await expect(
+      wsRepo.addMemberGuarded(
+        { workspaceId: wsId, userId: targetId, role: 'viewer' },
+        { actorIsOwner: false }
+      )
+    ).rejects.toBeInstanceOf(OwnerPrivilegeRequiredError);
+
+    await expect(
+      wsRepo.updateMemberRoleGuarded(wsId, targetId, 'viewer', { actorIsOwner: false })
+    ).rejects.toBeInstanceOf(OwnerPrivilegeRequiredError);
+
+    await expect(
+      wsRepo.removeMemberGuarded(wsId, targetId, { actorIsOwner: false })
+    ).rejects.toBeInstanceOf(OwnerPrivilegeRequiredError);
+  });
+
+  it('BE-025: repoRepo.linkWorkspace enforces expectedWorkspaceId CAS predicate', async () => {
+    const repo = new RepositoryRepository({
+      query: async () => ({ rows: [], rowCount: 0 }),
+    });
+    await expect(
+      repo.linkWorkspace('repo-1', 'ws-attacker', 'ws-old')
+    ).rejects.toThrow(/removed or changed/i);
+  });
+
+  it('BE-026: processGitHubSyncJob fails closed if actor was removed or demoted to viewer after enqueue', async () => {
+    let syncCalled = false;
+    let markedStatus = '';
+    const outcome = await processGitHubSyncJob(
+      {
+        syncRequestId: 'req-1',
+        workspaceId: '11111111-1111-4111-8111-111111111111',
+        userProfileId: '22222222-2222-4222-8222-222222222222',
+        githubUser: { id: 1, login: 'ex-member' },
+      },
+      {
+        syncRepo: {
+          getByWorkspaceId: async () => null,
+          markSyncing: async () => ({
+            workspaceId: '11111111-1111-4111-8111-111111111111',
+            userProfileId: '22222222-2222-4222-8222-222222222222',
+            status: 'syncing',
+            encryptedToken: null,
+            revokedAt: null,
+          }),
+          markTerminalFailure: async (_ws: string, status: string) => {
+            markedStatus = status;
+          },
+        } as any,
+        workspaceRepo: {
+          getUserRoleInWorkspace: async () => null,
+        } as any,
+        syncService: {
+          syncUserGitHubResources: async () => {
+            syncCalled = true;
+            throw new Error('should not execute');
+          },
+        } as any,
+      }
+    );
+    expect(outcome.status).toBe('reauth_required');
+    expect(outcome.terminal).toBe(true);
+    expect(markedStatus).toBe('reauth_required');
+    expect(syncCalled).toBe(false);
+  });
+
+  it('BE-027/028: telemetry joins scope org_login and requireWorkspaceRole validates UUID', async () => {
+    const telemetrySrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/server/routes/telemetry.ts'),
+      'utf8'
+    );
+    expect(telemetrySrc).toContain('LOWER(o.github_account_login) = LOWER(q.org_login)');
+    expect(telemetrySrc).toContain('LOWER(o.github_account_login) = LOWER(d.org_login)');
+
+    const mw = requireWorkspaceRole(['owner']);
+    let capturedErr: any = null;
+    await mw(
+      {
+        user: { id: 'u-1' },
+        userProfileId: 'p-1',
+        params: { workspaceId: 'not-a-uuid' },
+      } as any,
+      {} as any,
+      (err?: any) => {
+        capturedErr = err;
+      }
+    );
+    expect(capturedErr?.statusCode).toBe(400);
   });
 });

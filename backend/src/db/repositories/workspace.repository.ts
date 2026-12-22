@@ -28,6 +28,15 @@ export class LastOwnerConflictError extends Error {
   }
 }
 
+/** Raised when a non-owner attempts to grant, change, or remove an owner role. */
+export class OwnerPrivilegeRequiredError extends Error {
+  readonly code = 'OWNER_PRIVILEGE_REQUIRED';
+  constructor(message = 'Only workspace owners can modify an owner role') {
+    super(message);
+    this.name = 'OwnerPrivilegeRequiredError';
+  }
+}
+
 /** Raised when the target member row does not exist. */
 export class WorkspaceMemberNotFoundError extends Error {
   readonly code = 'WORKSPACE_MEMBER_NOT_FOUND';
@@ -247,13 +256,70 @@ export class WorkspaceRepository {
   }
 
   /**
+   * Atomically adds or updates a member role inside the workspace advisory-lock
+   * transaction so concurrent owner promotions cannot be overwritten by an admin
+   * or bypass the last-owner invariant.
+   */
+  async addMemberGuarded(
+    input: AddWorkspaceMemberInput,
+    options: { actorIsOwner: boolean }
+  ): Promise<WorkspaceMember> {
+    const execute = async (db: DatabaseExecutor): Promise<WorkspaceMember> => {
+      const invariant = await this.lockWorkspaceOwnerInvariant(db, input.workspaceId);
+
+      if (input.role === 'owner' && !options.actorIsOwner) {
+        throw new OwnerPrivilegeRequiredError('Only workspace owners can grant the owner role');
+      }
+
+      const current = await db.query<{ role: UserRole }>(
+        `SELECT role FROM workspace_members
+          WHERE workspace_id = $1 AND user_id = $2
+          FOR UPDATE`,
+        [input.workspaceId, input.userId]
+      );
+      const isCurrentOwner =
+        current.rows[0]?.role === 'owner' || invariant?.ownerId === input.userId;
+
+      if (isCurrentOwner && !options.actorIsOwner) {
+        throw new OwnerPrivilegeRequiredError('Only workspace owners can change an owner role');
+      }
+
+      let nextOwnerId: string | null = null;
+      if (isCurrentOwner && input.role !== 'owner') {
+        nextOwnerId = this.assertOwnerRemains(invariant, input.userId);
+      }
+
+      const res = await db.query<WorkspaceMember>(
+        `INSERT INTO workspace_members (workspace_id, user_id, role)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = EXCLUDED.role
+         RETURNING *`,
+        [input.workspaceId, input.userId, input.role]
+      );
+      if (nextOwnerId) {
+        await db.query(
+          'UPDATE workspaces SET owner_id = $2, updated_at = NOW() WHERE id = $1',
+          [input.workspaceId, nextOwnerId]
+        );
+      }
+      return res.rows[0];
+    };
+
+    if (this.executor) {
+      return execute(this.executor);
+    }
+    return withTransaction((tx) => execute(tx));
+  }
+
+  /**
    * Atomically changes a member role while preserving the last-owner invariant.
    * Throws LastOwnerConflictError instead of leaving the workspace ownerless.
    */
   async updateMemberRoleGuarded(
     workspaceId: string,
     userId: string,
-    role: UserRole
+    role: UserRole,
+    options?: { actorIsOwner?: boolean }
   ): Promise<WorkspaceMember> {
     const execute = async (db: DatabaseExecutor): Promise<WorkspaceMember> => {
       const invariant = await this.lockWorkspaceOwnerInvariant(db, workspaceId);
@@ -268,8 +334,17 @@ export class WorkspaceRepository {
         throw new WorkspaceMemberNotFoundError(workspaceId, userId);
       }
 
+      const isCurrentOwner =
+        current.rows[0].role === 'owner' || invariant?.ownerId === userId;
+      if (
+        options?.actorIsOwner === false &&
+        (role === 'owner' || isCurrentOwner)
+      ) {
+        throw new OwnerPrivilegeRequiredError('Only workspace owners can change an owner role');
+      }
+
       let nextOwnerId: string | null = null;
-      if (current.rows[0].role === 'owner' && role !== 'owner') {
+      if (isCurrentOwner && role !== 'owner') {
         nextOwnerId = this.assertOwnerRemains(invariant, userId);
       }
 
@@ -299,7 +374,11 @@ export class WorkspaceRepository {
    * Atomically removes a member while preserving the last-owner invariant.
    * Returns false when the member does not exist.
    */
-  async removeMemberGuarded(workspaceId: string, userId: string): Promise<boolean> {
+  async removeMemberGuarded(
+    workspaceId: string,
+    userId: string,
+    options?: { actorIsOwner?: boolean }
+  ): Promise<boolean> {
     const execute = async (db: DatabaseExecutor): Promise<boolean> => {
       const invariant = await this.lockWorkspaceOwnerInvariant(db, workspaceId);
 
@@ -313,8 +392,14 @@ export class WorkspaceRepository {
         return false;
       }
 
+      const isCurrentOwner =
+        current.rows[0].role === 'owner' || invariant?.ownerId === userId;
+      if (options?.actorIsOwner === false && isCurrentOwner) {
+        throw new OwnerPrivilegeRequiredError('Only workspace owners can remove an owner');
+      }
+
       let nextOwnerId: string | null = null;
-      if (current.rows[0].role === 'owner') {
+      if (isCurrentOwner) {
         nextOwnerId = this.assertOwnerRemains(invariant, userId);
       }
 

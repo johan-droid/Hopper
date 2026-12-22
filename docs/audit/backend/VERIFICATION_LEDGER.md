@@ -3,7 +3,7 @@
 **Branch:** `audit/backend-deep-inspection`  
 **Base Commit:** `f4d3796`  
 **Date:** 2026-12-22  
-**Database:** Local `hopper-postgres` (PostgreSQL **16.16** + `pgvector` **1.0.0**, migrations `0001`–`0032`)
+**Database:** Local `hopper-postgres` (PostgreSQL **16.16** + `pgvector` **1.0.0**, migrations `0001`–`0033`)
 
 ---
 
@@ -11,11 +11,13 @@
 
 | Check | Command | Result | Evidence |
 |---|---|---|---|
-| Typecheck (Backend + Frontend) | `npm run lint` | **PASS** | Backend `4.5s`, Frontend `1.9s` (`0` errors) |
-| Backend Test Suite (full + new regression suite) | `npm test` | **PASS** | **68/68 test files, 502/502 tests passed** (`33.77s`, `0` failed, `0` skipped) — updated after Phase 03 |
-| New Audit Regression Suite | `backend/tests/backend-deep-audit.test.ts` | **PASS** | 14/14 tests covering `BE-001`–`BE-010`, `BE-012`, `BE-013`, `BE-015`, `BE-016`, `BE-019`, `BE-020`, `BE-022` |
-| RLS & Function Privilege Suite | `backend/tests/rls-coverage.test.ts` | **PASS** | All `public` tables RLS-enabled, 0 `anon`/`authenticated` table grants, 0 `PUBLIC`/`anon`/`authenticated` custom function `EXECUTE` grants (**BE-017**), `hopper_app` writes AI telemetry tables (**BE-018**) |
-| Backend Production Build | `npm run build:backend` | **PASS** | `dist/` JS (`121ms`) + `.d.ts` (`8512ms`) artifacts generated cleanly |
+| Typecheck (Backend + Frontend) | `npm run lint` | **PASS** | Backend `4.3s`, Frontend `1.9s` (`0` errors) |
+| Backend Test Suite (full + new regression suite) | `npm test` | **PASS** | **68/68 test files, 507/507 tests passed** (`34.30s`, `0` failed, `0` skipped) — updated after Phase 05 |
+| New Audit Regression Suite | `backend/tests/backend-deep-audit.test.ts` | **PASS** | 18/18 tests covering `BE-001`–`BE-010`, `BE-012`, `BE-013`, `BE-015`, `BE-016`, `BE-019`, `BE-020`, `BE-022`, `BE-024`–`BE-028` |
+| RLS & Function Privilege Suite | `backend/tests/rls-coverage.test.ts` | **PASS** | All `public` tables RLS-enabled, 0 `anon`/`authenticated` table grants, 0 `PUBLIC`/`anon`/`authenticated` custom function `EXECUTE` grants (**BE-017**), `hopper_app` writes AI telemetry (**BE-018**), blocks cross-tenant `NULL`-workspace repo insert & privilege self-escalation (**BE-023**) |
+| Backend Production Build | `npm run build:backend` | **PASS** | `dist/` JS (`118ms`) + `.d.ts` (`9604ms`) artifacts generated cleanly |
+| Tenant-Context Pooling Probe | `psql` (`BEGIN` / `COMMIT` / `ROLLBACK`) | **PASS** | `set_config(..., true)` clears both `request.jwt.claim.sub` and `app.current_workspace_id` cleanly |
+| Historical Migration Integrity | `git diff -- backend/supabase/migrations/00[0-2]* backend/supabase/migrations/003[0-2]*` | **PASS** | Empty diff; only forward-only `0033_tenant_rls_hardening.sql` added in Phase 05 |
 | Frontend Unit Tests | `npm run test:frontend` | **PASS** | **15/15 test files, 116/116 tests passed** (`1.13s`, unchanged frontend) |
 | Secret Hygiene Scan | `python3 scripts/ci/verify-no-committed-secrets.py` | **PASS** | Zero committed secrets detected |
 | Tracked `.env` Guard | `git ls-files backend/.env` | **PASS** | Empty output (untracked) |
@@ -26,7 +28,7 @@
 
 ## Review Checks Completed
 
-- **Historical migrations untouched:** `git diff -- backend/supabase/migrations/00[0-2]* backend/supabase/migrations/003[01]*` is empty; only forward-only `0032_database_hardening_and_indexes.sql` was added.
+- **Historical migrations untouched:** `git diff -- backend/supabase/migrations/00[0-2]* backend/supabase/migrations/003[0-2]*` is empty; only forward-only `0032` (Phase 03) and `0033` (Phase 05) were added.
 - **Note on Docker `pg_hba.conf`:** The official `pgvector/pgvector:pg16` image sets `host all all 127.0.0.1 trust` inside the container, so in-container password-login tests against `127.0.0.1` bypass SCRAM verification; password rejection checks must be run over a `scram-sha-256` rule (e.g., host port).
 - **No new npm dependencies:** `package.json` / `package-lock.json` untouched.
 - **Architecture preserved:** Express 4, PostgreSQL 16 durable outbox, Vercel deployment. No Redis, BullMQ, Cloudflare, or billing introduced.

@@ -51,10 +51,12 @@ export function createFailuresRouter(
         throw ApiError.forbidden('You do not have access to this failure');
       }
 
-      const [signature, report] = await Promise.all([
+      const [rawSignature, report] = await Promise.all([
         failure.signature_id ? failureSigRepo.findById(failure.signature_id) : Promise.resolve(null),
         diagnosticReportRepo.findByFailureId(failure.id),
       ]);
+      // Defense-in-depth: never expose a signature linked from another repo.
+      const signature = rawSignature && rawSignature.repo_id === failure.repo_id ? rawSignature : null;
 
       return res.json({
         success: true,

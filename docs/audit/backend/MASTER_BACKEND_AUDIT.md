@@ -9,9 +9,9 @@
 
 ## Executive Summary
 
-A source-level, execution-path inspection of the Hopper backend uncovered **22 confirmed defects** (**1 Critical**, **6 High**, **10 Medium**, **1 Low/Medium**, **4 Low**) across Phases 01–03 plus **18 deferred/informational items**. **21** confirmed defects are fully remediated and **1** (`BE-018`) is partially mitigated (system telemetry tables fixed; tenant-context RLS wiring tracked as architectural follow-up). All fixes are covered by regression tests (`backend/tests/backend-deep-audit.test.ts`, `backend/tests/rls-coverage.test.ts`, `backend/tests/migrations.test.ts` + full existing suite).
+A source-level, execution-path inspection of the Hopper backend uncovered **28 confirmed defects** (**1 Critical**, **8 High**, **13 Medium**, **1 Low/Medium**, **5 Low**) across Phases 01–03 & 05 plus **18 deferred/informational items**. **27** confirmed defects are fully remediated and **1** (`BE-018`) is partially mitigated (system telemetry tables fixed; tenant-context RLS wiring tracked as architectural follow-up). All fixes are covered by regression tests (`backend/tests/backend-deep-audit.test.ts`, `backend/tests/rls-coverage.test.ts`, `backend/tests/migrations.test.ts` + full existing suite).
 
-Historical migration files `0001`–`0031` were left completely untouched; Phase 03 added one forward-only, idempotent migration (`0032_database_hardening_and_indexes.sql`). No new npm dependencies were added.
+Historical migration files `0001`–`0032` were left untouched; Phase 05 added one forward-only, idempotent migration (`0033_tenant_rls_hardening.sql`) that strictly tightens RLS without weakening any policy. No new npm dependencies were added.
 
 ---
 
@@ -20,7 +20,7 @@ Historical migration files `0001`–`0031` were left completely untouched; Phase
 | Subsystem | Verdict | Key Findings |
 |---|---|---|
 | **Authentication & OAuth** (`middleware/auth.ts`, `routes/auth.ts`, `lib/github/user-auth.ts`) | **CONDITIONAL PASS** | Fixed **BE-002**, **BE-004**, **BE-005**. Deferred **BE-INFO-02** (`user_metadata.provider_id` Supabase config check) & **BE-INFO-10**. |
-| **Platform & Tenant Authorization** (`role-guards.ts`, `tenant-access.ts`, `rbac.ts`, `workspaces.ts`, `organizations.ts`, `repositories.ts`) | **PASS** | Fixed Critical **BE-001** (mutable `username` env allowlist escalation) and **BE-003** (cross-tenant sync writes/leaks). Workspace owner invariant uses PostgreSQL advisory locks (`pg_advisory_xact_lock`). |
+| **Platform & Tenant Authorization** (`role-guards.ts`, `tenant-access.ts`, `rbac.ts`, `workspaces.ts`, `organizations.ts`, `repositories.ts`, `0033`) | **CONDITIONAL PASS** | Fixed **BE-001**, **BE-003**, **BE-023** (`repositories` `NULL`-workspace RLS bypass & `user_profiles` privilege self-escalation trigger), **BE-024** (atomic advisory-locked member mutations), **BE-025** (CAS `repoRepo.linkWorkspace` + leaf propagation), **BE-026** (worker membership re-check), **BE-027** (`org_login` join scoping), and **BE-028** (`UUID_REGEX` in `rbac.ts`, null profile guards, `'member'` read role, repo-scoped signature lookup). Tenant `withTenantContext` wiring remains deferred under **BE-018**. |
 | **Webhooks & Cron Ingress** (`routes/webhooks.ts`, `routes/cron.ts`, `queue/coordination.ts`) | **PASS** | HMAC-SHA256 verified over raw body; durable delivery state machine with lease fencing; `CRON_SECRET` compared via `timingSafeEqual`. Minor note **BE-INFO-07**. |
 | **Durable Queue & Workers** (`queue/job-store.ts`, `queue/consumer.ts`, `workers/processors/*`) | **PASS** | Fixed **BE-006** (atomic fenced `fail()` & fenced `retry()`). Noted **BE-INFO-08** (Slack processor flakiness overwrite). |
 | **GitHub Integration & Log Pipeline** (`api-client.ts`, `log-fetcher.ts`, `pr-reporter.ts`, `sync-service.ts`, `secret-scrubber.ts`) | **PASS** | Fixed **BE-003**, **BE-007**, **BE-009**, **BE-010**. Noted **BE-INFO-04**, **BE-INFO-06**. |

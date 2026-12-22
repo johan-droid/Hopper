@@ -103,7 +103,7 @@ export function createRepositoriesRouter(
   router.post('/:repoId/link-workspace', auth, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { repoId } = req.params as { repoId: string };
-      const { workspaceId } = req.body;
+      const { workspaceId } = req.body ?? {};
 
       if (!UUID_REGEX.test(repoId)) {
         throw ApiError.badRequest('Invalid repository ID UUID');
@@ -143,7 +143,15 @@ export function createRepositoriesRouter(
         throw ApiError.forbidden('You do not have permission to transfer this repository');
       }
 
-      const updated = await repoRepo.linkWorkspace(repoId, workspaceId);
+      let updated;
+      try {
+        updated = await repoRepo.linkWorkspace(repoId, workspaceId, repo.workspace_id ?? null);
+      } catch (err) {
+        if (err instanceof Error && /removed or changed/i.test(err.message)) {
+          throw ApiError.conflict('Repository was updated concurrently. Please refresh and retry.');
+        }
+        throw err;
+      }
       await recordWorkspaceAudit({
         workspaceId,
         actorProfileId: req.userProfileId,

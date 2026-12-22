@@ -62,6 +62,29 @@ export class OrganizationRepository {
       'UPDATE repositories SET workspace_id = $2 WHERE org_id = $1 AND workspace_id IS NULL',
       [orgId, workspaceId]
     );
+    // Propagate denormalized workspace_id to leaf diagnostic tables for unlinked rows (BE-025).
+    await this.db.query(
+      `UPDATE failure_signatures fs
+       SET workspace_id = $2
+       FROM repositories r
+       WHERE fs.repo_id = r.id AND r.org_id = $1 AND r.workspace_id = $2 AND fs.workspace_id IS NULL`,
+      [orgId, workspaceId]
+    );
+    await this.db.query(
+      `UPDATE workflow_failures wf
+       SET workspace_id = $2
+       FROM repositories r
+       WHERE wf.repo_id = r.id AND r.org_id = $1 AND r.workspace_id = $2 AND wf.workspace_id IS NULL`,
+      [orgId, workspaceId]
+    );
+    await this.db.query(
+      `UPDATE diagnostic_reports dr
+       SET workspace_id = $2
+       FROM workflow_failures wf
+       JOIN repositories r ON r.id = wf.repo_id
+       WHERE dr.failure_id = wf.id AND r.org_id = $1 AND r.workspace_id = $2 AND dr.workspace_id IS NULL`,
+      [orgId, workspaceId]
+    );
 
     return res.rows[0];
   }

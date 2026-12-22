@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   WorkspaceRepository,
   LastOwnerConflictError,
+  OwnerPrivilegeRequiredError,
   WorkspaceMemberNotFoundError,
 } from '../../db/repositories/workspace.repository.js';
 import { UserProfileRepository } from '../../db/repositories/user-profile.repository.js';
@@ -61,6 +62,9 @@ export function createWorkspaceRouter(
   const auth = requireAuth(userProfileRepo);
 
   const translateOwnerGuardError = (err: unknown): never => {
+    if (err instanceof OwnerPrivilegeRequiredError) {
+      throw ApiError.forbidden(err.message);
+    }
     if (err instanceof LastOwnerConflictError) {
       throw ApiError.conflict(err.message);
     }
@@ -233,7 +237,7 @@ export function createWorkspaceRouter(
   router.get(
     '/:id/members',
     auth,
-    requireWorkspaceRole(['owner', 'admin', 'developer', 'viewer'], workspaceRepo),
+    requireWorkspaceRole(['owner', 'admin', 'developer', 'member', 'viewer'] as UserRole[], workspaceRepo),
     async (req: Request, res: Response, next) => {
       try {
         const id = req.params.id as string;
@@ -273,18 +277,17 @@ export function createWorkspaceRouter(
         }
 
         let member;
-        if (targetRole === 'owner' && role !== 'owner') {
-          try {
-            member = await workspaceRepo.updateMemberRoleGuarded(id, userId, role);
-          } catch (err) {
-            translateOwnerGuardError(err);
-          }
-        } else {
-          member = await workspaceRepo.addMember({
-            workspaceId: id,
-            userId,
-            role,
-          });
+        try {
+          member = await workspaceRepo.addMemberGuarded(
+            {
+              workspaceId: id,
+              userId,
+              role,
+            },
+            { actorIsOwner: actorRole === 'owner' }
+          );
+        } catch (err) {
+          translateOwnerGuardError(err);
         }
         await recordWorkspaceAudit({
           workspaceId: id,
@@ -329,7 +332,9 @@ export function createWorkspaceRouter(
         }
         let updated;
         try {
-          updated = await workspaceRepo.updateMemberRoleGuarded(id, userId, role);
+          updated = await workspaceRepo.updateMemberRoleGuarded(id, userId, role, {
+            actorIsOwner: actorRole === 'owner',
+          });
         } catch (err) {
           translateOwnerGuardError(err);
         }
@@ -380,7 +385,9 @@ export function createWorkspaceRouter(
         }
 
         try {
-          await workspaceRepo.removeMemberGuarded(id, userId);
+          await workspaceRepo.removeMemberGuarded(id, userId, {
+            actorIsOwner: isSelf || userRole === 'owner',
+          });
         } catch (err) {
           translateOwnerGuardError(err);
         }
@@ -415,7 +422,10 @@ export function createWorkspaceRouter(
       }
 
       if (!workspace.is_public) {
-        const role = await workspaceRepo.getUserRoleInWorkspace(id, req.userProfileId!);
+        if (!req.userProfileId) {
+          throw ApiError.forbidden('You do not have access to this workspace');
+        }
+        const role = await workspaceRepo.getUserRoleInWorkspace(id, req.userProfileId);
         if (!role && workspace.owner_id !== req.userProfileId) {
           throw ApiError.forbidden('You do not have access to this workspace');
         }
@@ -500,7 +510,10 @@ export function createWorkspaceRouter(
       }
 
       if (!workspace.is_public) {
-        const role = await workspaceRepo.getUserRoleInWorkspace(id, req.userProfileId!);
+        if (!req.userProfileId) {
+          throw ApiError.forbidden('You do not have access to this workspace');
+        }
+        const role = await workspaceRepo.getUserRoleInWorkspace(id, req.userProfileId);
         if (!role && workspace.owner_id !== req.userProfileId) {
           throw ApiError.forbidden('You do not have access to this workspace');
         }

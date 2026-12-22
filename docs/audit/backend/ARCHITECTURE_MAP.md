@@ -236,3 +236,34 @@ flowchart TD
 | `0030` | `global_budget_ledger_unique.sql` | 2 partial unique indexes preventing duplicate active ledgers | Clean | Idempotent |
 | `0031` | `add_age_attestation.sql` | `user_profiles.age_attested_at TIMESTAMPTZ NULL` | COPPA nullable attestation | Idempotent |
 | `0032` | `database_hardening_and_indexes.sql` | Revokes `PUBLIC`/`anon`/`authenticated` `EXECUTE` + locks default fn privs; adds `ai_gateway_requests`/`ai_circuit_breakers` runtime policies; adds 7 hot indexes; drops 2 dup indexes | Closes **BE-017**, **BE-021**, partial **BE-018** | Forward-only, idempotent (verified 2× on `hopper_db`) |
+| `0033` | `tenant_rls_hardening.sql` | Tightens `repositories` `INSERT`/`UPDATE` RLS (`NULL` `workspace_id` requires parent org membership); adds `trg_protect_user_profile_privileges` blocking privilege flag self-escalation under tenant claim | Closes **BE-023**; preserves **BE-017** (`PUBLIC` revoked on new trigger fn) | Forward-only, idempotent (verified 2× on `hopper_db`) |
+
+---
+
+## 12. Phase 05 — Authorization Matrix & 2-Tenant `hopper_app` Probe Summary
+
+### API Role & Scope Matrix
+
+| Endpoint / Surface | Viewer / Member | Developer | Admin | Owner | Non-Member | Platform Flag Required |
+|---|---|---|---|---|---|---|
+| `GET /api/workspaces/:id` (`private`) | Read | Read | Read | Read | **403** | — |
+| `PATCH /api/workspaces/:id` | **403** | **403** | Update | Update | **403** | — |
+| `DELETE /api/workspaces/:id` | **403** | **403** | **403** | Delete | **403** | — |
+| `POST /api/workspaces/:id/members` | **403** | **403** | Non-owner only (locked, **BE-024**) | Any role (last-owner guarded) | **403** | — |
+| `PATCH /api/workspaces/:id/members/:userId` | **403** | **403** | Non-owner only (locked, **BE-024**) | Any role (last-owner guarded) | **403** | — |
+| `DELETE /api/workspaces/:id/members/:userId` | Self leave only | Self leave only | Non-owner or self (locked, **BE-024**) | Any (last-owner guarded) | **403** | — |
+| `POST /api/workspaces/:id/organizations/link` | **403** | **403** | Admin/Owner on **both** workspaces | Owner/Admin on **both** | **403** | — |
+| `POST /api/repositories/:repoId/link-workspace` | **403** | **403** | Admin/Owner on **both** (CAS, **BE-025**) | Owner/Admin on **both** | **403** | — |
+| `GET /api/telemetry/overview` | Read (`org_login` scoped, **BE-027**) | Read | Read | Read | **403** (if private) | — |
+| `GET /api/telemetry/audit-logs` | **403** | **403** | Read | Read | **403** | — |
+| `POST /api/auth/sync` | **403** | Own staged cred (`409` cross-user) | Own staged cred | Own staged cred | **403** | — |
+| `GET/POST/PATCH /api/admin/feedback*` | **403** | **403** | **403** | **403** | **403** | `is_feedback_admin` / immutable ID allowlist |
+| `GET/POST/PATCH /api/admin/security-reports*` | **403** | **403** | **403** | **403** | **403** | `is_security_reviewer` / immutable ID allowlist |
+
+### Live 2-Tenant DB Probe Summary (Restricted `hopper_app` Role, `request.jwt.claim.sub = Tenant A`)
+- **Cross-tenant `SELECT` (`B` as `A`):** `workspaces=0`, `organizations=0`, `repositories=0`, `failure_signatures=0`, `workflow_failures=0`, `diagnostic_reports=0`, `user_profiles=0`, `workspace_members=0`, `user_onboarding_states=0`.
+- **Own-tenant sanity `SELECT` (`A` as `A`):** `repositories=1`.
+- **Cross-tenant `UPDATE`/`DELETE`/`INSERT` (`B` as `A`):** `workspaces UPDATE=0`, `repositories DELETE=0`, `workflow_failures DELETE=0`, `workspace_members INSERT owner=BLOCKED`, `repositories INSERT under B=BLOCKED`.
+- **Previously exploitable, now BLOCKED by `0033` (`BE-023`):** `INSERT repositories (org_B, NULL)` → **BLOCKED (RLS)**; `UPDATE user_profiles SET role='owner', is_feedback_admin=true, is_security_reviewer=true` → **BLOCKED (`42501`)**.
+- **Known architectural caveat (`BE-018`):** Tables carrying `FOR ALL TO hopper_app USING (true)` (`workspace_audit_logs`, `system_telemetry_events`, `workspace_sync_states`, `feedback_*`, `security_reports*`, `hopper_notifications`, `user_auth_identities`) remain readable/writable across tenants at the SQL layer even when `request.jwt.claim.sub` is set — Express enforces tenant isolation until `withTenantContext` replaces those permissive runtime policies.
+- **Pooled-connection tenant context leakage:** Verified `set_config(..., true)` clears both `request.jwt.claim.sub` and `app.current_workspace_id` cleanly on `COMMIT` and `ROLLBACK`.
