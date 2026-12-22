@@ -58,7 +58,13 @@ export async function runMigrations(
     }
   }
 
+  const password = process.env.HOPPER_APP_PASSWORD;
+  if (password !== undefined && password !== '' && password.length < 16) {
+    throw new Error('HOPPER_APP_PASSWORD must be at least 16 characters');
+  }
+
   let lockAcquired = false;
+  let migrationFailed = false;
   try {
     await migrationDb.query('SELECT pg_advisory_lock(hashtext($1))', [MIGRATION_LOCK_NAME]);
     lockAcquired = true;
@@ -90,7 +96,27 @@ export async function runMigrations(
       applied: true,
       details: `${migrationFiles.join(', ')} executed successfully (tables, indexes, HNSW vector index). ${credentialNote}.`,
     };
+  } catch (err) {
+    migrationFailed = true;
+    throw err;
   } finally {
+    // BE-019 fail-closed guard: migration 0008 re-applies a committed literal
+    // password before 0022 clears it. If a run against a live pool fails mid-way,
+    // clear hopper_app's password so the committed literal can never remain active.
+    if (migrationFailed && !executor) {
+      try {
+        await migrationDb.query(`
+          DO $$
+          BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hopper_app') THEN
+              ALTER ROLE hopper_app PASSWORD NULL;
+            END IF;
+          END $$;
+        `);
+      } catch {
+        // Preserve the original migration error.
+      }
+    }
     if (lockAcquired) {
       try {
         await migrationDb.query('SELECT pg_advisory_unlock(hashtext($1))', [MIGRATION_LOCK_NAME]);

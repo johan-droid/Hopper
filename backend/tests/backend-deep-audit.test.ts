@@ -27,6 +27,10 @@ import { createSessionToken } from '../src/lib/github/user-auth.js';
 import { WorkspaceSyncRepository } from '../src/db/repositories/workspace-sync.repository.js';
 import { PostgresJobStore } from '../src/queue/job-store.js';
 import { query } from '../src/db/client.js';
+import { runMigrations } from '../src/db/migrator.js';
+import { FailureSignatureRepository } from '../src/db/repositories/failure-signature.repository.js';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const savedEnv = {
   NODE_ENV: process.env.NODE_ENV,
@@ -532,5 +536,63 @@ describe('Backend Deep Audit Regression Suite', () => {
         else process.env[k] = v;
       }
     }
+  });
+
+  it('BE-019: runMigrations fails fast on short HOPPER_APP_PASSWORD before executing any SQL', async () => {
+    const prevPw = process.env.HOPPER_APP_PASSWORD;
+    const executed: string[] = [];
+    try {
+      process.env.HOPPER_APP_PASSWORD = 'too-short';
+      await expect(
+        runMigrations(
+          {
+            query: async (sql: string) => {
+              executed.push(sql);
+              return { rows: [], rowCount: 0 };
+            },
+          },
+          process.cwd()
+        )
+      ).rejects.toThrow(/at least 16 characters/i);
+      expect(executed).toEqual([]);
+    } finally {
+      if (prevPw === undefined) delete process.env.HOPPER_APP_PASSWORD;
+      else process.env.HOPPER_APP_PASSWORD = prevPw;
+    }
+  });
+
+  it('BE-020/022: addAttachment locks parent rows FOR UPDATE and rejects non-finite embeddings', async () => {
+    const feedbackSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/db/repositories/feedback.repository.ts'),
+      'utf8'
+    );
+    const securitySrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/db/repositories/security-report.repository.ts'),
+      'utf8'
+    );
+    expect(feedbackSrc).toMatch(/SELECT id, user_profile_id FROM feedback_submissions WHERE id = \$1 FOR UPDATE/);
+    expect(securitySrc).toMatch(/SELECT id, reporter_profile_id FROM security_reports WHERE id = \$1 FOR UPDATE/);
+
+    const queries: Array<{ sql: string; params?: unknown[] }> = [];
+    const repo = new FailureSignatureRepository({
+      query: async (sql: string, params?: unknown[]) => {
+        queries.push({ sql, params });
+        return { rows: [{ id: 'sig-1' }] as any, rowCount: 1 };
+      },
+    });
+
+    const sim = await repo.findSimilarByEmbedding('repo-1', [0.1, Number.NaN, 0.2]);
+    expect(sim).toEqual([]);
+    expect(queries).toHaveLength(0);
+
+    await repo.upsert({
+      repoId: 'repo-1',
+      signatureHash: 'a'.repeat(64),
+      normalizedTemplate: 'err',
+      errorCategory: 'test_assertion',
+      embedding: [0.1, Number.POSITIVE_INFINITY, 0.2],
+    });
+    expect(queries).toHaveLength(1);
+    expect(queries[0].params?.[5]).toBeNull();
   });
 });

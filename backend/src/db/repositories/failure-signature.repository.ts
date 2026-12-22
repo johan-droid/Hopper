@@ -63,7 +63,10 @@ export class FailureSignatureRepository {
     // Never persist synthetic deterministic fallback vectors into the pgvector
     // HNSW column: they live in a different vector space than provider embeddings.
     const usableEmbedding =
-      input.embedding && !isDeterministicFallbackEmbedding(input.embedding)
+      input.embedding &&
+      input.embedding.length > 0 &&
+      input.embedding.every((v) => Number.isFinite(v)) &&
+      !isDeterministicFallbackEmbedding(input.embedding)
         ? input.embedding
         : null;
     const embeddingStr = usableEmbedding ? `[${usableEmbedding.join(',')}]` : null;
@@ -204,7 +207,11 @@ export class FailureSignatureRepository {
     // Refuse vector-space mixing: deterministic fallback vectors cannot be
     // compared against persisted provider embeddings. Callers degrade to the
     // exact fingerprint lookup.
-    if (isDeterministicFallbackEmbedding(embedding)) {
+    if (
+      embedding.length === 0 ||
+      !embedding.every((v) => Number.isFinite(v)) ||
+      isDeterministicFallbackEmbedding(embedding)
+    ) {
       return [];
     }
     const embeddingStr = `[${embedding.join(',')}]`;

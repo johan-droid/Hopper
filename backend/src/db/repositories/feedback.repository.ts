@@ -388,7 +388,7 @@ export class FeedbackRepository {
   }): Promise<{ attachment: FeedbackAttachmentMeta } | { error: 'not_found' | 'forbidden' | 'limit_exceeded' }> {
     return withTransaction(async (tx) => {
       const subRes = await tx.query<{ id: string; user_profile_id: string }>(
-        `SELECT id, user_profile_id FROM feedback_submissions WHERE id = $1`,
+        `SELECT id, user_profile_id FROM feedback_submissions WHERE id = $1 FOR UPDATE`,
         [input.submissionId]
       );
       const sub = subRes.rows[0];

@@ -3,7 +3,7 @@
 **Branch:** `audit/backend-deep-inspection`  
 **Base Commit:** `f4d3796`  
 **Date:** 2026-12-22  
-**Database:** Local `hopper-postgres` (PostgreSQL 16 + `pgvector`, migrations `0001`–`0031`)
+**Database:** Local `hopper-postgres` (PostgreSQL **16.16** + `pgvector` **1.0.0**, migrations `0001`–`0032`)
 
 ---
 
@@ -11,20 +11,23 @@
 
 | Check | Command | Result | Evidence |
 |---|---|---|---|
-| Typecheck (Backend + Frontend) | `npm run lint` | **PASS** | Backend `4.4s`, Frontend `1.8s` (`0` errors) |
-| Backend Test Suite (full + new regression suite) | `npm test` | **PASS** | **68/68 test files, 498/498 tests passed** (`0` failed, `0` skipped) — updated after Phase 02 |
-| New Audit Regression Suite | `backend/tests/backend-deep-audit.test.ts` | **PASS** | 12/12 tests covering `BE-001`–`BE-010`, `BE-012`, `BE-013`, `BE-015`, `BE-016` (incl. live PG tests for `BE-002`, `BE-006`) |
-| Backend Production Build | `npm run build:backend` | **PASS** | `dist/` JS + `.d.ts` artifacts generated cleanly (Phase 02 verified) |
-| Frontend Unit Tests | `npm run test:frontend` | **PASS** | **15/15 test files, 116/116 tests passed** (`1.13s`) |
+| Typecheck (Backend + Frontend) | `npm run lint` | **PASS** | Backend `4.5s`, Frontend `1.9s` (`0` errors) |
+| Backend Test Suite (full + new regression suite) | `npm test` | **PASS** | **68/68 test files, 502/502 tests passed** (`33.77s`, `0` failed, `0` skipped) — updated after Phase 03 |
+| New Audit Regression Suite | `backend/tests/backend-deep-audit.test.ts` | **PASS** | 14/14 tests covering `BE-001`–`BE-010`, `BE-012`, `BE-013`, `BE-015`, `BE-016`, `BE-019`, `BE-020`, `BE-022` |
+| RLS & Function Privilege Suite | `backend/tests/rls-coverage.test.ts` | **PASS** | All `public` tables RLS-enabled, 0 `anon`/`authenticated` table grants, 0 `PUBLIC`/`anon`/`authenticated` custom function `EXECUTE` grants (**BE-017**), `hopper_app` writes AI telemetry tables (**BE-018**) |
+| Backend Production Build | `npm run build:backend` | **PASS** | `dist/` JS (`121ms`) + `.d.ts` (`8512ms`) artifacts generated cleanly |
+| Frontend Unit Tests | `npm run test:frontend` | **PASS** | **15/15 test files, 116/116 tests passed** (`1.13s`, unchanged frontend) |
 | Secret Hygiene Scan | `python3 scripts/ci/verify-no-committed-secrets.py` | **PASS** | Zero committed secrets detected |
 | Tracked `.env` Guard | `git ls-files backend/.env` | **PASS** | Empty output (untracked) |
-| Live DB Discovery Counts | `psql` (`pg_tables`, `pg_class`, `pg_indexes`, `pg_policies`) | **VERIFIED** | 40 `public` tables, 40/40 RLS enabled, 135 indexes, 67 RLS policies, 0 migration-tracking tables |
+| Live DB Post-0032 State | `psql` (`hopper_db`) | **VERIFIED** | 40 `public` tables, 40/40 RLS enabled, 29/40 `FORCE RLS`, **140 indexes** (+7 hot, −2 dup), **69 RLS policies** (+2), 0 migration-tracking tables; `anon` blocked from `hopper_prune_operational_records` & `get_user_workspace_ids` |
+| Ephemeral Migration, Recovery & Backup Drills | `pgvector/pgvector:pg16` (disposable container) | **PASS** | Fresh `0001–0031` w/ Supabase roles (`199ms`), repeat idempotent (`162ms`), concurrent 2× advisory lock (`323ms`), rollback (`0` rows persisted), `pg_terminate_backend` (`57P01`, pool recovered), container restart (`40` tables, `40` RLS, HNSW `indisvalid=t`), `pg_dump -Fc` → `pg_restore` parity (`40/40` tables, `40/40` RLS, `135/135` indexes, `67/67` policies, `155/155` procs, `1/1` `vector` ext); vanilla PG16 w/o Supabase roles failed at `0022` (`BE-019`) |
 
 ---
 
 ## Review Checks Completed
 
-- **Historical migrations untouched:** `git diff -- backend/supabase/migrations/` is empty.
+- **Historical migrations untouched:** `git diff -- backend/supabase/migrations/00[0-2]* backend/supabase/migrations/003[01]*` is empty; only forward-only `0032_database_hardening_and_indexes.sql` was added.
+- **Note on Docker `pg_hba.conf`:** The official `pgvector/pgvector:pg16` image sets `host all all 127.0.0.1 trust` inside the container, so in-container password-login tests against `127.0.0.1` bypass SCRAM verification; password rejection checks must be run over a `scram-sha-256` rule (e.g., host port).
 - **No new npm dependencies:** `package.json` / `package-lock.json` untouched.
 - **Architecture preserved:** Express 4, PostgreSQL 16 durable outbox, Vercel deployment. No Redis, BullMQ, Cloudflare, or billing introduced.
 - **Independent self-review catch during verification:**

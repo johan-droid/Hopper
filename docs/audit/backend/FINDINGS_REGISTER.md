@@ -111,6 +111,44 @@ All findings are derived from direct source inspection with exact file and line 
 - **Remediation:** Added `&& authHeader.slice(7).trim().length > 0`.
 - **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-016`).
 
+### BE-017 — High (Phase 03): `PUBLIC:EXECUTE` Retained on 24/26 Custom Functions (Incl. `SECURITY DEFINER` Destructive Pruner & Membership Lookups)
+- **Files & Lines:** `backend/supabase/migrations/0016_*.sql`, `0017_*.sql`, `0027_*.sql`, `0029_*.sql`
+- **Evidence:** Live check inside `hopper-postgres` proved `SET ROLE anon; SELECT public.get_user_workspace_ids('00000000-0000-0000-0000-000000000000'::uuid); SELECT * FROM public.hopper_prune_operational_records(99999);` both **succeeded**. Only `hopper_prune_extended_records` (`0021`) and `hopper_set_runtime_role_password` (`0022`) had revoked `PUBLIC`.
+- **Root Cause:** `0016`/`0017` revoked from `anon`/`authenticated` instead of `PUBLIC`, never revoked default function privileges from `PUBLIC`, and `0027`/`0029` ran `DROP FUNCTION` + `CREATE FUNCTION` after `0016` (resetting ACLs to `PUBLIC`).
+- **Remediation:** Forward-only migration `backend/supabase/migrations/0032_database_hardening_and_indexes.sql` revokes `ALL` from `PUBLIC`, `anon`, and `authenticated` on every Hopper custom function in `public`, sets `ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`, and re-grants `EXECUTE` to `hopper_app` on all functions except owner-only `hopper_set_runtime_role_password`.
+- **Regression Test:** `backend/tests/rls-coverage.test.ts` (`grants no custom function EXECUTE privilege to PUBLIC, anon, or authenticated (BE-017)`).
+
+### BE-018 — High (Phase 03): Runtime `hopper_app` Role Blocked by RLS on AI Telemetry & Tenant Tables (`withTenantContext` Unused)
+- **Files & Lines:** `backend/supabase/migrations/0014_*.sql`, `0005–0008_*.sql`, `0015_*.sql`, `backend/src/db/client.ts:296-370`
+- **Evidence:** Live `SET LOCAL ROLE hopper_app` (no `request.jwt.claim.sub`) showed `INSERT` **BLOCKED by RLS** on `ai_circuit_breakers`, `ai_gateway_requests`, `organizations`, `user_onboarding_states`, `workspaces`, `user_profiles`, and `workspace_members`. `git grep` confirmed `withTenantContext` and `withWorkspaceContext` have **zero callers** in `backend/src/`. Local `backend/.env` connects as superuser `postgres`, masking the mismatch.
+- **Root Cause:** System tables `ai_gateway_requests`/`ai_circuit_breakers` (`0014`) shipped with `SELECT`-only policies, and `organizations` (`0005`/`0008`) has `SELECT`-only with `FORCE RLS`. Tenant tables intentionally require `auth.uid()` (`security-tenant-isolation.test.ts`, `onboarding-api.test.ts`), which Express never sets.
+- **Remediation (Partial):** Added `FOR ALL TO hopper_app USING (true) WITH CHECK (true)` in `0032` **only** for the two non-tenant AI gateway system tables (`ai_gateway_requests`, `ai_circuit_breakers`). **Did NOT weaken tenant-table RLS** (`workspaces`, `user_profiles`, `workspace_members`, `user_onboarding_states`, `organizations`); wiring `withTenantContext`/`withWorkspaceContext` across Express (plus explicit `organizations` write policy) remains a required production-readiness task if `DATABASE_URL` runs as `hopper_app`.
+- **Regression Test:** `backend/tests/rls-coverage.test.ts` (`allows hopper_app runtime role to persist AI gateway telemetry and circuit state (BE-018)`).
+
+### BE-019 — High (Phase 03): Vanilla PG16 Migration Fails at `0022` & `0008`→`0022` Default Password Window
+- **Files & Lines:** `backend/supabase/migrations/0022_runtime_role_credential_hardening.sql:46-47`, `0008_*.sql:15-19`, `backend/src/db/migrator.ts:61-104`
+- **Evidence:** On a fresh ephemeral `pgvector/pgvector:pg16` container without Supabase roles pre-created, `runMigrations()` failed at `0022` (`error: role "anon" does not exist`) after `0008` had already committed in its own transaction. Also, because `migrator.ts` lacks a `schema_migrations` ledger, every migrate pass re-runs `0008` (setting the committed default literal password on `hopper_app`) until `0022` clears it, and `HOPPER_APP_PASSWORD` length was validated only *after* all migrations committed. (Note: CI passes only because `.github/workflows/database-migrations.yml` runs `scripts/ci/bootstrap-pg-roles.mjs` first; Docker image `pg_hba.conf` uses `trust` for `127.0.0.1` inside the container, so login rejection must be validated over `scram-sha-256`.)
+- **Remediation:** Validated `HOPPER_APP_PASSWORD.length >= 16` **before** executing any SQL in `migrator.ts`, and added a fail-closed `finally` guard on live-pool failures that clears `ALTER ROLE hopper_app PASSWORD NULL`. Historical `0022` was left untouched; non-Supabase PG16 installs must run `scripts/ci/bootstrap-pg-roles.mjs` first.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-019`).
+
+### BE-020 — Medium (Phase 03): Concurrent Attachment Cap Race in `addAttachment`
+- **Files & Lines:** `backend/src/db/repositories/feedback.repository.ts:390-406`, `backend/src/db/repositories/security-report.repository.ts:412-428`
+- **Evidence:** Both `addAttachment()` methods read the parent submission/report without `FOR UPDATE` before checking `COUNT(*) >= 5`, allowing concurrent uploads to exceed the 5-attachment cap.
+- **Remediation:** Added `FOR UPDATE` on the parent row `SELECT` inside the transaction in both repositories.
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-020/022`).
+
+### BE-021 — Medium (Phase 03): Missing Hot FK/Lookup Indexes & 2 Redundant Duplicate Indexes
+- **Files & Lines:** `backend/supabase/migrations/0001_initial_schema.sql:73`, `0004_workspace_tables.sql:66`, `0021_extended_operational_retention.sql:9`, `0032_database_hardening_and_indexes.sql`
+- **Evidence:** Live `pg_constraint` / `pg_index` audit found **22 unindexed foreign keys** (notably `workspace_members(user_id)` used in **every** RLS check and `workspaces(owner_id)`), no index leading with `failure_signatures(signature_hash)` (`EXPLAIN` confirmed `Seq Scan`), and **2 duplicate indexes**: `idx_signatures_repo_hash` (exact duplicate of `UNIQUE(repo_id, signature_hash)`) and `idx_hopper_job_dead_letters_created_at` (redundant with `idx_hopper_job_dead_letters_created (created_at DESC)`).
+- **Remediation:** `0032` adds 7 hot indexes (`workspace_members(user_id)`, `workspaces(owner_id)`, `failure_signatures(signature_hash)`, `user_profiles(current_workspace_id)`, `workspace_sync_states(user_profile_id)`, `feedback_submissions(workspace_id)`, `user_onboarding_states(workspace_id)`) and drops both duplicates. Post-apply `EXPLAIN` verified `Index Scan using idx_workspace_members_user_id` and `Index Scan using idx_failure_signatures_signature_hash` for untyped (`node-pg`) parameters (explicit `::text` casts still coerce `bpchar::text` — see `BE-INFO-18`).
+- **Regression Test:** `backend/tests/migrations.test.ts` + live `EXPLAIN` verification in `hopper-postgres`.
+
+### BE-022 — Low (Phase 03): Non-Finite Embeddings (`NaN`/`Infinity`) Passed to `::vector` Cast
+- **Files & Lines:** `backend/src/db/repositories/failure-signature.repository.ts:65-69,207-210`
+- **Evidence:** `upsert()` and `findSimilarByEmbedding()` serialized raw JS floats via `[${embedding.join(',')}]` without checking `Number.isFinite(v)`, risking raw PostgreSQL cast failures.
+- **Remediation:** Added `embedding.length > 0 && embedding.every((v) => Number.isFinite(v))` guards in both methods (drops invalid vector on `upsert`, returns `[]` on `findSimilarByEmbedding`).
+- **Regression Test:** `backend/tests/backend-deep-audit.test.ts` (`BE-020/022`).
+
 ---
 
 ## Deferred / Informational Findings (Documented, Not Modified)
@@ -129,3 +167,9 @@ All findings are derived from direct source inspection with exact file and line 
 | **BE-INFO-10** | Informational | `server/routes/auth.ts:147` | `ageVerified=true` query param on `GET /api/auth/github` is standard self-attestation (signed into HMAC state cookie). |
 | **BE-INFO-11** | Medium (Deferred) | `server/index.ts:31-35` | `runMigrations()` runs fire-and-forget in parallel with `app.listen(port)`. Kept non-blocking for local orchestration startup; production should rely on CI/deploy migration step (`AUTO_MIGRATE=false`). |
 | **BE-INFO-12** | Low (Contract) | `server/app.ts:366-419` | `/api/health` intentionally returns HTTP `200` with `status: "degraded"` per `health-api.test.ts:60`, and includes PostgreSQL `version()` string (no credentials or hostnames). |
+| **BE-INFO-13** | Low | `db/repositories/{feedback,security-report}.repository.ts` | Both repositories invoke global `withTransaction()` directly rather than honoring an injected `this.executor` (relevant only when callers pass a custom transaction executor). |
+| **BE-INFO-14** | Low | `supabase/migrations/0029_*.sql:127,140` | `hopper_begin_webhook_delivery()` dead-letter `UPDATE` statements filter only by `delivery_id` (narrow race if state changed between `SELECT` and `UPDATE`; guard with `AND state = ... AND attempts >= v_max_attempts` in a future migration). |
+| **BE-INFO-15** | Low | `supabase/migrations/0002_hnsw_index.sql` | `CREATE INDEX CONCURRENTLY IF NOT EXISTS` runs non-transactionally; a partial build failure leaves an `INVALID` index that `IF NOT EXISTS` silently skips. Verified `indisvalid = true` in `hopper-postgres` and post-restart ephemeral DB. |
+| **BE-INFO-16** | Low | `supabase/migrations/0001_*.sql`, `0012_*.sql` | `ai_cost_reservations_modify` has asymmetric `USING` (any workspace member) vs `WITH CHECK` (admin/owner). `ai_cost_reservations.{failure_id,repo_id}` lack FKs. `flakiness_score`, `flaky_confidence`, `total_occurrences`, and `attempts` lack range `CHECK` constraints. |
+| **BE-INFO-17** | Info | `db/repositories/failure-signature.repository.ts:211-222` | `idx_failure_signatures_embedding_hnsw` is global across all repos while `findSimilarByEmbedding` filters `WHERE repo_id = $1`. Verified usable without `repo_id` filter (`Index Scan using idx_failure_signatures_embedding_hnsw`); at high repo skew consider `hnsw.iterative_scan` or over-fetching. |
+| **BE-INFO-18** | Low | Schema (`0001`–`0032`) / `workflow-failure.repository.ts` | 15 remaining low-traffic FKs (audit/history `user_profiles(id)` refs + unused `workspace_invitations`) remain unindexed; 11 infrastructure tables have `rls_enabled=t` without `FORCE RLS`; `failure_signatures.signature_hash` is `CHAR(64)` (`bpchar`), so `::text` casts bypass `idx_failure_signatures_signature_hash` (untyped `node-pg` binds use it); `workflow-failure.repository.ts` duplicates `listRecentByRepo`/`listByRepoId` without `limit` clamping; `diagnostic-report.repository.ts:122` uses non-sargable `COALESCE(r.workspace_id, o.workspace_id) = $1`. |

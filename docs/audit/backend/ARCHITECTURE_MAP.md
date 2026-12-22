@@ -195,3 +195,44 @@ flowchart TD
 3. **Priority 3 — Feedback & Security Disclosure Repositories** (`feedback.repository.ts` 855 LOC, `security-report.repository.ts` 786 LOC — deep SQL audit for any remaining scoping/audit/encryption edge cases).
 4. **Priority 4 — Migration & RLS Deep Audit** (`0022`–`0031` delta audit + PL/pgSQL function `SECURITY DEFINER` `search_path` checks + `workspace_invitations` deprecation decision).
 5. **Priority 5 — Configuration, Observability & Cleanup** (`.env.example` reconciliation, `DATA_MODEL.md`/`AGENTS.md` count sync, `GITHUB_APP_ID` startup validation `BE-INFO-06`).
+
+---
+
+## 11. Phase 03 — Migration Compatibility Matrix (`0001`–`0032`)
+
+**Post-Phase 03 Live DB State (`hopper_db`):** 40 `public` tables (+ `auth.users`), **40/40 RLS enabled**, **29/40 `FORCE RLS`**, **140 indexes** (7 added, 2 duplicates dropped in `0032`), **69 RLS policies** (+2 in `0032`), **0 migration-tracking tables** (`TD-04`), PostgreSQL **16.16** + `pgvector` **1.0.0**.
+
+| # | Migration | Primary Schema Changes / Tables & Indexes | Security / Privilege Notes | Compat / Irreversible / Clean-DB Behavior |
+|---|---|---|---|---|
+| `0001` | `initial_schema.sql` | Extensions `uuid-ossp`, `vector`; enum `plan_tier`; tables `organizations`, `repositories`, `failure_signatures`, `workflow_failures`, `diagnostic_reports` + 6 indexes | Base schema; no RLS yet | Idempotent (`IF NOT EXISTS`); `idx_signatures_repo_hash` later dropped as dup in `0032` |
+| `0002` | `hnsw_index.sql` | HNSW index `idx_failure_signatures_embedding_hnsw` (`m=16, ef_construction=64`, `vector_cosine_ops`) | Non-tx (`CREATE INDEX CONCURRENTLY`) | Partial failure leaves `INVALID` index (`BE-INFO-15`); verified `indisvalid=t` |
+| `0003` | `gap_reconciliation.sql` | No-op placeholder | None | Idempotent |
+| `0004` | `workspace_tables.sql` | Stub `auth.users`; `user_profiles`, `workspaces`, `workspace_members`, `workspace_invitations` (unused); `repositories.workspace_id`; RLS enabled on 4 tables | Default-deny until `0005` | Idempotent; `workspace_invitations` has 0 app refs |
+| `0005` | `rls_policies.sql` | Stub `auth.uid()`; RLS enabled on 5 core tables + initial policies | Recursive policies + `auth.uid() IS NULL` replaced in `0006` | Idempotent |
+| `0006` | `fix_rls_security_definer.sql` | 4 `SECURITY DEFINER` helpers (`get_user_workspace_ids`, `is_workspace_*`) w/ `SET search_path = public, auth`; non-recursive policies | Granted `EXECUTE` to `PUBLIC` (**fixed in `0032` / `BE-017`**) | Idempotent |
+| `0007` | `link_workspace_organizations.sql` | `organizations.workspace_id` + 2 indexes + `inherit_repository_workspace_id()` trigger + backfill | Trigger fires `BEFORE INSERT OR UPDATE OF org_id` only | Idempotent |
+| `0008` | `dedicated_runtime_role_and_rls_hardening.sql` | Role `hopper_app`; `FORCE RLS` on 9 tables; write/delete policies; `GRANT ALL ... TO hopper_app` | **Sets committed literal password on every re-run** until `0022` clears (`BE-019`) | Idempotent; `organizations` left `SELECT`-only (`BE-018`) |
+| `0009` | `ai_budget_controller_ledger.sql` | `ai_budget_ledgers`, `ai_cost_reservations` + 3 indexes + seed row + `FORCE RLS` | `USING (TRUE)` replaced in `0012` | Idempotent; no global active unique index until `0030` |
+| `0010` | `durable_queue_and_coordination.sql` | 6 queue/coord tables + 9 PL/pgSQL functions | Functions had `PUBLIC:EXECUTE` (**fixed in `0032` / `BE-017`**) | Idempotent; RLS enabled in `0016` |
+| `0011` | `denormalize_workspace_id_and_leaf_rls.sql` | `workspace_id` on 3 leaf tables + 3 indexes + 3 `BEFORE INSERT` triggers + single-hop RLS; `hopper_diagnosis_locks.diagnostic_report_id` + 2 fns | Triggers do not propagate parent `UPDATE` | Idempotent |
+| `0012` | `organization_ai_budget_ledgers.sql` | `organization_ai_budget_settings`, `organization_id` on budget tables, `chk_ai_budget_bounds_v2`, 4 indexes, tenant RLS | Asymmetric `ai_cost_reservations_modify` (`BE-INFO-16`) | Drops `chk_ai_budget_bounds` (forward-only) |
+| `0013` | `github_integration_and_rate_limiting.sql` | `github_api_rate_limits`, `github_integration_audit_events`, `github_publication_attempts`, org/repo metadata cols + 7 indexes + RLS | RLS enabled (not `FORCE`) | Idempotent |
+| `0014` | `ai_gateway_and_circuit_breakers.sql` | `ai_gateway_requests`, `ai_circuit_breakers` + 4 indexes + `SELECT`-only RLS | Blocked `hopper_app` writes (**fixed in `0032` / `BE-018`**) | Idempotent |
+| `0015` | `onboarding_guidance_state.sql` | `user_onboarding_states` + 3 indexes + `get_user_profile_id()` + `FORCE RLS` | `PUBLIC:EXECUTE` (**fixed in `0032`**); requires `auth.uid()` (`BE-018`) | Idempotent |
+| `0016` | `close_anonymous_access_and_cover_infrastructure_tables.sql` | Revoked table/seq/fn grants from `anon`/`authenticated`; RLS + `TO hopper_app` policies on 6 queue tables | Did **not** revoke `PUBLIC` (`BE-017`) | Idempotent; requires `anon`/`authenticated` check guarded |
+| `0017` | `audit_logs_and_telemetry.sql` | `workspace_audit_logs`, `system_telemetry_events` + 5 indexes + `FORCE RLS` + `hopper_prune_operational_records()` | `SECURITY DEFINER` pruner kept `PUBLIC:EXECUTE` (**fixed in `0032` / `BE-017`**) | Idempotent |
+| `0018` | `revoked_sessions_and_security_hardening.sql` | `hopper_revoked_tokens` + index + `FORCE RLS` + extended pruner | Preserved `PUBLIC:EXECUTE` on pruner (**fixed in `0032`**) | Idempotent |
+| `0019` | `feedback_and_security_disclosures.sql` | `is_feedback_admin`/`is_security_reviewer` flags; 10 feedback/security/notification tables + 14 indexes + `FORCE RLS` + `TO hopper_app` | Strong separation; `FOR ALL TO hopper_app` relies on Express guards | Idempotent |
+| `0020` | `auth_identity_linking.sql` | `email`/`email_verified`/`github_user_id`/`auth_provider` on `user_profiles`; `user_auth_identities` + `FORCE RLS` | Safe identity-link schema | Idempotent |
+| `0021` | `extended_operational_retention.sql` | 3 indexes + `hopper_prune_extended_records()` (`SECURITY DEFINER`, `SET search_path = public`) | Properly revoked `PUBLIC`! `idx_hopper_job_dead_letters_created_at` dup dropped in `0032` | Idempotent |
+| `0022` | `runtime_role_credential_hardening.sql` | Clears `hopper_app` password, re-asserts least-priv attrs, adds `hopper_set_runtime_role_password()` (`search_path=''`) | Unguarded `REVOKE ... FROM anon, authenticated, hopper_app` **fails on vanilla PG16** (`BE-019`) | Idempotent once Supabase roles exist |
+| `0023` | `operational_alert_state.sql` | `hopper_alert_state` + index + `FORCE RLS` + `TO hopper_app` | Clean | Idempotent |
+| `0024` | `workspace_sync_states.sql` | `workspace_sync_states` + index + `FORCE RLS` + tenant & `TO hopper_app` policies | Clean | Idempotent |
+| `0025` | `sync_credential_lifecycle.sql` | 5 lifecycle cols + updated status `CHECK` (`reauth_required`) | Clean | Idempotent |
+| `0026` | `remove_payment_columns.sql` | Drops `stripe_customer_id`, `stripe_subscription_id` from `organizations` | **Irreversible destructive drop** (intentional free-product cleanup) | Idempotent (`DROP COLUMN IF EXISTS`) |
+| `0027` | `webhook_delivery_state_machine.sql` | 6 cols + `CHECK` + index + 3 webhook functions | `DROP FUNCTION` + `CREATE` after `0016` reset ACL to `PUBLIC` (**fixed in `0032` / `BE-017`**) | Idempotent |
+| `0028` | `drop_commercial_quota_columns.sql` | Drops `monthly_run_limit`, `runs_used_this_period`, `billing_period_reset_at` | **Irreversible destructive drop** (intentional free-product cleanup) | Idempotent (`DROP COLUMN IF EXISTS`) |
+| `0029` | `queue_lease_and_webhook_budget_hardening.sql` | Hardens `hopper_reap_expired_job_locks` (DLQ write) & `hopper_begin_webhook_delivery` (budget cap) | `DROP FUNCTION` reset ACL to `PUBLIC` (**fixed in `0032` / `BE-017`**); narrow WHERE race (`BE-INFO-14`) | Idempotent |
+| `0030` | `global_budget_ledger_unique.sql` | 2 partial unique indexes preventing duplicate active ledgers | Clean | Idempotent |
+| `0031` | `add_age_attestation.sql` | `user_profiles.age_attested_at TIMESTAMPTZ NULL` | COPPA nullable attestation | Idempotent |
+| `0032` | `database_hardening_and_indexes.sql` | Revokes `PUBLIC`/`anon`/`authenticated` `EXECUTE` + locks default fn privs; adds `ai_gateway_requests`/`ai_circuit_breakers` runtime policies; adds 7 hot indexes; drops 2 dup indexes | Closes **BE-017**, **BE-021**, partial **BE-018** | Forward-only, idempotent (verified 2× on `hopper_db`) |

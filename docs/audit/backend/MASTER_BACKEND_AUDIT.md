@@ -9,9 +9,9 @@
 
 ## Executive Summary
 
-A source-level, execution-path inspection of the Hopper backend uncovered **16 confirmed defects** (**1 Critical**, **3 High**, **8 Medium**, **1 Low/Medium**, **3 Low**) across Phases 01–02 plus **12 deferred/informational items**. All 16 confirmed defects have been remediated with minimal, targeted changes and covered by regression tests (`backend/tests/backend-deep-audit.test.ts` + full existing suite).
+A source-level, execution-path inspection of the Hopper backend uncovered **22 confirmed defects** (**1 Critical**, **6 High**, **10 Medium**, **1 Low/Medium**, **4 Low**) across Phases 01–03 plus **18 deferred/informational items**. **21** confirmed defects are fully remediated and **1** (`BE-018`) is partially mitigated (system telemetry tables fixed; tenant-context RLS wiring tracked as architectural follow-up). All fixes are covered by regression tests (`backend/tests/backend-deep-audit.test.ts`, `backend/tests/rls-coverage.test.ts`, `backend/tests/migrations.test.ts` + full existing suite).
 
-No historical migration files were modified, no schema migrations were needed, and no new npm dependencies were added.
+Historical migration files `0001`–`0031` were left completely untouched; Phase 03 added one forward-only, idempotent migration (`0032_database_hardening_and_indexes.sql`). No new npm dependencies were added.
 
 ---
 
@@ -25,7 +25,7 @@ No historical migration files were modified, no schema migrations were needed, a
 | **Durable Queue & Workers** (`queue/job-store.ts`, `queue/consumer.ts`, `workers/processors/*`) | **PASS** | Fixed **BE-006** (atomic fenced `fail()` & fenced `retry()`). Noted **BE-INFO-08** (Slack processor flakiness overwrite). |
 | **GitHub Integration & Log Pipeline** (`api-client.ts`, `log-fetcher.ts`, `pr-reporter.ts`, `sync-service.ts`, `secret-scrubber.ts`) | **PASS** | Fixed **BE-003**, **BE-007**, **BE-009**, **BE-010**. Noted **BE-INFO-04**, **BE-INFO-06**. |
 | **SSRF & Crypto Controls** (`ssrf-guard.ts`, `credential-crypto.ts`, `session-revocation.ts`) | **CONDITIONAL PASS** | Fixed **BE-009** (IPv6 transition ranges, trailing dots, prod loopback). Deferred **BE-INFO-01** (DNS rebinding pinning via `undici`) & **BE-INFO-05**. |
-| **Database Layer & Migrations** (`db/client.ts`, `db/migrator.ts`, repositories) | **PASS** | Fixed **BE-011** (`ROLLBACK` error masking / broken client release). TLS enforcement & Supabase CA handling verified. Noted **BE-INFO-03**. |
+| **Database Layer & Migrations** (`db/client.ts`, `db/migrator.ts`, repositories, `0001`–`0032`) | **CONDITIONAL PASS** | Fixed **BE-011**, **BE-017** (`PUBLIC:EXECUTE` revoked on all custom functions + default privileges locked), **BE-019** (fail-fast `HOPPER_APP_PASSWORD` check & fail-closed `PASSWORD NULL` on migration failure), **BE-020** (`FOR UPDATE` lock on attachment cap), **BE-021** (7 hot FK/lookup indexes added, 2 duplicate indexes dropped), and **BE-022** (non-finite embedding guard). Partially mitigated **BE-018** (`ai_gateway_requests`/`ai_circuit_breakers` runtime write policies added; tenant-table `withTenantContext` wiring deferred). Documented **BE-INFO-13**–**BE-INFO-18**. |
 | **Feedback, Security Disclosures & Notifications** (`feedback.ts`, `admin-feedback.ts`, `security-reports.ts`, `admin-security-reports.ts`, `notifications.ts`, `attachment-validator.ts`) | **PASS** | Magic-byte binary validation, AES-256-GCM at rest with `503` fail-closed when unconfigured, strict role separation after **BE-001**. Noted **BE-INFO-09**. |
 | **Observability, Telemetry & Core APIs** (`telemetry.ts`, `metrics.ts`, `diagnose.ts`, `failures.ts`, `signatures.ts`, `dashboard.ts`) | **PASS** | Fixed **BE-008** (UUID/URI validation + scrubbing) and **BE-011** (workspace-scoped queue metrics + sanitized `/api/health` errors). |
 

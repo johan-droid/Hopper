@@ -18,8 +18,8 @@ describe('Database Migrations', () => {
     // Advisory lock, per-migration BEGIN/COMMIT (except CONCURRENTLY), runtime-role probe + unlock.
     expect(executed[0]).toBe('SELECT pg_advisory_lock(hashtext($1))');
     expect(executed[executed.length - 1]).toBe('SELECT pg_advisory_unlock(hashtext($1))');
-    expect(executed.filter((sql) => sql === 'BEGIN').length).toBe(30);
-    expect(executed.filter((sql) => sql === 'COMMIT').length).toBe(30);
+    expect(executed.filter((sql) => sql === 'BEGIN').length).toBe(31);
+    expect(executed.filter((sql) => sql === 'COMMIT').length).toBe(31);
 
     const findMigration = (marker: string) => executed.find((sql) => sql.includes(marker)) || '';
     expect(findMigration('hopper_job_queue')).toContain('hopper_claim_jobs');
@@ -61,6 +61,10 @@ describe('Database Migrations', () => {
     expect(findMigration('0029_queue_lease_and_webhook_budget_hardening.sql')).toContain('hopper_begin_webhook_delivery');
     expect(findMigration('0030_global_budget_ledger_unique.sql')).toContain('uq_ai_budget_ledgers_global_active_period');
     expect(findMigration('0031_add_age_attestation.sql')).toContain('age_attested_at');
+    expect(findMigration('0032_database_hardening_and_indexes.sql')).toContain('REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC');
+    expect(findMigration('0032_database_hardening_and_indexes.sql')).toContain('idx_workspace_members_user_id');
+    expect(findMigration('0032_database_hardening_and_indexes.sql')).toContain('ai_gateway_requests_runtime');
+    expect(findMigration('0032_database_hardening_and_indexes.sql')).toContain('DROP INDEX IF EXISTS idx_signatures_repo_hash');
     expect(findMigration('CREATE TABLE IF NOT EXISTS organizations')).toBeTruthy();
     expect(findMigration('CREATE INDEX CONCURRENTLY IF NOT EXISTS')).toContain('USING hnsw (embedding vector_cosine_ops)');
     expect(findMigration('CREATE INDEX CONCURRENTLY IF NOT EXISTS')).toContain('m = 16, ef_construction = 64');
