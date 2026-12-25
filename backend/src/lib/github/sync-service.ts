@@ -390,15 +390,40 @@ export class GitHubSyncService {
     if (!orgLogin) return;
     const accountType = account.type === 'Organization' ? 'Organization' : 'User';
 
-    const org = await this.orgRepo.upsert({
-      githubInstallationId: installation.id,
-      githubAccountLogin: orgLogin,
-      githubAccountType: accountType,
-      plan: 'free',
-      installationStatus: 'active',
-      permissions: installation.permissions || {},
-      repositorySelection: installation.repository_selection || 'all',
-    } as any);
+    let org: Awaited<ReturnType<OrganizationRepository['upsert']>> | null = null;
+    if (
+      typeof this.orgRepo.findByGithubInstallationId === 'function' &&
+      typeof this.orgRepo.findByLogin === 'function' &&
+      typeof this.orgRepo.attachInstallationId === 'function'
+    ) {
+      const existingByInstall = await this.orgRepo.findByGithubInstallationId(installation.id);
+      if (!existingByInstall) {
+        const existingByLogin = await this.orgRepo.findByLogin(orgLogin);
+        if (
+          existingByLogin &&
+          existingByLogin.github_account_type === accountType
+        ) {
+          org = await this.orgRepo.attachInstallationId({
+            id: existingByLogin.id,
+            githubInstallationId: installation.id,
+            permissions: installation.permissions || {},
+            repositorySelection: installation.repository_selection || 'all',
+          });
+        }
+      }
+    }
+
+    if (!org) {
+      org = await this.orgRepo.upsert({
+        githubInstallationId: installation.id,
+        githubAccountLogin: orgLogin,
+        githubAccountType: accountType,
+        plan: 'free',
+        installationStatus: 'active',
+        permissions: installation.permissions || {},
+        repositorySelection: installation.repository_selection || 'all',
+      } as any);
+    }
 
     await this.orgRepo.recordAuditEvent({
       organizationId: org.id,

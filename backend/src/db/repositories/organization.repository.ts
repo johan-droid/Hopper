@@ -31,8 +31,38 @@ export class OrganizationRepository {
 
   async findByLogin(login: string): Promise<Organization | null> {
     const res = await this.db.query<Organization>(
-      'SELECT * FROM organizations WHERE github_account_login = $1 LIMIT 1',
+      'SELECT * FROM organizations WHERE LOWER(github_account_login) = LOWER($1) LIMIT 1',
       [login]
+    );
+    return res.rows[0] || null;
+  }
+
+  /**
+   * Attaches a real GitHub App installation ID to an existing organization row
+   * (e.g. one previously seeded by OAuth user sync using githubUser.id) while
+   * preserving its UUID, workspace_id, and linked repositories.
+   */
+  async attachInstallationId(input: {
+    id: string;
+    githubInstallationId: number;
+    permissions?: Record<string, string>;
+    repositorySelection?: 'all' | 'selected';
+  }): Promise<Organization | null> {
+    const res = await this.db.query<Organization>(
+      `UPDATE organizations
+       SET github_installation_id = $2,
+           installation_status = 'active',
+           permissions = COALESCE($3::jsonb, permissions),
+           repository_selection = COALESCE($4, repository_selection),
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [
+        input.id,
+        input.githubInstallationId,
+        input.permissions ? JSON.stringify(input.permissions) : null,
+        input.repositorySelection ?? null,
+      ]
     );
     return res.rows[0] || null;
   }

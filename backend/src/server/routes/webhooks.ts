@@ -28,6 +28,7 @@ import {
   failWebhookDelivery,
 } from '../../queue/coordination.js';
 import { enqueueWorkflowJob } from '../../queue/ci-queue.js';
+import { scheduleImmediateDrain } from '../../queue/consumer.js';
 import { WorkflowJobEventData } from '../../queue/types.js';
 import { processWorkflowJob } from '../../workers/processors/workflow-job.processor.js';
 import { GitHubSyncService } from '../../lib/github/sync-service.js';
@@ -412,6 +413,7 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
     }
 
     await completeDelivery();
+    scheduleImmediateDrain('github-webhook');
 
     return res.status(202).json({
       status: enqueued.duplicate ? 'already_queued' : 'queued',

@@ -375,4 +375,56 @@ describe('GitHub Sync Credential Lifecycle & Durable Async Retry', () => {
     expect(await syncRepo.hasStagedCredential(ownerWorkspaceId)).toBe(false);
     void drainQueue;
   });
+
+  it('handleInstallationCreated attaches real app installationId to existing OAuth-seeded org and preserves workspace & repos', async () => {
+    const orgRepo = new OrganizationRepository();
+    const repoRepo = new RepositoryRepository();
+    const uniqueSuffix = Date.now();
+    const login = `install-attach-${uniqueSuffix}`;
+    const oauthUserId = Math.floor(Math.random() * 900000 + 7000000);
+    const appInstallationId = oauthUserId + 5000000;
+    const githubRepoId = oauthUserId + 9000000;
+
+    // 1. Simulate OAuth sync seeding an org with githubUser.id as installation_id
+    const seededOrg = await orgRepo.upsert({
+      githubInstallationId: oauthUserId,
+      githubAccountLogin: login,
+      githubAccountType: 'User',
+      plan: 'free',
+      workspaceId: ownerWorkspaceId,
+    });
+    const seededRepo = await repoRepo.upsert({
+      orgId: seededOrg.id,
+      githubRepoId,
+      fullName: `${login}/sample-app`,
+      defaultBranch: 'main',
+      workspaceId: ownerWorkspaceId,
+      isActive: true,
+    });
+
+    // 2. Simulate GitHub App installation.created arriving afterward
+    const syncSvc = new GitHubSyncService(orgRepo, repoRepo, workspaceRepo, profileRepo);
+    await syncSvc.handleInstallationCreated({
+      installation: {
+        id: appInstallationId,
+        account: { login, type: 'User' },
+        repository_selection: 'all',
+        permissions: { actions: 'read', pull_requests: 'write' },
+      },
+      repositories: [{ id: githubRepoId, full_name: `${login}/sample-app`, private: false }],
+      sender: { login },
+    });
+
+    // 3. Verify the same org UUID & workspace_id now resolve via the real appInstallationId
+    const resolvedByInstall = await orgRepo.findByGithubInstallationId(appInstallationId);
+    expect(resolvedByInstall).not.toBeNull();
+    expect(resolvedByInstall!.id).toBe(seededOrg.id);
+    expect(resolvedByInstall!.workspace_id).toBe(ownerWorkspaceId);
+
+    const resolvedRepo = await repoRepo.findByGithubRepoId(githubRepoId);
+    expect(resolvedRepo).not.toBeNull();
+    expect(resolvedRepo!.org_id).toBe(resolvedByInstall!.id);
+    expect(resolvedRepo!.workspace_id).toBe(ownerWorkspaceId);
+    expect(seededRepo.id).toBe(resolvedRepo!.id);
+  });
 });
