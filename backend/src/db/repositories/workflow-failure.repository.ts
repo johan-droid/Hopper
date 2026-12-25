@@ -120,11 +120,53 @@ export class WorkflowFailureRepository {
     return res.rows;
   }
 
-  async listByRepoId(repoId: string, limit = 20): Promise<WorkflowFailure[]> {
+  async listByRepoId(repoId: string, limit = 20, offset = 0): Promise<WorkflowFailure[]> {
+    const safeLimit = Math.max(1, Math.min(limit, 200));
+    const safeOffset = Math.max(0, offset);
     const res = await this.db.query<WorkflowFailure>(
-      'SELECT * FROM workflow_failures WHERE repo_id = $1 ORDER BY failed_at DESC LIMIT $2',
-      [repoId, limit]
+      'SELECT * FROM workflow_failures WHERE repo_id = $1 ORDER BY failed_at DESC LIMIT $2 OFFSET $3',
+      [repoId, safeLimit, safeOffset]
     );
     return res.rows;
+  }
+
+  async countByRepoId(repoId: string): Promise<number> {
+    const res = await this.db.query<{ total: string }>(
+      'SELECT COUNT(*)::text AS total FROM workflow_failures WHERE repo_id = $1',
+      [repoId]
+    );
+    return Number(res.rows[0]?.total || 0);
+  }
+
+  async listByWorkspaceId(
+    workspaceId: string,
+    limit = 100,
+    offset = 0
+  ): Promise<Array<WorkflowFailure & { repo_full_name: string }>> {
+    const safeLimit = Math.max(1, Math.min(limit, 200));
+    const safeOffset = Math.max(0, offset);
+    const res = await this.db.query<WorkflowFailure & { repo_full_name: string }>(
+      `SELECT wf.*, r.full_name AS repo_full_name
+       FROM workflow_failures wf
+       JOIN repositories r ON wf.repo_id = r.id
+       LEFT JOIN organizations o ON r.org_id = o.id
+       WHERE COALESCE(r.workspace_id, o.workspace_id) = $1
+       ORDER BY wf.failed_at DESC
+       LIMIT $2 OFFSET $3`,
+      [workspaceId, safeLimit, safeOffset]
+    );
+    return res.rows;
+  }
+
+  async countByWorkspaceId(workspaceId: string): Promise<number> {
+    const res = await this.db.query<{ total: string }>(
+      `SELECT COUNT(*)::text AS total
+       FROM workflow_failures wf
+       JOIN repositories r ON wf.repo_id = r.id
+       LEFT JOIN organizations o ON r.org_id = o.id
+       WHERE COALESCE(r.workspace_id, o.workspace_id) = $1`,
+      [workspaceId]
+    );
+    return Number(res.rows[0]?.total || 0);
   }
 }

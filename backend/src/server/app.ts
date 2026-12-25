@@ -23,6 +23,9 @@ import { DiagnosticReportRepository } from '../db/repositories/diagnostic-report
 import { WorkspaceRepository } from '../db/repositories/workspace.repository.js';
 import { UserProfileRepository } from '../db/repositories/user-profile.repository.js';
 import { securityHeadersMiddleware } from './middleware/security.js';
+import { compressionMiddleware } from './middleware/compression.js';
+import { tracingMiddleware, getTraceContext } from './middleware/tracing.js';
+import { apiTimeoutMiddleware } from './middleware/request-timeout.js';
 import {
   sanitizePrototypeMiddleware,
   csrfOriginProtectionMiddleware,
@@ -229,6 +232,8 @@ export function createApp(options: CreateAppOptions = {}) {
   }
 
   app.use(securityHeadersMiddleware);
+  app.use(tracingMiddleware);
+  app.use(compressionMiddleware());
 
   // CORS: strict allowlist in production, localhost-friendly elsewhere.
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -263,9 +268,9 @@ export function createApp(options: CreateAppOptions = {}) {
       );
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Content-Type, Authorization, X-Requested-With, Accept, x-hopper-org, x-workspace-id, x-request-id, x-github-event, x-github-delivery, x-hub-signature-256'
+        'Content-Type, Authorization, X-Requested-With, Accept, traceparent, x-hopper-org, x-workspace-id, x-request-id, x-github-event, x-github-delivery, x-hub-signature-256'
       );
-      res.setHeader('Access-Control-Expose-Headers', 'x-request-id');
+      res.setHeader('Access-Control-Expose-Headers', 'x-request-id, traceparent');
       if (req.method === 'OPTIONS') {
         res.setHeader('Access-Control-Max-Age', '600');
       }
@@ -283,6 +288,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use((req: Request, res: Response, next: NextFunction) => {
     incrementInFlight(1);
     const startedAt = process.hrtime.bigint();
+    const trace = getTraceContext(req);
     let finalized = false;
     const finalize = () => {
       if (finalized) return;
@@ -297,6 +303,9 @@ export function createApp(options: CreateAppOptions = {}) {
             level,
             event: 'http_request',
             requestId: res.getHeader('x-request-id') ?? null,
+            traceId: trace?.traceId ?? null,
+            spanId: trace?.spanId ?? null,
+            parentSpanId: trace?.parentSpanId ?? null,
             method: req.method,
             path: req.path,
             status: res.statusCode,
@@ -309,6 +318,8 @@ export function createApp(options: CreateAppOptions = {}) {
     res.on('close', finalize);
     next();
   });
+
+  app.use(apiTimeoutMiddleware());
 
   // Bounded request bodies; the raw buffer is retained for HMAC verification.
   // Attachment upload endpoints apply their own auth-gated 3 MB parser so 2 MB base64 images are accepted cleanly.
@@ -470,7 +481,7 @@ export function createApp(options: CreateAppOptions = {}) {
   );
   app.use(
     '/api/workspaces',
-    createWorkspaceRouter(workspaceRepo, userProfileRepo, orgRepo, repoRepo)
+    createWorkspaceRouter(workspaceRepo, userProfileRepo, orgRepo, repoRepo, workflowFailureRepo)
   );
   app.use('/api/user', createUserRouter(userProfileRepo, workspaceRepo));
   app.use('/api/onboarding', createOnboardingRouter(onboardingRepo, userProfileRepo, workspaceRepo));

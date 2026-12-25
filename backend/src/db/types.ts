@@ -47,6 +47,7 @@ export interface Repository {
   is_archived?: boolean;
   last_synced_at?: Date | null;
   created_at: Date;
+  failure_count?: number;
 }
 
 export interface FailureSignature {

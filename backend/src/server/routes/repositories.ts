@@ -13,6 +13,7 @@ import { OrganizationRepository } from '../../db/repositories/organization.repos
 import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../middleware/error-handler.js';
 import { canAccessOrganization, canAccessRepository, UUID_REGEX } from '../middleware/tenant-access.js';
+import { buildPaginationMeta, parsePaginationQuery } from '../middleware/pagination.js';
 import { recordWorkspaceAudit } from '../../lib/telemetry/event-recorder.js';
 import { scrubSecrets } from '../../lib/parser/secret-scrubber.js';
 
@@ -38,6 +39,7 @@ export function createRepositoriesRouter(
       const rawOrgId = typeof req.query.orgId === 'string' ? req.query.orgId.trim() : '';
       const workspaceId = rawWorkspaceId || undefined;
       const orgId = rawOrgId || undefined;
+      const pagination = parsePaginationQuery(req.query as Record<string, unknown>, 100, 200);
 
       if (workspaceId) {
         if (!UUID_REGEX.test(workspaceId)) {
@@ -54,8 +56,19 @@ export function createRepositoriesRouter(
             throw ApiError.forbidden('You do not have access to this workspace');
           }
         }
-        const repos = await repoRepo.listByWorkspaceId(workspaceId);
-        return res.json({ success: true, count: repos.length, repositories: repos });
+        const pageOpts = pagination.requested
+          ? { limit: pagination.limit, offset: pagination.offset }
+          : undefined;
+        const [repos, total] = await Promise.all([
+          repoRepo.listByWorkspaceId(workspaceId, pageOpts),
+          pagination.requested ? repoRepo.countByWorkspaceId(workspaceId) : Promise.resolve(0),
+        ]);
+        return res.json({
+          success: true,
+          count: repos.length,
+          repositories: repos,
+          ...(pagination.requested ? { pagination: buildPaginationMeta(pagination, total) } : {}),
+        });
       }
 
       if (orgId) {
@@ -72,25 +85,36 @@ export function createRepositoriesRouter(
         if (!hasOrgAccess) {
           throw ApiError.forbidden('You do not have access to this organization');
         }
-        const repos = await repoRepo.listByOrgId(orgId);
-        return res.json({ success: true, count: repos.length, repositories: repos });
+        const pageOpts = pagination.requested
+          ? { limit: pagination.limit, offset: pagination.offset }
+          : undefined;
+        const [repos, total] = await Promise.all([
+          repoRepo.listByOrgId(orgId, pageOpts),
+          pagination.requested ? repoRepo.countByOrgId(orgId) : Promise.resolve(0),
+        ]);
+        return res.json({
+          success: true,
+          count: repos.length,
+          repositories: repos,
+          ...(pagination.requested ? { pagination: buildPaginationMeta(pagination, total) } : {}),
+        });
       }
 
-      // Default: List repositories across all workspaces the user has access to
+      // Default: List repositories across all accessible workspaces in a single SQL query (zero N+1)
       if (req.userProfileId) {
-        const userWorkspaces = await workspaceRepo.listByUserId(req.userProfileId);
-        const allRepos: any[] = [];
-        const seenRepoIds = new Set<string>();
-        for (const ws of userWorkspaces) {
-          const wsRepos = await repoRepo.listByWorkspaceId(ws.id);
-          for (const r of wsRepos) {
-            if (!seenRepoIds.has(r.id)) {
-              seenRepoIds.add(r.id);
-              allRepos.push(r);
-            }
-          }
-        }
-        return res.json({ success: true, count: allRepos.length, repositories: allRepos });
+        const pageOpts = pagination.requested
+          ? { limit: pagination.limit, offset: pagination.offset }
+          : undefined;
+        const [repos, total] = await Promise.all([
+          repoRepo.listByUserId(req.userProfileId, pageOpts),
+          pagination.requested ? repoRepo.countByUserId(req.userProfileId) : Promise.resolve(0),
+        ]);
+        return res.json({
+          success: true,
+          count: repos.length,
+          repositories: repos,
+          ...(pagination.requested ? { pagination: buildPaginationMeta(pagination, total) } : {}),
+        });
       }
 
       return res.json({ success: true, count: 0, repositories: [] });
@@ -190,8 +214,11 @@ export function createRepositoriesRouter(
         throw ApiError.forbidden('You do not have access to this repository');
       }
 
-      // Get failures for this repository
-      const failures = await workflowFailureRepo.listByRepoId(repoId, 100);
+      const pagination = parsePaginationQuery(req.query as Record<string, unknown>, 100, 200);
+      const [failures, total] = await Promise.all([
+        workflowFailureRepo.listByRepoId(repoId, pagination.limit, pagination.offset),
+        pagination.requested ? workflowFailureRepo.countByRepoId(repoId) : Promise.resolve(0),
+      ]);
 
       res.json({
         repoId,
@@ -212,6 +239,7 @@ export function createRepositoriesRouter(
           failedAt: failure.failed_at,
           sanitizedLogSnippet: scrubSecrets(failure.sanitized_log_snippet || ''),
         })),
+        ...(pagination.requested ? { pagination: buildPaginationMeta(pagination, total) } : {}),
       });
     } catch (err) {
       next(err);

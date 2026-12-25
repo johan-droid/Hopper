@@ -236,6 +236,7 @@ export const RepositorySchema = z.object({
   default_branch: z.string(),
   is_active: z.boolean(),
   created_at: z.string().optional(),
+  failure_count: z.number().int().nonnegative().optional(),
 });
 export type Repository = z.infer<typeof RepositorySchema>;
 

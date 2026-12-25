@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { parseEnumParam, parsePositivePage, patchSearchParams } from '../../lib/url-state';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useDiagnosisHistoryQuery } from '../../api/hooks';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import {
@@ -38,6 +39,21 @@ const DiagnosesPage: React.FC = () => {
   const diagnoses = diagnosesQuery.data?.diagnoses ?? [];
 
   const query = searchParams.get('q') ?? '';
+  const [searchDraft, setSearchDraft] = useState(query);
+  const debouncedSearch = useDebouncedValue(searchDraft);
+
+  useEffect(() => {
+    setSearchDraft(query);
+  }, [query]);
+
+  useEffect(() => {
+    if (debouncedSearch === query) return;
+    setSearchParams(
+      patchSearchParams(searchParams, { q: debouncedSearch, page: 1 }, DIAGNOSES_URL_DEFAULTS),
+      { replace: true }
+    );
+  }, [debouncedSearch, query, searchParams, setSearchParams]);
+
   const category = searchParams.get('category') || 'all';
   const range = parseEnumParam(searchParams.get('range'), TIME_RANGES, 'all') as TimeRange;
   const page = parsePositivePage(searchParams.get('page'));
@@ -102,13 +118,8 @@ const DiagnosesPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-4 py-3">
             <SearchInput
               id="diagnosis-search"
-              value={query}
-              onChange={(event) => {
-                setSearchParams(
-                  patchSearchParams(searchParams, { q: event.target.value, page: 1 }, DIAGNOSES_URL_DEFAULTS),
-                  { replace: true }
-                );
-              }}
+              value={searchDraft}
+              onChange={(event) => setSearchDraft(event.target.value)}
               placeholder="Search repository, job, commit or root cause"
               aria-label="Search diagnoses"
               className="min-w-[220px] flex-1"

@@ -260,6 +260,10 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
               <img
                 src={user.avatar_url || user.avatarUrl}
                 alt={user.login || 'User'}
+                width={20}
+                height={20}
+                loading="lazy"
+                decoding="async"
                 className="h-5 w-5 rounded-full object-cover"
               />
             ) : (

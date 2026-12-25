@@ -12,6 +12,7 @@ import { UserProfileRepository } from '../../db/repositories/user-profile.reposi
 import { OrganizationRepository } from '../../db/repositories/organization.repository.js';
 import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../middleware/error-handler.js';
+import { buildPaginationMeta, parsePaginationQuery } from '../middleware/pagination.js';
 import { UUID_REGEX } from '../middleware/tenant-access.js';
 import { scrubSecrets } from '../../lib/parser/secret-scrubber.js';
 import { checkTenantRateLimit } from '../../queue/coordination.js';
@@ -51,7 +52,11 @@ export function createDiagnoseRouter(
         }
       }
 
-      const rawDiagnoses = await diagnosticReportRepo.listRecentForWorkspace(workspaceId, 50);
+      const pagination = parsePaginationQuery(req.query as Record<string, unknown>, 50, 200);
+      const [rawDiagnoses, total] = await Promise.all([
+        diagnosticReportRepo.listRecentForWorkspace(workspaceId, pagination.limit, pagination.offset),
+        pagination.requested ? diagnosticReportRepo.countForWorkspace(workspaceId) : Promise.resolve(0),
+      ]);
 
       return res.json({
         success: true,
@@ -78,6 +83,7 @@ export function createDiagnoseRouter(
           completionTokens: d.completion_tokens,
           createdAt: d.created_at,
         })),
+        ...(pagination.requested ? { pagination: buildPaginationMeta(pagination, total) } : {}),
       });
     } catch (err) {
       next(err);

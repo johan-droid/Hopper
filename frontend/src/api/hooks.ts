@@ -5,6 +5,7 @@ import {
   FeedbackCategory,
   FeedbackPriority,
   FeedbackStatus,
+  NotificationsListResponse,
   SecurityCategory,
   SecurityReportStatus,
   SecuritySeverity,
@@ -406,6 +407,85 @@ export function useNotificationsQuery(enabled = true) {
     enabled,
     staleTime: 15_000,
     retry: false,
+  });
+}
+
+export function applyOptimisticMarkRead(
+  current: NotificationsListResponse | undefined,
+  id: string,
+  nowIso = new Date().toISOString()
+): NotificationsListResponse | undefined {
+  if (!current) return current;
+  const target = current.notifications.find((n) => n.id === id);
+  const wasUnread = Boolean(target && !target.is_read);
+  return {
+    ...current,
+    unreadCount: wasUnread ? Math.max(0, current.unreadCount - 1) : current.unreadCount,
+    notifications: current.notifications.map((n) =>
+      n.id === id ? { ...n, is_read: true, read_at: n.read_at ?? nowIso } : n
+    ),
+  };
+}
+
+export function applyOptimisticMarkAllRead(
+  current: NotificationsListResponse | undefined,
+  nowIso = new Date().toISOString()
+): NotificationsListResponse | undefined {
+  if (!current) return current;
+  return {
+    ...current,
+    unreadCount: 0,
+    notifications: current.notifications.map((n) =>
+      n.is_read ? n : { ...n, is_read: true, read_at: n.read_at ?? nowIso }
+    ),
+  };
+}
+
+export function useMarkNotificationReadMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.markNotificationRead(id),
+    onMutate: async (id: string) => {
+      await qc.cancelQueries({ queryKey: queryKeys.notifications });
+      const previous = qc.getQueryData<NotificationsListResponse>(queryKeys.notifications);
+      const next = applyOptimisticMarkRead(previous, id);
+      if (next) {
+        qc.setQueryData<NotificationsListResponse>(queryKeys.notifications, next);
+      }
+      return { previous };
+    },
+    onError: (_err, _id, context) => {
+      if (context?.previous) {
+        qc.setQueryData(queryKeys.notifications, context.previous);
+      }
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.notifications });
+    },
+  });
+}
+
+export function useMarkAllNotificationsReadMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.markAllNotificationsRead(),
+    onMutate: async () => {
+      await qc.cancelQueries({ queryKey: queryKeys.notifications });
+      const previous = qc.getQueryData<NotificationsListResponse>(queryKeys.notifications);
+      const next = applyOptimisticMarkAllRead(previous);
+      if (next) {
+        qc.setQueryData<NotificationsListResponse>(queryKeys.notifications, next);
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        qc.setQueryData(queryKeys.notifications, context.previous);
+      }
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.notifications });
+    },
   });
 }
 

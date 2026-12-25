@@ -32,6 +32,7 @@ import type {
 } from '../../api/schema';
 import { ROUTES } from '../../lib/routes';
 import { cn } from '../../lib/cn';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { PriorityBadge, StatusBadge, formatBytes, formatLabel } from './FeedbackStatusBadge';
 
 export const FeedbackAdminPage: React.FC = () => {
@@ -95,9 +96,12 @@ export const FeedbackAdminPage: React.FC = () => {
     }
   }, [capabilitiesQuery.data, isFeedbackAdmin, isSecurityReviewer]);
 
+  const debouncedSearch = useDebouncedValue(search);
+  const debouncedSecSearch = useDebouncedValue(secSearch);
+
   const inboxQuery = useAdminFeedbackInboxQuery(
     {
-      search: search.trim() || undefined,
+      search: debouncedSearch.trim() || undefined,
       category: category !== 'all' ? (category as FeedbackCategory) : undefined,
       status: status !== 'all' ? (status as FeedbackStatus) : undefined,
       priority: priority !== 'all' ? (priority as FeedbackPriority) : undefined,
@@ -117,7 +121,7 @@ export const FeedbackAdminPage: React.FC = () => {
 
   const secInboxQuery = useAdminSecurityInboxQuery(
     {
-      search: secSearch.trim() || undefined,
+      search: debouncedSecSearch.trim() || undefined,
       status: secStatus !== 'all' ? (secStatus as SecurityReportStatus) : undefined,
       severity: secSeverity !== 'all' ? (secSeverity as SecuritySeverity) : undefined,
       limit: 30,

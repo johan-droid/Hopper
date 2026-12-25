@@ -25,6 +25,7 @@ import { SlidingPillGroup } from '../../components/ui/MotionPrimitives';
 import { bucketByDay } from '../../lib/filters';
 import { flakinessLabel, formatDuration, formatNumber, formatRelativeTime, shortSha } from '../../lib/format';
 import { parseEnumParam, patchSearchParams } from '../../lib/url-state';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { ROUTES } from '../../lib/routes';
 import { describeApiFailure } from '../../lib/api-errors';
 import {
@@ -89,6 +90,7 @@ const OverviewPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'all' | 'failed' | 'passed'>('all');
   const [flakyOnly, setFlakyOnly] = useState(false);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search);
 
   const repositoriesQuery = useRepositoriesQuery(workspaceId);
   const repositories = repositoriesQuery.data?.repositories ?? [];
@@ -240,7 +242,7 @@ const OverviewPage: React.FC = () => {
   }, [repositories, failures]);
 
   const filteredRows = useMemo(() => {
-    const needle = search.trim().toLowerCase();
+    const needle = debouncedSearch.trim().toLowerCase();
     return triageRows.filter((row) => {
       if (repoFilter !== 'all' && row.repoFullName !== repoFilter) return false;
       const passed = row.exitCode === 0;
@@ -265,7 +267,7 @@ const OverviewPage: React.FC = () => {
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(needle));
     });
-  }, [triageRows, repoFilter, statusFilter, flakyOnly, search]);
+  }, [triageRows, repoFilter, statusFilter, flakyOnly, debouncedSearch]);
 
   const hasActiveFilters = repoFilter !== 'all' || statusFilter !== 'all' || flakyOnly || search.trim() !== '';
   const clearFilters = () => {

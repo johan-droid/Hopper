@@ -1,33 +1,31 @@
 import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
 import { Bell, CheckCheck } from 'lucide-react';
 import { IconButton } from '../../components/ui/primitives';
 import { MotionDropdown } from '../../components/ui/motion';
-import { api } from '../../api/client';
-import { queryKeys, useNotificationsQuery } from '../../api/hooks';
+import {
+  useMarkAllNotificationsReadMutation,
+  useMarkNotificationReadMutation,
+  useNotificationsQuery,
+} from '../../api/hooks';
 import { cn } from '../../lib/cn';
 
 export const NotificationsMenu: React.FC<{ enabled: boolean }> = ({ enabled }) => {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
-  const qc = useQueryClient();
 
   const notificationsQuery = useNotificationsQuery(enabled);
+  const markReadMutation = useMarkNotificationReadMutation();
+  const markAllReadMutation = useMarkAllNotificationsReadMutation();
   const unreadCount = notificationsQuery.data?.unreadCount ?? 0;
   const items = notificationsQuery.data?.notifications ?? [];
 
   if (!enabled) return null;
 
-  const handleMarkOne = async (id: string, linkRoute?: string | null, isRead?: boolean) => {
-    try {
-      if (!isRead) {
-        await api.markNotificationRead(id);
-        await qc.invalidateQueries({ queryKey: queryKeys.notifications });
-      }
-    } catch {
-      // Non-fatal
+  const handleMarkOne = (id: string, linkRoute?: string | null, isRead?: boolean) => {
+    if (!isRead) {
+      markReadMutation.mutate(id);
     }
     setOpen(false);
     if (linkRoute) {
@@ -35,13 +33,8 @@ export const NotificationsMenu: React.FC<{ enabled: boolean }> = ({ enabled }) =
     }
   };
 
-  const handleMarkAll = async () => {
-    try {
-      await api.markAllNotificationsRead();
-      await qc.invalidateQueries({ queryKey: queryKeys.notifications });
-    } catch {
-      // Non-fatal
-    }
+  const handleMarkAll = () => {
+    markAllReadMutation.mutate();
   };
 
   return (

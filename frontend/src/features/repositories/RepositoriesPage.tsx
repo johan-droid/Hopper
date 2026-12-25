@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { parseEnumParam, parsePositivePage, patchSearchParams } from '../../lib/url-state';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useOnboarding } from '../onboarding/OnboardingProvider';
@@ -52,6 +53,21 @@ const RepositoriesPage: React.FC = () => {
   const repositories = repositoriesQuery.data?.repositories ?? [];
 
   const query = searchParams.get('q') ?? '';
+  const [searchDraft, setSearchDraft] = useState(query);
+  const debouncedSearch = useDebouncedValue(searchDraft);
+
+  useEffect(() => {
+    setSearchDraft(query);
+  }, [query]);
+
+  useEffect(() => {
+    if (debouncedSearch === query) return;
+    setSearchParams(
+      patchSearchParams(searchParams, { q: debouncedSearch, page: 1 }, REPO_URL_DEFAULTS),
+      { replace: true }
+    );
+  }, [debouncedSearch, query, searchParams, setSearchParams]);
+
   const sort: SortState = {
     key: parseEnumParam(searchParams.get('sort'), SORT_KEYS, 'name'),
     dir: parseEnumParam(searchParams.get('dir'), SORT_DIRS, 'asc'),
@@ -199,18 +215,27 @@ const RepositoriesPage: React.FC = () => {
   const totalPages = pageCount(sorted.length, PAGE_SIZE);
   const visible = paginate(sorted, Math.min(page, totalPages), PAGE_SIZE);
 
+  const reposNeedingFailureFetch = visible.filter((repository) => typeof repository.failure_count !== 'number');
   const failureQueries = useQueries({
-    queries: visible.map((repository) => ({
+    queries: reposNeedingFailureFetch.map((repository) => ({
       queryKey: queryKeys.repoFailures(repository.id),
       queryFn: () => api.getRepositoryFailures(repository.id),
       staleTime: 30_000,
       retry: 1,
     })),
   });
-  const failureCountById = new Map(
-    visible.map((repository, index) => [
+  const fetchedFailureCountById = new Map(
+    reposNeedingFailureFetch.map((repository, index) => [
       repository.id,
       failureQueries[index]?.data?.failures.length ?? null,
+    ])
+  );
+  const failureCountById = new Map(
+    visible.map((repository) => [
+      repository.id,
+      typeof repository.failure_count === 'number'
+        ? repository.failure_count
+        : fetchedFailureCountById.get(repository.id) ?? null,
     ])
   );
 
@@ -354,13 +379,8 @@ const RepositoriesPage: React.FC = () => {
           }
           actions={
             <SearchInput
-              value={query}
-              onChange={(event) => {
-                setSearchParams(
-                  patchSearchParams(searchParams, { q: event.target.value, page: 1 }, REPO_URL_DEFAULTS),
-                  { replace: true }
-                );
-              }}
+              value={searchDraft}
+              onChange={(event) => setSearchDraft(event.target.value)}
               placeholder="Search owner or repository"
               aria-label="Filter repositories"
               className="w-full sm:w-64"

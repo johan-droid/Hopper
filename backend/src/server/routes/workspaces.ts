@@ -9,10 +9,13 @@ import {
 import { UserProfileRepository } from '../../db/repositories/user-profile.repository.js';
 import { OrganizationRepository } from '../../db/repositories/organization.repository.js';
 import { RepositoryRepository } from '../../db/repositories/repository.repository.js';
+import { WorkflowFailureRepository } from '../../db/repositories/workflow-failure.repository.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requireWorkspaceRole } from '../middleware/rbac.js';
 import { UUID_REGEX } from '../middleware/tenant-access.js';
 import { ApiError } from '../middleware/error-handler.js';
+import { buildPaginationMeta, parsePaginationQuery } from '../middleware/pagination.js';
+import { scrubSecrets } from '../../lib/parser/secret-scrubber.js';
 import { UserRole } from '../../db/types.js';
 import { recordWorkspaceAudit } from '../../lib/telemetry/event-recorder.js';
 
@@ -56,7 +59,8 @@ export function createWorkspaceRouter(
   workspaceRepo: WorkspaceRepository = new WorkspaceRepository(),
   userProfileRepo: UserProfileRepository = new UserProfileRepository(),
   orgRepo: OrganizationRepository = new OrganizationRepository(),
-  repoRepo: RepositoryRepository = new RepositoryRepository()
+  repoRepo: RepositoryRepository = new RepositoryRepository(),
+  workflowFailureRepo: WorkflowFailureRepository = new WorkflowFailureRepository()
 ): Router {
   const router = Router();
   const auth = requireAuth(userProfileRepo);
@@ -521,6 +525,60 @@ export function createWorkspaceRouter(
 
       const repos = await repoRepo.listByWorkspaceId(id);
       res.json({ success: true, count: repos.length, repositories: repos });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Batched, paginated workflow failure feed scoped to this workspace (eliminates per-repo N+1 requests)
+  router.get('/:id/failures', auth, async (req: Request, res: Response, next) => {
+    try {
+      const id = req.params.id as string;
+      const workspace = await workspaceRepo.findById(id);
+      if (!workspace) {
+        throw ApiError.notFound(`Workspace with ID ${id} not found`);
+      }
+
+      if (!workspace.is_public) {
+        if (!req.userProfileId) {
+          throw ApiError.forbidden('You do not have access to this workspace');
+        }
+        const role = await workspaceRepo.getUserRoleInWorkspace(id, req.userProfileId);
+        if (!role && workspace.owner_id !== req.userProfileId) {
+          throw ApiError.forbidden('You do not have access to this workspace');
+        }
+      }
+
+      const pagination = parsePaginationQuery(req.query as Record<string, unknown>, 100, 200);
+      const [rows, total] = await Promise.all([
+        workflowFailureRepo.listByWorkspaceId(id, pagination.limit, pagination.offset),
+        workflowFailureRepo.countByWorkspaceId(id),
+      ]);
+
+      res.json({
+        success: true,
+        workspaceId: id,
+        count: rows.length,
+        failures: rows.map((failure) => ({
+          id: failure.id,
+          repoId: failure.repo_id,
+          repoFullName: failure.repo_full_name,
+          githubRunId: failure.github_run_id,
+          githubJobId: failure.github_job_id,
+          workflowName: failure.workflow_name,
+          jobName: failure.job_name,
+          failedStepName: failure.failed_step_name,
+          commitSha: failure.commit_sha,
+          branch: failure.branch,
+          prNumber: failure.pr_number,
+          actorLogin: failure.actor_login,
+          exitCode: failure.exit_code,
+          durationMs: failure.duration_ms,
+          failedAt: failure.failed_at,
+          sanitizedLogSnippet: scrubSecrets(failure.sanitized_log_snippet || ''),
+        })),
+        pagination: buildPaginationMeta(pagination, total),
+      });
     } catch (err) {
       next(err);
     }

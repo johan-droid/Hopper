@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { parseEnumParam, parsePositivePage, patchSearchParams } from '../../lib/url-state';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { useOnboarding } from '../onboarding/OnboardingProvider';
 import { GUIDANCE_IDS } from '../onboarding/tourDefinitions';
@@ -64,11 +65,25 @@ const ActivityPage: React.FC = () => {
   }, [diagnosesQuery.data]);
 
   const query = searchParams.get('q') ?? '';
+  const [searchDraft, setSearchDraft] = useState(query);
+  const debouncedSearch = useDebouncedValue(searchDraft);
   const range = parseEnumParam(searchParams.get('range'), TIME_RANGES, '30d') as TimeRange;
   const status = parseEnumParam(searchParams.get('status'), STATUS_FILTERS, 'all');
   const page = parsePositivePage(searchParams.get('page'));
   const [selected, setSelected] = useState<WorkflowFailure | null>(null);
   const { recordMilestone } = useOnboarding();
+
+  useEffect(() => {
+    setSearchDraft(query);
+  }, [query]);
+
+  useEffect(() => {
+    if (debouncedSearch === query) return;
+    setSearchParams(
+      patchSearchParams(searchParams, { q: debouncedSearch, page: 1 }, ACTIVITY_URL_DEFAULTS),
+      { replace: true }
+    );
+  }, [debouncedSearch, query, searchParams, setSearchParams]);
 
   const prevWorkspaceRef = useRef(workspaceId);
   useEffect(() => {
@@ -239,13 +254,8 @@ const ActivityPage: React.FC = () => {
           </SlidingPillGroup>
           <SearchInput
             id="activity-search"
-            value={query}
-            onChange={(event) => {
-              setSearchParams(
-                patchSearchParams(searchParams, { q: event.target.value, page: 1 }, ACTIVITY_URL_DEFAULTS),
-                { replace: true }
-              );
-            }}
+            value={searchDraft}
+            onChange={(event) => setSearchDraft(event.target.value)}
             placeholder="Search by commit, branch, workflow, job, actor or PR number"
             aria-label="Search activity"
             className="min-w-[200px] flex-1"

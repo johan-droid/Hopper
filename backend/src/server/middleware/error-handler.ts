@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { scrubSecrets } from '../../lib/parser/secret-scrubber.js';
+import { getTraceContext } from './tracing.js';
 
 export class ApiError extends Error {
   public statusCode: number;
@@ -88,9 +89,13 @@ export function errorHandlerMiddleware(
       ? rawHeaderId
       : undefined;
   const requestId = (res.getHeader('x-request-id') as string) || safeHeaderId || 'unknown';
+  const traceId = getTraceContext(req)?.traceId ?? null;
 
   if (statusCode >= 500) {
-    console.error(`[Hopper Error] [${requestId}] ${req.method} ${req.path}:`, scrubSecrets(String(err?.stack || err?.message || err)));
+    console.error(
+      `[Hopper Error] [${requestId}${traceId ? ` trace=${traceId}` : ''}] ${req.method} ${req.path}:`,
+      scrubSecrets(String(err?.stack || err?.message || err))
+    );
   }
 
   let safeDetails: unknown;

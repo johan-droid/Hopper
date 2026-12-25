@@ -99,8 +99,11 @@ export class DiagnosticReportRepository {
 
   async listRecentForWorkspace(
     workspaceId: string,
-    limit = 50
+    limit = 50,
+    offset = 0
   ): Promise<any[]> {
+    const safeLimit = Math.max(1, Math.min(limit, 200));
+    const safeOffset = Math.max(0, offset);
     const sql = `
       SELECT dr.*,
              wf.job_name,
@@ -121,9 +124,22 @@ export class DiagnosticReportRepository {
       LEFT JOIN organizations o ON r.org_id = o.id
       WHERE COALESCE(r.workspace_id, o.workspace_id) = $1
       ORDER BY dr.created_at DESC
-      LIMIT $2
+      LIMIT $2 OFFSET $3
     `;
-    const res = await this.db.query(sql, [workspaceId, limit]);
+    const res = await this.db.query(sql, [workspaceId, safeLimit, safeOffset]);
     return res.rows;
+  }
+
+  async countForWorkspace(workspaceId: string): Promise<number> {
+    const res = await this.db.query<{ total: string }>(
+      `SELECT COUNT(*)::text AS total
+       FROM diagnostic_reports dr
+       JOIN workflow_failures wf ON dr.failure_id = wf.id
+       JOIN repositories r ON wf.repo_id = r.id
+       LEFT JOIN organizations o ON r.org_id = o.id
+       WHERE COALESCE(r.workspace_id, o.workspace_id) = $1`,
+      [workspaceId]
+    );
+    return Number(res.rows[0]?.total || 0);
   }
 }
