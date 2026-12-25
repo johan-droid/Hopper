@@ -525,7 +525,7 @@ const OverviewPage: React.FC = () => {
             id="overview-status-filter"
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value as 'all' | 'failed' | 'passed')}
-            className="h-8 w-full text-xs sm:w-32"
+            className="h-8 w-full text-xs sm:w-36"
           >
             <option value="all">All statuses</option>
             <option value="failed">Failed</option>

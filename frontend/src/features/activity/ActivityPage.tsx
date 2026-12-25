@@ -173,7 +173,7 @@ const ActivityPage: React.FC = () => {
                     patchSearchParams(searchParams, { range: event.target.value, page: 1 }, ACTIVITY_URL_DEFAULTS)
                   );
                 }}
-                className="h-8 w-28 text-[11px]"
+                className="h-8 w-36 text-[11px]"
               >
                 <option value="24h">Last 24h</option>
                 <option value="7d">Last 7 days</option>
@@ -191,7 +191,7 @@ const ActivityPage: React.FC = () => {
                     patchSearchParams(searchParams, { status: event.target.value, page: 1 }, ACTIVITY_URL_DEFAULTS)
                   );
                 }}
-                className="h-8 w-28 text-[11px]"
+                className="h-8 w-32 text-[11px]"
               >
                 <option value="all">All results</option>
                 <option value="failed">Failed</option>
