@@ -200,7 +200,7 @@ const RepositoriesPage: React.FC = () => {
   const visible = paginate(sorted, Math.min(page, totalPages), PAGE_SIZE);
 
   const failureQueries = useQueries({
-    queries: repositories.map((repository) => ({
+    queries: visible.map((repository) => ({
       queryKey: queryKeys.repoFailures(repository.id),
       queryFn: () => api.getRepositoryFailures(repository.id),
       staleTime: 30_000,
@@ -208,7 +208,7 @@ const RepositoriesPage: React.FC = () => {
     })),
   });
   const failureCountById = new Map(
-    repositories.map((repository, index) => [
+    visible.map((repository, index) => [
       repository.id,
       failureQueries[index]?.data?.failures.length ?? null,
     ])
@@ -377,7 +377,15 @@ const RepositoriesPage: React.FC = () => {
           </span>
           <span>{syncTimeLabel}</span>
           <span className="text-ink-faint">·</span>
-          <span>{syncActive ? 'Repository discovery is running; this table refreshes on completion.' : syncView.detail}</span>
+          <span>
+            {syncState?.status === 'syncing'
+              ? 'Repository discovery is running; this table refreshes on completion.'
+              : syncState?.status === 'queued'
+                ? 'Waiting for the background worker; this table refreshes on completion.'
+                : syncActive
+                  ? 'Repository discovery is starting; this table refreshes on completion.'
+                  : syncView.detail}
+          </span>
         </div>
 
         <DataTable<Repository>

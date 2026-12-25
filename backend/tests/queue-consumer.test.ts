@@ -1,6 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ZodError } from 'zod';
-import { handleQueueMessage, drainQueue } from '../src/queue/consumer.js';
+import {
+  handleQueueMessage,
+  drainQueue,
+  scheduleImmediateDrain,
+  waitForImmediateDrain,
+} from '../src/queue/consumer.js';
 import {
   InMemoryCoordination,
   setCoordinationBackend,
@@ -209,5 +214,65 @@ describe('Queue consumer (handleQueueMessage)', () => {
     // Redelivery of the same alert job is suppressed by the idempotency claim.
     const duplicate = await enqueueSlackAlertJob(payload);
     expect(duplicate.duplicate).toBe(true);
+  });
+});
+
+describe('scheduleImmediateDrain', () => {
+  it('stays disabled by default in NODE_ENV=test so tests control claiming', () => {
+    const drainFn = vi.fn(async () => ({ claimed: 0, completed: 0, failed: 0, deferred: 0 }));
+    const started = scheduleImmediateDrain('test-default', { drainFn });
+    expect(started).toBe(false);
+    expect(drainFn).not.toHaveBeenCalled();
+  });
+
+  it('coalesces concurrent triggers into one active drain plus a single follow-up pass', async () => {
+    let releaseFirst: () => void = () => undefined;
+    const drainFn = vi.fn(async () => {
+      if (drainFn.mock.calls.length === 1) {
+        await new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        });
+      }
+      return { claimed: 1, completed: 1, failed: 0, deferred: 0 };
+    });
+
+    const first = scheduleImmediateDrain('burst', { force: true, drainFn, limit: 2 });
+    expect(first).toBe(true);
+
+    // Let setImmediate start the first drain pass, then trigger two more while it is in flight.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(drainFn).toHaveBeenCalledTimes(1);
+
+    const second = scheduleImmediateDrain('burst', { force: true, drainFn, limit: 2 });
+    const third = scheduleImmediateDrain('burst', { force: true, drainFn, limit: 2 });
+    expect(second).toBe(false);
+    expect(third).toBe(false);
+
+    releaseFirst();
+    await waitForImmediateDrain();
+
+    // All overlapping calls coalesced into exactly 1 initial pass + 1 follow-up pass.
+    expect(drainFn).toHaveBeenCalledTimes(2);
+    expect(drainFn).toHaveBeenCalledWith(
+      expect.objectContaining({ limit: 2, lockSeconds: 240 })
+    );
+  });
+
+  it('contains drain errors without throwing or wedging future drains', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const failing = vi.fn(async () => {
+      throw new Error('database momentarily unreachable');
+    });
+
+    expect(scheduleImmediateDrain('err-case', { force: true, drainFn: failing })).toBe(true);
+    await waitForImmediateDrain();
+    expect(failing).toHaveBeenCalledTimes(1);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+
+    const succeeding = vi.fn(async () => ({ claimed: 1, completed: 1, failed: 0, deferred: 0 }));
+    expect(scheduleImmediateDrain('recovery', { force: true, drainFn: succeeding })).toBe(true);
+    await waitForImmediateDrain();
+    expect(succeeding).toHaveBeenCalledTimes(1);
+    warnSpy.mockRestore();
   });
 });

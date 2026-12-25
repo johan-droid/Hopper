@@ -15,6 +15,7 @@
  *     without consuming an attempt.
  */
 
+import crypto from 'node:crypto';
 import { getJobStore, QueuedJob } from './job-store.js';
 import { claimProcessedEvent, completeProcessedEvent, releaseProcessedEvent } from './coordination.js';
 import { QueueMessageSchema, JobDiagnosticResult, QueueMessage } from './types.js';
@@ -210,6 +211,89 @@ export async function drainQueue(options: {
   }
 
   return { claimed: jobs.length, completed, failed, deferred };
+}
+
+let activeInlineDrain: Promise<void> | null = null;
+let inlineDrainRequested = false;
+
+export interface ImmediateDrainOptions {
+  /** Override the drain implementation (primarily for unit tests). */
+  drainFn?: (options: { workerId: string; limit?: number; lockSeconds?: number }) => Promise<{
+    claimed: number;
+    completed: number;
+    failed: number;
+    deferred: number;
+  }>;
+  /** Override the env gate (primarily for unit tests). */
+  force?: boolean;
+  /** Max jobs per inline pass (bounded to keep request container work short). */
+  limit?: number;
+}
+
+/**
+ * Triggers a best-effort, non-blocking, single-flight drain immediately after
+ * a durable job is committed to `hopper_job_queue`.
+ *
+ * The PostgreSQL outbox remains the system of record: if the container exits
+ * before completion or the drain errors, the expired lease is reaped and the
+ * 15-minute Vercel Schedule (`/api/cron/queue-drain`) completes the job.
+ *
+ * Disabled automatically when `NODE_ENV === 'test'` (unless `QUEUE_AUTO_DRAIN=true`
+ * or `options.force`) so test suites retain deterministic control over job claims.
+ */
+export function scheduleImmediateDrain(reason: string, options: ImmediateDrainOptions = {}): boolean {
+  const autoDrainEnv = process.env.QUEUE_AUTO_DRAIN;
+  const enabled =
+    options.force === true ||
+    (autoDrainEnv !== 'false' && (process.env.NODE_ENV !== 'test' || autoDrainEnv === 'true'));
+  if (!enabled) return false;
+
+  inlineDrainRequested = true;
+  if (activeInlineDrain) return false;
+
+  const drainImpl = options.drainFn ?? drainQueue;
+  const limit = Math.max(1, Math.min(5, Math.floor(options.limit ?? 2)));
+
+  activeInlineDrain = new Promise<void>((resolve) => {
+    setImmediate(() => {
+      void (async () => {
+        try {
+          while (inlineDrainRequested) {
+            inlineDrainRequested = false;
+            try {
+              const summary = await drainImpl({
+                workerId: `inline-drain-${reason}-${crypto.randomUUID()}`,
+                limit,
+                lockSeconds: 240,
+              });
+              if (summary.claimed > 0) {
+                console.log(
+                  `[QueueConsumer] Inline drain (${reason}): claimed=${summary.claimed} completed=${summary.completed} failed=${summary.failed} deferred=${summary.deferred}`
+                );
+              }
+            } catch (err: any) {
+              console.warn(
+                `[QueueConsumer] Inline drain (${reason}) skipped: ${scrubSecrets(String(err?.message || 'unknown')).slice(0, 200)}`
+              );
+              break;
+            }
+          }
+        } finally {
+          activeInlineDrain = null;
+          resolve();
+        }
+      })();
+    });
+  });
+
+  return true;
+}
+
+/** Test-only hook to wait for any scheduled inline drain to settle. */
+export async function waitForImmediateDrain(): Promise<void> {
+  while (activeInlineDrain) {
+    await activeInlineDrain;
+  }
 }
 
 function isPermanentJobFailure(error: unknown): boolean {

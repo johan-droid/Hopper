@@ -32,6 +32,7 @@ import { ensureActiveWorkspace } from '../../lib/workspaces/active-workspace.js'
 import { ApiError } from '../middleware/error-handler.js';
 import { checkTenantRateLimit, claimWebhookDelivery } from '../../queue/coordination.js';
 import { enqueueGitHubSyncJob } from '../../queue/ci-queue.js';
+import { scheduleImmediateDrain } from '../../queue/consumer.js';
 import { encryptSecret } from '../../lib/security/credential-crypto.js';
 import { revokeJwtToken } from '../../lib/security/session-revocation.js';
 import { recordTelemetryEvent } from '../../lib/telemetry/event-recorder.js';
@@ -124,6 +125,10 @@ export function createAuthRouter(
           company: params.githubUser.company ?? null,
         },
       });
+      // Kick off a best-effort non-blocking drain so OAuth logins and manual
+      // "Sync with GitHub" requests finish in seconds rather than waiting up to
+      // 15 minutes for the fallback Vercel Schedule tick.
+      scheduleImmediateDrain('github-sync');
       return { status: 'queued', jobId: queued.jobId, syncRequestId };
     } catch (syncErr: any) {
       console.warn(`[Auth] Background sync enqueue warning: ${scrubSecrets(syncErr?.message || 'unknown').slice(0, 200)}`);

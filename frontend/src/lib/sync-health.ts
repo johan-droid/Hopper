@@ -11,6 +11,11 @@ export function describeSyncHealth(status?: string | null, hasRepositories = fal
     case 'completed':
       return { label: 'Synced', tone: 'success', detail: 'Repository discovery is up to date.' };
     case 'queued':
+      return {
+        label: 'Sync queued',
+        tone: 'warning',
+        detail: 'Waiting for the background worker to start repository discovery.',
+      };
     case 'syncing':
       return { label: 'Syncing...', tone: 'warning', detail: 'Repository discovery is running in the background.' };
     case 'reauth_required':

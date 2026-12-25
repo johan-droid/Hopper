@@ -93,6 +93,20 @@ export function useRepositoriesQuery(workspaceId: string | null) {
   });
 }
 
+export function getSyncPollIntervalMs(
+  sync?: { status?: string | null; updatedAt?: string | null } | null,
+  nowMs = Date.now()
+): number | false {
+  const status = sync?.status;
+  if (status !== 'queued' && status !== 'syncing') return false;
+  const updatedMs = sync?.updatedAt ? new Date(sync.updatedAt).getTime() : NaN;
+  const ageMs = Number.isFinite(updatedMs) ? Math.max(0, nowMs - updatedMs) : 0;
+  if (ageMs < 30_000) return 3_000;
+  if (ageMs < 120_000) return 8_000;
+  if (ageMs < 300_000) return 20_000;
+  return 30_000;
+}
+
 export function useGitHubSyncStatusQuery(workspaceId: string | null) {
   return useQuery({
     queryKey: queryKeys.githubSyncStatus(workspaceId),
@@ -100,10 +114,7 @@ export function useGitHubSyncStatusQuery(workspaceId: string | null) {
     enabled: Boolean(workspaceId),
     staleTime: 5_000,
     retry: 1,
-    refetchInterval: (query) => {
-      const status = query.state.data?.sync.status;
-      return status === 'queued' || status === 'syncing' ? 3_000 : false;
-    },
+    refetchInterval: (query) => getSyncPollIntervalMs(query.state.data?.sync),
   });
 }
 
