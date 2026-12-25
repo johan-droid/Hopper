@@ -8,7 +8,9 @@
  * - Dispatches Slack / Discord notifications.
  */
 
-import { getInstallationToken } from '../../lib/github/app-auth.js';
+import { getInstallationToken, isSyntheticGitHubInstallationToken } from '../../lib/github/app-auth.js';
+import { defaultGitHubApiClient } from '../../lib/github/api-client.js';
+import { RequestPriority } from '../../lib/github/rate-limiter.js';
 import {
   fetchJobLogStream,
   fetchCommitModifiedFiles,
@@ -134,6 +136,40 @@ export class IntegrationEngine {
   }
 
   /**
+   * Resolves the open PR number for a commit SHA when `workflow_job` payloads
+   * omit `workflow_run.pull_requests`. Best-effort; returns undefined on failure.
+   */
+  async resolvePrNumberForCommit(params: {
+    installationId: number;
+    repoFullName: string;
+    commitSha: string;
+  }): Promise<number | undefined> {
+    if (!params.repoFullName || !params.commitSha) return undefined;
+    try {
+      const token = await getInstallationToken(params.installationId);
+      if (!token || isSyntheticGitHubInstallationToken(token)) return undefined;
+      const url = `https://api.github.com/repos/${params.repoFullName}/commits/${encodeURIComponent(params.commitSha)}/pulls`;
+      const response = await defaultGitHubApiClient.request<Array<{ number?: number; state?: string }>>(url, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/vnd.github+json',
+        },
+        installationId: params.installationId,
+        resource: 'core',
+        priority: RequestPriority.TIER_2_HIGH,
+        timeoutMs: 8_000,
+      });
+      const pulls = Array.isArray(response.data) ? response.data : [];
+      const openPr = pulls.find((p) => p?.state === 'open' && typeof p.number === 'number');
+      const firstPr = openPr ?? pulls.find((p) => typeof p?.number === 'number');
+      return typeof firstPr?.number === 'number' ? firstPr.number : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
    * Renders sticky PR comment and posts/upserts to GitHub if prNumber is present.
    */
   async publishPullRequestComment(params: {
@@ -156,6 +192,11 @@ export class IntegrationEngine {
     flakinessClassification?: 'deterministic' | 'flaky' | 'infra_transient' | 'insufficient_data';
     diagnosis: DiagnosisOutput;
   }): Promise<{ commentText: string; githubCommentId?: number; publicationWarning?: string }> {
+    const baseUrl = (
+      process.env.FRONTEND_URL ||
+      process.env.APP_URL ||
+      'https://hopper-rho.vercel.app'
+    ).replace(/\/$/, '');
     const commentText = renderGitHubPrComment({
       repoFullName: params.repoFullName,
       workflowName: params.workflowName,
@@ -163,7 +204,7 @@ export class IntegrationEngine {
       stepName: params.stepName,
       commitSha: params.commitSha,
       runUrl: params.runUrl || `https://github.com/${params.repoFullName}/actions`,
-      dashboardReportUrl: `https://hopper.dev/reports/${params.signatureHash}`,
+      dashboardReportUrl: `${baseUrl}/app/investigations/${params.signatureHash}`,
       flakinessScore: params.flakinessScore,
       historicalStats: params.historicalStats,
       flakinessClassification: params.flakinessClassification,

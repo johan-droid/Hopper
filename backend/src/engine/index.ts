@@ -191,7 +191,16 @@ export class HopperEngine {
       observedAt: new Date(event.timestamp),
     });
 
-    // 7. Persist Workflow Failure Record
+    // 7. Resolve PR number when workflow_job omits it, then persist Failure Record
+    let resolvedPrNumber = event.prNumber;
+    if (!resolvedPrNumber && event.commitSha && typeof this.integration.resolvePrNumberForCommit === 'function') {
+      resolvedPrNumber = await this.integration.resolvePrNumberForCommit({
+        installationId: event.installationId,
+        repoFullName: event.repoFullName,
+        commitSha: event.commitSha,
+      });
+    }
+
     const failure = await this.workflowFailureRepo.create({
       repoId: pipelineContext.repo.id,
       signatureId: signatureRecord.id,
@@ -203,7 +212,7 @@ export class HopperEngine {
       failedStepName: event.stepName,
       commitSha: event.commitSha,
       branch: event.branch,
-      prNumber: event.prNumber,
+      prNumber: resolvedPrNumber,
       actorLogin: event.actorLogin,
       exitCode: evidence.detectedExitCode,
       sanitizedLogSnippet: evidence.cleanedSnippet,
@@ -295,7 +304,7 @@ export class HopperEngine {
       jobName: event.jobName,
       stepName: event.stepName,
       commitSha: event.commitSha,
-      prNumber: event.prNumber,
+      prNumber: resolvedPrNumber,
       runUrl: event.runUrl,
       signatureHash: intelligence.signatureHash,
       flakinessScore: intelligence.flakinessScore,

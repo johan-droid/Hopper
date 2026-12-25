@@ -1,4 +1,40 @@
-import type { DiagnosisHistoryItem, WorkflowFailure } from '../../api/schema';
+import type { DiagnosisHistoryItem, Repository, WorkflowFailure } from '../../api/schema';
+
+/**
+ * Selects up to `maxRepos` repositories for dashboard aggregation, prioritizing
+ * repositories that actually have recent diagnoses (so active repos like
+ * `Fire-Crow-` are never pushed out by alphabetical ordering).
+ */
+export function selectReposForAggregate(
+  repositories: Repository[],
+  diagnoses: DiagnosisHistoryItem[],
+  maxRepos = 8
+): Repository[] {
+  if (repositories.length <= maxRepos) return repositories;
+  const byName = new Map(repositories.map((repo) => [repo.full_name.toLowerCase(), repo]));
+  const selected: Repository[] = [];
+  const seen = new Set<string>();
+
+  for (const diag of diagnoses) {
+    const name = diag.repoFullName?.toLowerCase();
+    if (!name) continue;
+    const repo = byName.get(name);
+    if (repo && !seen.has(repo.id)) {
+      seen.add(repo.id);
+      selected.push(repo);
+      if (selected.length >= maxRepos) return selected;
+    }
+  }
+
+  for (const repo of repositories) {
+    if (!seen.has(repo.id)) {
+      seen.add(repo.id);
+      selected.push(repo);
+      if (selected.length >= maxRepos) break;
+    }
+  }
+  return selected;
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

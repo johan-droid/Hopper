@@ -40,6 +40,7 @@ import {
   dailySeries,
   meanFailureDuration,
   repoPulse,
+  selectReposForAggregate,
   topSignatures,
 } from './dashboard-data';
 import { HealthHero, KpiTile, RepoPulseCard, TopSignaturesCard } from './DashboardWidgets';
@@ -119,7 +120,10 @@ const OverviewPage: React.FC = () => {
     },
   });
 
-  const sampledRepos = repositories.slice(0, MAX_REPOS_FOR_AGGREGATE);
+  const sampledRepos = useMemo(
+    () => selectReposForAggregate(repositories, diagnoses, MAX_REPOS_FOR_AGGREGATE),
+    [repositories, diagnoses]
+  );
   const failureQueries = useQueries({
     queries: sampledRepos.map((repository) => ({
       queryKey: queryKeys.repoFailures(repository.id),
@@ -291,7 +295,7 @@ const OverviewPage: React.FC = () => {
     return (
       <>
         <PageHeader
-          eyebrow="Field notes / Overview"
+          eyebrow="Workspace / Overview"
           title="Overview"
           description="Your workspace at a glance."
         />
@@ -307,7 +311,7 @@ const OverviewPage: React.FC = () => {
   return (
     <>
       <PageHeader
-        eyebrow="Field notes / Overview"
+        eyebrow="Workspace / Overview"
         title="Overview"
         description={
           workspace
@@ -607,9 +611,9 @@ const OverviewPage: React.FC = () => {
                       {row.diagnosis ? (
                         <Badge tone={provenance.tone}>{provenance.label}</Badge>
                       ) : null}
-                      <Badge tone={confidence.percent === null ? 'neutral' : 'info'}>
-                        {confidence.display}
-                      </Badge>
+                      {confidence.percent !== null ? (
+                        <Badge tone="info">{confidence.display}</Badge>
+                      ) : null}
                       {row.exitCode !== 0 ? <Badge tone="danger">Failed</Badge> : <Badge tone="success">Passed</Badge>}
                     </div>
                   </div>

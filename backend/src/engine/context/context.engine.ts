@@ -35,11 +35,20 @@ export class ContextEngine {
     });
 
     // 2. Ensure Repository Exists (scoped strictly to org.id)
+    // Never overwrite a repository's real default_branch with a PR head branch.
+    let existingRepo: Awaited<ReturnType<RepositoryRepository['findByGithubRepoId']>> | null = null;
+    try {
+      if (typeof this.repoRepo.findByGithubRepoId === 'function') {
+        existingRepo = await this.repoRepo.findByGithubRepoId(event.githubRepoId);
+      }
+    } catch {
+      // Offline / mock executor fallback
+    }
     const repo = await this.repoRepo.upsert({
       orgId: org.id,
       githubRepoId: event.githubRepoId,
       fullName: event.repoFullName,
-      defaultBranch: event.branch,
+      defaultBranch: existingRepo?.default_branch || 'main',
     });
 
     // 3. Query Prior Failures on Same Commit SHA (strictly scoped to repo.id)

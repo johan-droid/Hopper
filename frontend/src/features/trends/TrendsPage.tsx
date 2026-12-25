@@ -22,6 +22,7 @@ import {
 import { ROUTES } from '../../lib/routes';
 import { BarChart, DistributionBar } from '../../components/ui/Chart';
 import { bucketByDay, countByCategory } from '../../lib/filters';
+import { selectReposForAggregate } from '../overview/dashboard-data';
 import { formatNumber, formatPercent } from '../../lib/format';
 import type { WorkflowFailure } from '../../api/schema';
 
@@ -32,8 +33,12 @@ const TrendsPage: React.FC = () => {
   const repositoriesQuery = useRepositoriesQuery(workspaceId);
   const diagnosesQuery = useDiagnosisHistoryQuery(workspaceId);
 
+  const diagnoses = diagnosesQuery.data?.diagnoses ?? [];
   const repositories = repositoriesQuery.data?.repositories ?? [];
-  const sampled = repositories.slice(0, MAX_REPOS);
+  const sampled = useMemo(
+    () => selectReposForAggregate(repositories, diagnoses, MAX_REPOS),
+    [repositories, diagnoses]
+  );
 
   const failureQueries = useQueries({
     queries: sampled.map((repository) => ({
@@ -57,7 +62,6 @@ const TrendsPage: React.FC = () => {
     [failureQueries, sampled]
   );
 
-  const diagnoses = diagnosesQuery.data?.diagnoses ?? [];
   const loading = repositoriesQuery.isLoading || failureQueries.some((query) => query.isLoading);
 
   const daily = useMemo(

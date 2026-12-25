@@ -40,16 +40,21 @@ const ActivityPage: React.FC = () => {
   const repositoriesQuery = useRepositoriesQuery(workspaceId);
   const repositories = repositoriesQuery.data?.repositories ?? [];
 
+  const diagnosesQuery = useDiagnosisHistoryQuery(workspaceId);
   const rawRepoId = searchParams.get('repo');
+  const firstDiagnosedRepoId = useMemo(() => {
+    const names = new Set((diagnosesQuery.data?.diagnoses ?? []).map((d) => d.repoFullName?.toLowerCase()).filter(Boolean));
+    return repositories.find((r) => names.has(r.full_name.toLowerCase()))?.id ?? null;
+  }, [diagnosesQuery.data, repositories]);
   const activeRepoId =
     (rawRepoId && repositories.some((r) => r.id === rawRepoId) ? rawRepoId : null) ??
+    firstDiagnosedRepoId ??
     repositories[0]?.id ??
     null;
   const activeRepo = repositories.find((repository) => repository.id === activeRepoId) ?? null;
 
   const failuresQuery = useRepoFailuresQuery(activeRepoId);
   const failures = failuresQuery.data?.failures ?? [];
-  const diagnosesQuery = useDiagnosisHistoryQuery(workspaceId);
   const diagnosisByFailure = useMemo(() => {
     const map = new Map<string, DiagnosisHistoryItem>();
     for (const diagnosis of diagnosesQuery.data?.diagnoses ?? []) {
@@ -306,7 +311,9 @@ const ActivityPage: React.FC = () => {
                         </p>
                         <div className="mt-1 flex flex-wrap items-center gap-1">
                           <Badge tone={provenance.tone}>{provenance.label}</Badge>
-                          <Badge tone="neutral">{confidence.display}</Badge>
+                          {confidence.percent !== null ? (
+                            <Badge tone="neutral">{confidence.display}</Badge>
+                          ) : null}
                         </div>
                       </div>
                     );
