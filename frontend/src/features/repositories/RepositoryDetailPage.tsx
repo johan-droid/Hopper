@@ -1,14 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
 import {
-  queryKeys,
+  classifySyncError,
   useGitHubSyncStatusQuery,
   useRepoFailuresQuery,
   useRepositoriesQuery,
+  useSyncGitHubMutation,
 } from '../../api/hooks';
-import { api, ApiError } from '../../api/client';
 import { useToast } from '../../components/ui/feedback';
 import {
   Badge,
@@ -49,27 +48,31 @@ const RepositoryDetailPage: React.FC = () => {
   const syncState = syncStatusQuery.data?.sync;
   const syncView = describeSyncHealth(syncState?.status, true);
   const syncActive = syncState?.status === 'queued' || syncState?.status === 'syncing';
-  const queryClient = useQueryClient();
   const toast = useToast();
-  const syncMutation = useMutation({
-    mutationFn: () => api.syncGitHub({ workspaceId: workspaceId ?? undefined }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.repositories(workspaceId) });
-      toast.push({ tone: 'neutral', title: 'GitHub sync queued', description: 'Repository discovery is running in the background.' });
-    },
-    onError: (error: Error) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
-      const code = error instanceof ApiError ? error.code : undefined;
-      if (code === 'SYNC_ALREADY_ACTIVE') {
-        toast.push({ tone: 'neutral', title: 'Sync already running', description: 'Wait for the active sync to finish.' });
-      } else if (code === 'SYNC_REAUTH_REQUIRED') {
-        toast.push({ tone: 'warning', title: 'Reconnect GitHub required', description: 'Reconnect GitHub to resume repository sync.' });
-      } else {
-        toast.push({ tone: 'danger', title: 'GitHub sync could not start', description: error.message });
-      }
-    },
-  });
+  const baseSyncMutation = useSyncGitHubMutation(workspaceId);
+  const syncMutation = {
+    isPending: baseSyncMutation.isPending,
+    mutate: () =>
+      baseSyncMutation.mutate(undefined, {
+        onSuccess: () => {
+          toast.push({
+            tone: 'neutral',
+            title: 'GitHub sync queued',
+            description: 'Repository discovery is running in the background.',
+          });
+        },
+        onError: (error) => {
+          const classified = classifySyncError(error);
+          if (classified.kind === 'already_active') {
+            toast.push({ tone: 'neutral', title: 'Sync already running', description: 'Wait for the active sync to finish.' });
+          } else if (classified.kind === 'reauth_required') {
+            toast.push({ tone: 'warning', title: 'Reconnect GitHub required', description: 'Reconnect GitHub to resume repository sync.' });
+          } else {
+            toast.push({ tone: 'danger', title: 'GitHub sync could not start', description: classified.message });
+          }
+        },
+      }),
+  };
 
   const range = parseEnumParam(
     searchParams.get('range'),

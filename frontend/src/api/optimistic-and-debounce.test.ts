@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applyOptimisticMarkAllRead, applyOptimisticMarkRead } from './hooks';
+import { ApiError } from './client';
+import { applyOptimisticMarkAllRead, applyOptimisticMarkRead, classifySyncError } from './hooks';
 import { RepositorySchema, type NotificationsListResponse } from './schema';
 import { DEFAULT_SEARCH_DEBOUNCE_MS } from '../hooks/useDebouncedValue';
 
@@ -85,5 +86,44 @@ describe('Optimistic Notification Updates, Debounce Defaults & Repository Stats 
   it('keeps search debounce delay in an ergonomic 100–300ms band', () => {
     expect(DEFAULT_SEARCH_DEBOUNCE_MS).toBeGreaterThanOrEqual(100);
     expect(DEFAULT_SEARCH_DEBOUNCE_MS).toBeLessThanOrEqual(300);
+  });
+
+  it('classifies GitHub sync errors consistently across reauth, active conflict, and fallback failures', () => {
+    expect(
+      classifySyncError(
+        new ApiError('Session expired', 401, 'SYNC_REAUTH_REQUIRED'),
+      ),
+    ).toEqual({
+      kind: 'reauth_required',
+      message: 'Session expired',
+    });
+
+    expect(
+      classifySyncError(
+        new ApiError('Unauthorized', 401),
+      ),
+    ).toEqual({
+      kind: 'reauth_required',
+      message: 'Unauthorized',
+    });
+
+    expect(
+      classifySyncError(
+        new ApiError('Already running', 409, 'SYNC_ALREADY_ACTIVE'),
+      ),
+    ).toEqual({
+      kind: 'already_active',
+      message: 'Repository discovery is active. Wait for the current sync to finish.',
+    });
+
+    expect(classifySyncError(new Error('Network timeout'))).toEqual({
+      kind: 'failed',
+      message: 'Network timeout',
+    });
+
+    expect(classifySyncError('unknown error')).toEqual({
+      kind: 'failed',
+      message: 'Could not start GitHub synchronization.',
+    });
   });
 });

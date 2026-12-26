@@ -67,6 +67,10 @@ When making architectural, implementation, or operational changes, refer to and 
 ```text
 docs/
 ├── README.md                           # Documentation directory overview and navigation
+├── onboarding/                         # Progressive new-developer tour (01..15 + Quick Ref + First Day)
+│   ├── README.md                       # Onboarding index & reading paths
+│   ├── 01_START_HERE.md                # Architecture mental models & role guide
+│   └── QUICK_REFERENCE.md              # One-page commands, routes, env vars & core file map
 ├── product/
 │   └── VISION.md                       # Product mission, core value prop, free product model, non-goals
 ├── architecture/
@@ -171,4 +175,4 @@ npm --prefix backend run lifecycle
 3. **Database Changes:** All schema changes must be forward-only, idempotent migrations located in `backend/supabase/migrations/` using timestamp/sequence naming (e.g. `0014_*.sql`). Never modify already-applied migrations. Every new table must declare explicit Row-Level Security (`ALTER TABLE ... ENABLE ROW LEVEL SECURITY;`).
 4. **Tenant Isolation:** All data access must be scoped to the authenticated user's active workspace and organization. Never execute unfiltered queries against multi-tenant tables.
 5. **Secret Redaction:** Any log processing or diagnostic extraction must pass through `SecretScrubber` (`backend/src/lib/parser/secret-scrubber.ts`) before database persistence or transmission to an AI provider.
-6. **Single Canonical Location:** If you fix a defect or update an architecture component, immediately update its entry in `docs/project/CURRENT_STATE.md` and `docs/project/KNOWN_ISSUES.md`.
+6. **Single Canonical Location:** If you fix a defect or update an architecture component, immediately update its entry in `docs/project/CURRENT_STATE.md`, `docs/project/KNOWN_ISSUES.md`, and affected `docs/onboarding/` guides.

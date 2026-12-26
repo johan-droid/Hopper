@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircle2,
   Github,
@@ -8,12 +7,12 @@ import {
   Terminal,
   X,
 } from 'lucide-react';
-import { api } from '../../api/client';
 import {
-  queryKeys,
+  classifySyncError,
   useDiagnosisHistoryQuery,
   useGitHubSyncStatusQuery,
   useRepositoriesQuery,
+  useSyncGitHubMutation,
 } from '../../api/hooks';
 import { ROUTES } from '../../lib/routes';
 import { useWorkspace } from '../../features/workspace/WorkspaceProvider';
@@ -31,7 +30,7 @@ export const QuickStartStrip: React.FC = () => {
   const repositoriesQuery = useRepositoriesQuery(workspaceId);
   const syncStatusQuery = useGitHubSyncStatusQuery(workspaceId);
   const diagnosesQuery = useDiagnosisHistoryQuery(workspaceId);
-  const queryClient = useQueryClient();
+  const baseSyncMutation = useSyncGitHubMutation(workspaceId);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncReauth, setSyncReauth] = useState(false);
   const [collapsing, setCollapsing] = useState(false);
@@ -56,25 +55,26 @@ export const QuickStartStrip: React.FC = () => {
     dismissed: checklistDismissed,
   });
 
-  const syncMutation = useMutation({
-    mutationFn: () => api.syncGitHub({ workspaceId: workspaceId ?? undefined }),
-    onSuccess: () => {
-      setSyncError(null);
-      setSyncReauth(false);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.repositories(workspaceId) });
-    },
-    onError: (error: Error & { code?: string }) => {
-      const needsReauth = error.code === 'SYNC_REAUTH_REQUIRED';
-      setSyncReauth(needsReauth);
-      setSyncError(
-        needsReauth
-          ? 'GitHub authorization expired. Reconnect GitHub to resume sync.'
-          : error.message || 'Could not start GitHub synchronization.'
-      );
-      void queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
-    },
-  });
+  const syncMutation = {
+    isPending: baseSyncMutation.isPending,
+    mutate: () =>
+      baseSyncMutation.mutate(undefined, {
+        onSuccess: () => {
+          setSyncError(null);
+          setSyncReauth(false);
+        },
+        onError: (error) => {
+          const classified = classifySyncError(error);
+          const needsReauth = classified.kind === 'reauth_required';
+          setSyncReauth(needsReauth);
+          setSyncError(
+            needsReauth
+              ? 'GitHub authorization expired. Reconnect GitHub to resume sync.'
+              : classified.message
+          );
+        },
+      }),
+  };
 
   if (onboardingLoading || !workspace || !workspaceId || progress.shouldHide) return null;
 

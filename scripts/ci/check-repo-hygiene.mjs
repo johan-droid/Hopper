@@ -175,12 +175,21 @@ if (!exists('vercel.json')) {
 // ---------------------------------------------------------------------------
 // 5. Documentation link integrity (canonical navigation & maintenance docs)
 // ---------------------------------------------------------------------------
+const onboardingDocs = exists('docs/onboarding')
+  ? fs
+      .readdirSync(path.join(REPO_ROOT, 'docs/onboarding'))
+      .filter((f) => f.endsWith('.md'))
+      .sort()
+      .map((f) => `docs/onboarding/${f}`)
+  : [];
+
 const docsToCheck = [
   'README.md',
   'AGENTS.md',
   'docs/README.md',
   'docs/development/CONTRIBUTING.md',
   'docs/development/REPOSITORY_MAINTENANCE.md',
+  ...onboardingDocs,
 ];
 
 const linkPattern = /\[[^\]]+\]\(([^)]+)\)/g;
@@ -193,13 +202,30 @@ for (const docPath of docsToCheck) {
   const content = readText(docPath);
   const lines = content.split(/\r?\n/);
   let inFence = false;
+  let inMermaid = false;
+  let mermaidLines = 0;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     if (/^\s*```/.test(line)) {
-      inFence = !inFence;
+      if (!inFence) {
+        inFence = true;
+        inMermaid = /^\s*```mermaid\s*$/i.test(line);
+        mermaidLines = 0;
+      } else {
+        if (inMermaid && mermaidLines === 0) {
+          fail(`Empty Mermaid block in ${docPath}:${i + 1}`);
+        }
+        inFence = false;
+        inMermaid = false;
+      }
       continue;
     }
-    if (inFence) continue;
+    if (inFence) {
+      if (inMermaid && line.trim()) {
+        mermaidLines += 1;
+      }
+      continue;
+    }
     let match;
     while ((match = linkPattern.exec(line)) !== null) {
       const rawTarget = match[1].trim();
@@ -224,6 +250,9 @@ for (const docPath of docsToCheck) {
       }
     }
   }
+  if (inFence) {
+    fail(`Unclosed fenced code block in ${docPath}`);
+  }
 }
 
 // Check docs/README.md references cover all top-level guides in docs/
@@ -232,6 +261,7 @@ if (exists('docs/README.md')) {
   for (const requiredRef of [
     'development/REPOSITORY_MAINTENANCE.md',
     'development/CONTRIBUTING.md',
+    'onboarding/README.md',
     'project/CURRENT_STATE.md',
     'ROUTE_COMPONENT_MATRIX.md',
     'SYSTEM_TOUR.md',

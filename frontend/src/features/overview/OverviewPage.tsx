@@ -1,11 +1,17 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, RefreshCw, Search, Terminal } from 'lucide-react';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
-import { useDiagnosisHistoryQuery, useGitHubSyncStatusQuery, useRepositoriesQuery } from '../../api/hooks';
+import {
+  queryKeys,
+  useDiagnosisHistoryQuery,
+  useGitHubSyncStatusQuery,
+  useOnSyncComplete,
+  useRepositoriesQuery,
+  useSyncGitHubMutation,
+} from '../../api/hooks';
 import { api, ApiError } from '../../api/client';
-import { queryKeys } from '../../api/hooks';
 import {
   Badge,
   Button,
@@ -99,28 +105,12 @@ const OverviewPage: React.FC = () => {
   const queryClient = useQueryClient();
   const syncStatusQuery = useGitHubSyncStatusQuery(workspaceId);
   const syncState = syncStatusQuery.data?.sync;
-  const prevSyncStatusRef = useRef<string | undefined>(undefined);
 
-  useEffect(() => {
-    if (
-      (prevSyncStatusRef.current === 'queued' || prevSyncStatusRef.current === 'syncing') &&
-      syncState?.status === 'completed'
-    ) {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.repositories(workspaceId) });
-    }
-    prevSyncStatusRef.current = syncState?.status;
-  }, [syncState?.status, queryClient, workspaceId]);
-
-  const retrySyncMutation = useMutation({
-    mutationFn: () => api.syncGitHub({ workspaceId: workspaceId ?? undefined }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.repositories(workspaceId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
-    },
-    onError: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
-    },
+  useOnSyncComplete(syncState?.status, () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.repositories(workspaceId) });
   });
+
+  const retrySyncMutation = useSyncGitHubMutation(workspaceId);
 
   const sampledRepos = useMemo(
     () => selectReposForAggregate(repositories, diagnoses, MAX_REPOS_FOR_AGGREGATE),

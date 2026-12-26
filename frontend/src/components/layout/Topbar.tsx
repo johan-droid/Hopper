@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
-import { signOut, useSession, syncGitHub } from '../../features/auth/useSession';
-import { useHealthQuery, queryKeys } from '../../api/hooks';
+import { signOut, useSession } from '../../features/auth/useSession';
+import { classifySyncError, useHealthQuery, useSyncGitHubMutation } from '../../api/hooks';
 import { useUiStore } from '../../store/useAppStore';
 import { useWorkspace } from '../../features/workspace/WorkspaceProvider';
 import { Button, IconButton, Kbd, StatusDot, GithubIcon } from '../ui/primitives';
@@ -45,7 +44,6 @@ function resolveDetailLabel(pathname: string): string | null {
 export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobileNav }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const queryClient = useQueryClient();
   const toast = useToast();
   const { user, isAuthenticated } = useSession();
   const { workspaceId, workspace } = useWorkspace();
@@ -57,7 +55,8 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
   const resolvedTheme = useResolvedTheme();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
-  const [syncing, setSyncing] = useState(false);
+  const syncMutation = useSyncGitHubMutation(workspaceId);
+  const syncing = syncMutation.isPending;
   const userMenuTriggerRef = React.useRef<HTMLButtonElement>(null);
   const themeMenuTriggerRef = React.useRef<HTMLButtonElement>(null);
   const { pulses: cmdPulses, triggerPulse: triggerCmdPulse, removePulse: removeCmdPulse } = useClickPulse();
@@ -72,29 +71,27 @@ export const Topbar: React.FC<{ onOpenMobileNav: () => void }> = ({ onOpenMobile
         ? 'All systems operational'
         : 'Degraded';
 
-  const handleSyncGitHub = async () => {
-    setSyncing(true);
-    try {
-      await syncGitHub({ workspaceId: workspaceId ?? undefined });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
-      toast.push({
-        tone: 'neutral',
-        title: 'GitHub sync queued',
-        description: 'Repository discovery is running in the background.',
-      });
-    } catch (err: any) {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
-      const needsReauth = err?.code === 'SYNC_REAUTH_REQUIRED' || err?.status === 401;
-      toast.push({
-        tone: 'danger',
-        title: needsReauth ? 'Reconnect GitHub to sync' : 'GitHub Sync Failed',
-        description: needsReauth
-          ? 'Your GitHub authorization expired or was revoked. Reconnect GitHub from the Quick Start strip or sign in again.'
-          : err?.message || 'Could not queue GitHub synchronization.',
-      });
-    } finally {
-      setSyncing(false);
-    }
+  const handleSyncGitHub = () => {
+    syncMutation.mutate(undefined, {
+      onSuccess: () => {
+        toast.push({
+          tone: 'neutral',
+          title: 'GitHub sync queued',
+          description: 'Repository discovery is running in the background.',
+        });
+      },
+      onError: (err) => {
+        const classified = classifySyncError(err);
+        toast.push({
+          tone: 'danger',
+          title: classified.kind === 'reauth_required' ? 'Reconnect GitHub to sync' : 'GitHub Sync Failed',
+          description:
+            classified.kind === 'reauth_required'
+              ? 'Your GitHub authorization expired or was revoked. Reconnect GitHub from the Quick Start strip or sign in again.'
+              : classified.message,
+        });
+      },
+    });
   };
 
   const handleSignOut = async () => {

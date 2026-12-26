@@ -1,13 +1,13 @@
 /**
  * Hopper Engine — Central Orchestration Layer.
- * Coordinates domain workflows across the 8 specialized sub-engines:
- * 1. IngestionEngine (Webhooks, signature validation, rate limits)
+ * Coordinates the event-processing pipeline across specialized sub-engines:
+ * 1. IngestionEngine (Webhook verification & normalization helpers)
  * 2. NormalizationEngine (Log slicing, ANSI stripping, secret scrubbing)
  * 3. ContextEngine (Tenant & repository context resolution)
  * 4. DiagnosisEngine (Failure classification, deterministic & AI synthesis)
  * 5. IntelligenceEngine (Flakiness scoring, signature hashing, vector search)
- * 6. WorkflowEngine (BullMQ coordination, matrix burst locks)
- * 7. IntegrationEngine (GitHub API, sticky PR comments, Slack alerts)
+ * 6. WorkflowEngine (PostgreSQL queue enqueueing & matrix-burst locks)
+ * 7. IntegrationEngine (GitHub API, sticky PR comments, Check Runs)
  * 8. ObservabilityEngine (Structured logging, telemetry, sanitization)
  */
 
@@ -27,10 +27,17 @@ import {
   WorkflowFailureRepository,
   DiagnosticReportRepository,
   DatabaseExecutor,
+  type FailureSignature,
+  type WorkflowFailure,
 } from '../db/index.js';
-import { CanonicalCIEvent, EngineDiagnosisResult } from './types.js';
-import { DiagnosisOutputSchema } from '../lib/ai/diagnose.js';
-import { claimProcessedEvent } from '../queue/coordination.js';
+import {
+  CanonicalCIEvent,
+  EngineDiagnosisResult,
+  FailureIntelligence,
+  NormalizedEvidence,
+  PipelineContext,
+} from './types.js';
+import { DiagnosisOutput, DiagnosisOutputSchema } from '../lib/ai/diagnose.js';
 
 export * from './types.js';
 export * from './ingestion/ingestion.engine.js';
@@ -91,53 +98,134 @@ export class HopperEngine {
     event: CanonicalCIEvent,
     options?: { rawLog?: string; modifiedFiles?: string[] }
   ): Promise<EngineDiagnosisResult> {
-    const correlationId = event.eventId;
-    this.observability.info(`Processing CI event: ${event.repoFullName} - ${event.workflowName} (${event.conclusion})`, {
-      correlationId,
-      commitSha: event.commitSha,
-    });
+    this.observability.info(
+      `Processing CI event: ${event.repoFullName} - ${event.workflowName} (${event.conclusion})`,
+      { correlationId: event.eventId, commitSha: event.commitSha }
+    );
 
-    // 1. Resolve Tenant Pipeline Context
     const pipelineContext = await this.context.resolvePipelineContext(event, options?.modifiedFiles);
 
-    // =========================================================================
-    // BRANCH A: Pass-on-Retry Tracker (conclusion == 'success')
-    // =========================================================================
     if (event.conclusion === 'success') {
-      let priorFailures: any[] = [];
-      try {
-        if (typeof this.workflowFailureRepo?.findByCommitSha === 'function') {
-          priorFailures = await this.workflowFailureRepo.findByCommitSha(pipelineContext.repo.id, event.commitSha);
-        }
-      } catch {
-        // Fallback for non-UUID mock repo IDs in tests
+      return this.handleRetryPassEvent(event, pipelineContext.repo.id);
+    }
+
+    const { evidence, modifiedFiles } = await this.gatherFailureContext(event, pipelineContext, options);
+
+    const { intelligence, signatureRecord } = await this.intelligence.correlateFailure({
+      repoId: pipelineContext.repo.id,
+      workflowName: event.workflowName,
+      jobName: event.jobName,
+      stepName: event.stepName,
+      evidence,
+      isMainBranch: pipelineContext.repo.isMainBranch,
+      modifiedFiles,
+      observedAt: new Date(event.timestamp),
+    });
+
+    const resolvedPrNumber = await this.resolvePrNumber(event);
+    const failure = await this.workflowFailureRepo.create({
+      repoId: pipelineContext.repo.id,
+      signatureId: signatureRecord.id,
+      githubRunId: event.githubRunId,
+      githubJobId: event.githubJobId,
+      githubRunAttempt: event.githubRunAttempt,
+      workflowName: event.workflowName,
+      jobName: event.jobName,
+      failedStepName: event.stepName,
+      commitSha: event.commitSha,
+      branch: event.branch,
+      prNumber: resolvedPrNumber,
+      actorLogin: event.actorLogin,
+      exitCode: evidence.detectedExitCode,
+      sanitizedLogSnippet: evidence.cleanedSnippet,
+    });
+
+    const diagnosis = await this.resolveOrSynthesizeDiagnosis({
+      event,
+      evidence,
+      pipelineContext,
+      intelligence,
+      signatureRecord,
+    });
+
+    const report = await this.diagnosticReportRepo.create({
+      failureId: failure.id,
+      rootCauseClues: diagnosis.root_cause_clues,
+      likelyFlakyTest: diagnosis.likely_flaky_test.test_name,
+      flakyConfidence: intelligence.flakinessScore,
+      relevantLogLines: diagnosis.relevant_log_lines,
+      suggestedNextCheck: diagnosis.suggested_next_check,
+      localReproCommand: diagnosis.local_repro_command,
+      correlatingCommitFiles: modifiedFiles,
+      llmModelUsed: diagnosis.telemetry?.model || 'deterministic-pattern-matcher',
+      promptTokens: diagnosis.telemetry?.promptTokens ?? 0,
+      completionTokens: diagnosis.telemetry?.completionTokens ?? 0,
+    });
+
+    const { commentText, deliveryWarnings } = await this.publishDiagnosisOutputs({
+      event,
+      pipelineContext,
+      intelligence,
+      diagnosis,
+      reportId: report.id,
+      resolvedPrNumber,
+    });
+
+    return {
+      status: 'diagnosed',
+      signatureHash: intelligence.signatureHash,
+      flakinessScore: intelligence.flakinessScore,
+      failureId: failure.id,
+      reportId: report.id,
+      prComment: commentText,
+      diagnosis,
+      flakinessClassification: intelligence.flakinessClassification,
+      deliveryWarnings,
+    };
+  }
+
+  /** Records pass-on-retry flakiness updates when a failed commit SHA subsequently passes. */
+  private async handleRetryPassEvent(
+    event: CanonicalCIEvent,
+    repoId: string
+  ): Promise<EngineDiagnosisResult> {
+    let priorFailures: WorkflowFailure[] = [];
+    try {
+      if (typeof this.workflowFailureRepo?.findByCommitSha === 'function') {
+        priorFailures = await this.workflowFailureRepo.findByCommitSha(repoId, event.commitSha);
       }
-      const affectedSignatureIds = Array.from(
-        new Set(priorFailures.map((f) => f.signature_id).filter((id): id is string => Boolean(id)))
-      );
+    } catch {
+      // Fallback for non-UUID mock repo IDs in offline tests
+    }
 
-      if (affectedSignatureIds.length === 0) {
-        return {
-          status: 'skipped',
-          reason: 'Success event with no prior recorded failures on commit SHA',
-        };
-      }
+    const affectedSignatureIds = Array.from(
+      new Set(priorFailures.map((f) => f.signature_id).filter((id): id is string => Boolean(id)))
+    );
 
-      await this.intelligence.recordRetryPasses(
-        affectedSignatureIds,
-        priorFailures[0]?.sanitized_log_snippet || 'Pass on retry confirmed'
-      );
-
+    if (affectedSignatureIds.length === 0) {
       return {
-        status: 'flakiness_updated',
-        reason: `Updated flakiness for ${affectedSignatureIds.length} signatures due to confirmed retry pass on commit ${event.commitSha.slice(0, 7)}`,
+        status: 'skipped',
+        reason: 'Success event with no prior recorded failures on commit SHA',
       };
     }
 
-    // =========================================================================
-    // BRANCH B: Failure Diagnostic Pipeline (conclusion == 'failure')
-    // =========================================================================
-    // Hopper is free: no quota gate. Fetch the raw log directly.
+    await this.intelligence.recordRetryPasses(
+      affectedSignatureIds,
+      priorFailures[0]?.sanitized_log_snippet || 'Pass on retry confirmed'
+    );
+
+    return {
+      status: 'flakiness_updated',
+      reason: `Updated flakiness for ${affectedSignatureIds.length} signatures due to confirmed retry pass on commit ${event.commitSha.slice(0, 7)}`,
+    };
+  }
+
+  /** Fetches scrubbed logs, commit files/diff, and workflow YAML for diagnosis grounding. */
+  private async gatherFailureContext(
+    event: CanonicalCIEvent,
+    pipelineContext: PipelineContext,
+    options?: { rawLog?: string; modifiedFiles?: string[] }
+  ): Promise<{ evidence: NormalizedEvidence; modifiedFiles: string[] }> {
     const rawLog = await this.integration.fetchRawLog({
       installationId: event.installationId,
       repoFullName: event.repoFullName,
@@ -147,7 +235,6 @@ export class HopperEngine {
       providedLog: options?.rawLog || event.rawLog,
     });
 
-    // 4. Fetch Modified Files, Commit Diff & Workflow Definition (Context Grounding)
     const modifiedFiles = await this.integration.fetchModifiedFiles({
       installationId: event.installationId,
       repoFullName: event.repoFullName,
@@ -176,50 +263,33 @@ export class HopperEngine {
       ? this.context.extractMatchingCodeSnippets(commitDiff, modifiedFiles)
       : [];
 
-    // 5. Normalization: Slicing & Secret Scrubbing
-    const evidence = this.normalization.normalizeLogOutput(rawLog);
-
-    // 6. Intelligence: Fingerprinting, Flakiness & Cloud Moat Cache
-    const { intelligence, signatureRecord } = await this.intelligence.correlateFailure({
-      repoId: pipelineContext.repo.id,
-      workflowName: event.workflowName,
-      jobName: event.jobName,
-      stepName: event.stepName,
-      evidence,
-      isMainBranch: pipelineContext.repo.isMainBranch,
+    return {
+      evidence: this.normalization.normalizeLogOutput(rawLog),
       modifiedFiles,
-      observedAt: new Date(event.timestamp),
-    });
+    };
+  }
 
-    // 7. Resolve PR number when workflow_job omits it, then persist Failure Record
-    let resolvedPrNumber = event.prNumber;
-    if (!resolvedPrNumber && event.commitSha && typeof this.integration.resolvePrNumberForCommit === 'function') {
-      resolvedPrNumber = await this.integration.resolvePrNumberForCommit({
-        installationId: event.installationId,
-        repoFullName: event.repoFullName,
-        commitSha: event.commitSha,
-      });
+  private async resolvePrNumber(event: CanonicalCIEvent): Promise<number | undefined> {
+    if (event.prNumber || !event.commitSha || typeof this.integration.resolvePrNumberForCommit !== 'function') {
+      return event.prNumber;
     }
-
-    const failure = await this.workflowFailureRepo.create({
-      repoId: pipelineContext.repo.id,
-      signatureId: signatureRecord.id,
-      githubRunId: event.githubRunId,
-      githubJobId: event.githubJobId,
-      githubRunAttempt: event.githubRunAttempt,
-      workflowName: event.workflowName,
-      jobName: event.jobName,
-      failedStepName: event.stepName,
+    return this.integration.resolvePrNumberForCommit({
+      installationId: event.installationId,
+      repoFullName: event.repoFullName,
       commitSha: event.commitSha,
-      branch: event.branch,
-      prNumber: resolvedPrNumber,
-      actorLogin: event.actorLogin,
-      exitCode: evidence.detectedExitCode,
-      sanitizedLogSnippet: evidence.cleanedSnippet,
     });
+  }
 
-    // 8. Diagnosis: Cache Hit or Fresh Synthesis
-    let diagnosis: any;
+  /** Uses fresh signature cache when valid, otherwise synthesizes via AI and updates signature cache safely. */
+  private async resolveOrSynthesizeDiagnosis(params: {
+    event: CanonicalCIEvent;
+    evidence: NormalizedEvidence;
+    pipelineContext: PipelineContext;
+    intelligence: FailureIntelligence;
+    signatureRecord: FailureSignature;
+  }): Promise<DiagnosisOutput> {
+    const { event, evidence, pipelineContext, intelligence, signatureRecord } = params;
+
     if (intelligence.isCached && intelligence.cachedRootCause) {
       const cachedLines = evidence.highlightedLines.slice(0, 5).map((l, idx) => ({
         line_number: l.lineNo,
@@ -234,7 +304,7 @@ export class HopperEngine {
         });
       }
 
-      diagnosis = DiagnosisOutputSchema.parse({
+      return DiagnosisOutputSchema.parse({
         error_category: signatureRecord.error_category || 'test_assertion',
         root_cause_clues: `[CACHED] ${intelligence.cachedRootCause}`,
         likely_flaky_test: {
@@ -255,57 +325,54 @@ export class HopperEngine {
           isFallback: false,
         },
       });
-    } else {
-      diagnosis = await this.diagnosis.diagnose({
-        workflowName: event.workflowName,
-        jobName: event.jobName,
-        stepName: event.stepName,
-        commitSha: event.commitSha,
-        evidence,
-        context: pipelineContext,
-        flakinessScore: intelligence.flakinessScore,
-        historicalStats: {
-          totalOccurrences: intelligence.totalOccurrences,
-          uniquePrsAffected: intelligence.uniquePrsAffected,
-          sameShaRetryPasses: intelligence.sameShaRetryPasses,
-        },
-      });
-
-      // Never poison the signature cache with degraded deterministic fallbacks
-      // or insufficient-evidence abstentions; only cache verified diagnoses.
-      const isFallbackOrInsufficient =
-        diagnosis.telemetry?.isFallback === true ||
-        diagnosis.telemetry?.provider === 'deterministic' ||
-        diagnosis.error_category === 'insufficient_evidence';
-
-      // Update flakiness score (and signature cache when diagnosis is authoritative)
-      await this.failureSigRepo.updateFlakinessAndCache({
-        signatureId: signatureRecord.id,
-        flakinessScore: intelligence.flakinessScore,
-        cachedRootCause: isFallbackOrInsufficient ? null : diagnosis.root_cause_clues,
-        cachedNextCheck: isFallbackOrInsufficient ? null : diagnosis.suggested_next_check,
-      });
     }
 
-    // 9. Persist Diagnostic Report
-    const report = await this.diagnosticReportRepo.create({
-      failureId: failure.id,
-      rootCauseClues: diagnosis.root_cause_clues,
-      likelyFlakyTest: diagnosis.likely_flaky_test.test_name,
-      flakyConfidence: intelligence.flakinessScore,
-      relevantLogLines: diagnosis.relevant_log_lines,
-      suggestedNextCheck: diagnosis.suggested_next_check,
-      localReproCommand: diagnosis.local_repro_command,
-      correlatingCommitFiles: modifiedFiles,
-      llmModelUsed: diagnosis.telemetry?.model || 'deterministic-pattern-matcher',
-      promptTokens: diagnosis.telemetry?.promptTokens ?? 0,
-      completionTokens: diagnosis.telemetry?.completionTokens ?? 0,
+    const diagnosis = await this.diagnosis.diagnose({
+      workflowName: event.workflowName,
+      jobName: event.jobName,
+      stepName: event.stepName,
+      commitSha: event.commitSha,
+      evidence,
+      context: pipelineContext,
+      flakinessScore: intelligence.flakinessScore,
+      historicalStats: {
+        totalOccurrences: intelligence.totalOccurrences,
+        uniquePrsAffected: intelligence.uniquePrsAffected,
+        sameShaRetryPasses: intelligence.sameShaRetryPasses,
+      },
     });
 
-    // 10. Integration: Render and Publish Sticky PR Comment
+    // Never poison the signature cache with degraded deterministic fallbacks
+    // or insufficient-evidence abstentions; only cache verified diagnoses.
+    const isFallbackOrInsufficient =
+      diagnosis.telemetry?.isFallback === true ||
+      diagnosis.telemetry?.provider === 'deterministic' ||
+      diagnosis.error_category === 'insufficient_evidence';
+
+    await this.failureSigRepo.updateFlakinessAndCache({
+      signatureId: signatureRecord.id,
+      flakinessScore: intelligence.flakinessScore,
+      cachedRootCause: isFallbackOrInsufficient ? null : diagnosis.root_cause_clues,
+      cachedNextCheck: isFallbackOrInsufficient ? null : diagnosis.suggested_next_check,
+    });
+
+    return diagnosis;
+  }
+
+  /** Publishes sticky PR comment, Check Run annotations, and triggers auto-rerun when policy allows. */
+  private async publishDiagnosisOutputs(params: {
+    event: CanonicalCIEvent;
+    pipelineContext: PipelineContext;
+    intelligence: FailureIntelligence;
+    diagnosis: DiagnosisOutput;
+    reportId: string;
+    resolvedPrNumber?: number;
+  }): Promise<{ commentText: string; deliveryWarnings: string[] }> {
+    const { event, pipelineContext, intelligence, diagnosis, reportId, resolvedPrNumber } = params;
+
     const { commentText, githubCommentId, publicationWarning } = await this.integration.publishPullRequestComment({
       installationId: event.installationId,
-      reportId: report.id,
+      reportId,
       repoFullName: event.repoFullName,
       workflowName: event.workflowName,
       jobName: event.jobName,
@@ -327,13 +394,12 @@ export class HopperEngine {
     const deliveryWarnings = publicationWarning ? [publicationWarning] : [];
 
     if (githubCommentId) {
-      await this.diagnosticReportRepo.updateGithubCommentId(report.id, githubCommentId);
+      await this.diagnosticReportRepo.updateGithubCommentId(reportId, githubCommentId);
     }
 
-    // 11. Create GitHub Check Run with inline line annotations
     const checkRun = await this.integration.createCheckRun({
       installationId: event.installationId,
-      reportId: report.id,
+      reportId,
       repoFullName: event.repoFullName,
       commitSha: event.commitSha,
       diagnosis,
@@ -343,11 +409,10 @@ export class HopperEngine {
       deliveryWarnings.push(checkRun.error || `GitHub Check Run publication ${checkRun.status}`);
     }
 
-    // 12. Automated Rerun for high-confidence flaky tests (>85%)
     if (pipelineContext.org.autoRetryPolicy && intelligence.flakinessScore >= 85) {
       await this.integration.triggerWorkflowRerun({
         installationId: event.installationId,
-        reportId: report.id,
+        reportId,
         repoFullName: event.repoFullName,
         runId: event.githubRunId,
         flakinessScore: intelligence.flakinessScore,
@@ -355,16 +420,6 @@ export class HopperEngine {
       });
     }
 
-    return {
-      status: 'diagnosed',
-      signatureHash: intelligence.signatureHash,
-      flakinessScore: intelligence.flakinessScore,
-      failureId: failure.id,
-      reportId: report.id,
-      prComment: commentText,
-      diagnosis,
-      flakinessClassification: intelligence.flakinessClassification,
-      deliveryWarnings,
-    };
+    return { commentText, deliveryWarnings };
   }
 }

@@ -42,6 +42,66 @@ export interface WebhookRouterDependencies {
   repoRepo?: RepositoryRepository;
 }
 
+const positiveInt = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
+
+const nonEmptyTrimmed = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.trim() ? value.trim() : undefined;
+
+async function handleInstallationLifecycleEvent(params: {
+  eventName: 'installation' | 'installation_repositories';
+  payload: any;
+  ip?: string;
+  syncService: GitHubSyncService;
+  completeDelivery: () => Promise<void>;
+  failDelivery: (reason: string, consumeAttempt?: boolean) => Promise<void>;
+  res: Response;
+}): Promise<Response> {
+  const { eventName, payload, ip, syncService, completeDelivery, failDelivery, res } = params;
+  const action = payload.action;
+  try {
+    if (eventName === 'installation') {
+      const handlers: Record<string, ((p: any, ip?: string) => Promise<unknown>) | undefined> = {
+        created: (p, clientIp) => syncService.handleInstallationCreated(p, clientIp),
+        deleted: (p, clientIp) => syncService.handleInstallationDeleted(p, clientIp),
+        suspend: (p, clientIp) => syncService.handleInstallationSuspended(p, clientIp),
+        unsuspend: (p, clientIp) => syncService.handleInstallationUnsuspended(p, clientIp),
+      };
+      const handler = handlers[action];
+      if (!handler) {
+        await completeDelivery();
+        return res.status(200).json({ status: 'ignored', reason: `Unhandled installation action: ${action}` });
+      }
+      await handler(payload, ip);
+      await completeDelivery();
+      return res.status(200).json({ status: 'processed', event: 'installation', action });
+    }
+
+    const repoHandlers: Record<string, ((p: any, ip?: string) => Promise<unknown>) | undefined> = {
+      added: (p, clientIp) => syncService.handleRepositoriesAdded(p, clientIp),
+      removed: (p, clientIp) => syncService.handleRepositoriesRemoved(p, clientIp),
+    };
+    const handler = repoHandlers[action];
+    if (!handler) {
+      await completeDelivery();
+      return res.status(200).json({ status: 'ignored', reason: `Unhandled installation_repositories action: ${action}` });
+    }
+    await handler(payload, ip);
+    await completeDelivery();
+    return res.status(200).json({ status: 'processed', event: 'installation_repositories', action });
+  } catch (err: any) {
+    const safeErr = scrubSecrets(String(err?.message || 'unknown')).slice(0, 200);
+    console.error(`[GitHub] Error processing ${eventName}.${action}: ${safeErr}`);
+    await failDelivery(safeErr);
+    return res.status(500).json({
+      error:
+        eventName === 'installation'
+          ? 'Failed to process installation lifecycle event'
+          : 'Failed to process installation_repositories event',
+    });
+  }
+}
+
 export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Router {
   const router = Router();
   const syncService = deps.syncService || new GitHubSyncService();
@@ -87,30 +147,28 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
     }
     let leaseToken: string | null = null;
 
-    {
-      try {
-        const claim = await beginWebhookDelivery(deliveryId, { source: 'github' });
-        if (!claim.accepted) {
-          if (claim.reason === 'in_flight') {
-            return res.status(202).json({
-              status: 'duplicate_in_progress',
-              state: claim.state,
-            });
-          }
-          return res.status(200).json({
-            status: 'duplicate_ignored',
+    try {
+      const claim = await beginWebhookDelivery(deliveryId, { source: 'github' });
+      if (!claim.accepted) {
+        if (claim.reason === 'in_flight') {
+          return res.status(202).json({
+            status: 'duplicate_in_progress',
             state: claim.state,
           });
         }
-        leaseToken = claim.leaseToken;
-      } catch (err: any) {
-        // Fail closed: without a dedup guarantee we ask GitHub to retry.
-        console.error(`[GitHub] Delivery dedup unavailable: ${err.message}`);
-        return res.status(503).json({
-          error: 'Delivery deduplication unavailable',
-          retryable: true,
+        return res.status(200).json({
+          status: 'duplicate_ignored',
+          state: claim.state,
         });
       }
+      leaseToken = claim.leaseToken;
+    } catch (err: any) {
+      // Fail closed: without a dedup guarantee we ask GitHub to retry.
+      console.error(`[GitHub] Delivery dedup unavailable: ${err.message}`);
+      return res.status(503).json({
+        error: 'Delivery deduplication unavailable',
+        retryable: true,
+      });
     }
 
     const completeDelivery = async () => {
@@ -150,64 +208,20 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
       return res.status(200).json({ status: 'ignored', reason: 'Unsupported GitHub event action' });
     }
 
-    // -------------------------------------------------------------------------
     // A. Lifecycle Webhook Events: Installation & Repositories
-    // -------------------------------------------------------------------------
-    if (eventName === 'installation') {
-      const action = payload.action;
-      try {
-        if (action === 'created') {
-          await syncService.handleInstallationCreated(payload, req.ip);
-          await completeDelivery();
-          return res.status(200).json({ status: 'processed', event: 'installation', action });
-        } else if (action === 'deleted') {
-          await syncService.handleInstallationDeleted(payload, req.ip);
-          await completeDelivery();
-          return res.status(200).json({ status: 'processed', event: 'installation', action });
-        } else if (action === 'suspend') {
-          await syncService.handleInstallationSuspended(payload, req.ip);
-          await completeDelivery();
-          return res.status(200).json({ status: 'processed', event: 'installation', action });
-        } else if (action === 'unsuspend') {
-          await syncService.handleInstallationUnsuspended(payload, req.ip);
-          await completeDelivery();
-          return res.status(200).json({ status: 'processed', event: 'installation', action });
-        }
-        await completeDelivery();
-        return res.status(200).json({ status: 'ignored', reason: `Unhandled installation action: ${action}` });
-      } catch (err: any) {
-        const safeErr = scrubSecrets(String(err?.message || 'unknown')).slice(0, 200);
-        console.error(`[GitHub] Error processing installation.${action}: ${safeErr}`);
-        await failDelivery(safeErr);
-        return res.status(500).json({ error: 'Failed to process installation lifecycle event' });
-      }
+    if (eventName === 'installation' || eventName === 'installation_repositories') {
+      return handleInstallationLifecycleEvent({
+        eventName,
+        payload,
+        ip: req.ip,
+        syncService,
+        completeDelivery,
+        failDelivery,
+        res,
+      });
     }
 
-    if (eventName === 'installation_repositories') {
-      const action = payload.action;
-      try {
-        if (action === 'added') {
-          await syncService.handleRepositoriesAdded(payload, req.ip);
-          await completeDelivery();
-          return res.status(200).json({ status: 'processed', event: 'installation_repositories', action });
-        } else if (action === 'removed') {
-          await syncService.handleRepositoriesRemoved(payload, req.ip);
-          await completeDelivery();
-          return res.status(200).json({ status: 'processed', event: 'installation_repositories', action });
-        }
-        await completeDelivery();
-        return res.status(200).json({ status: 'ignored', reason: `Unhandled installation_repositories action: ${action}` });
-      } catch (err: any) {
-        const safeErr = scrubSecrets(String(err?.message || 'unknown')).slice(0, 200);
-        console.error(`[GitHub] Error processing installation_repositories.${action}: ${safeErr}`);
-        await failDelivery(safeErr);
-        return res.status(500).json({ error: 'Failed to process installation_repositories event' });
-      }
-    }
-
-    // -------------------------------------------------------------------------
     // B. CI Workflow Execution Events (workflow_job, workflow_run)
-    // -------------------------------------------------------------------------
     const isJobCompleted = eventName === 'workflow_job' && payload?.action === 'completed';
     const isRunCompleted = eventName === 'workflow_run' && payload?.action === 'completed';
 
@@ -219,55 +233,23 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
       });
     }
 
-    const conclusion: 'failure' | 'success' =
-      (payload.workflow_job?.conclusion || payload.workflow_run?.conclusion) as 'failure' | 'success';
-
+    const conclusion = (payload.workflow_job?.conclusion || payload.workflow_run?.conclusion) as 'failure' | 'success';
     if (conclusion !== 'failure' && conclusion !== 'success') {
       await completeDelivery();
       return res.status(200).json({ status: 'ignored', reason: `Ignored conclusion: ${conclusion}` });
     }
 
-    // Strict Identity Extraction
     const isProduction = process.env.NODE_ENV === 'production' || req.headers['x-strict-identity'] === 'true';
-    const rawInstallationId = payload.installation?.id;
-    const installationId =
-      typeof rawInstallationId === 'number' && Number.isInteger(rawInstallationId) && rawInstallationId > 0
-        ? rawInstallationId
-        : undefined;
-    const rawOrgLogin = payload.organization?.login || payload.repository?.owner?.login;
+    const installationId = positiveInt(payload.installation?.id);
     const orgLogin =
-      typeof rawOrgLogin === 'string' && rawOrgLogin.trim()
-        ? rawOrgLogin.trim()
-        : isProduction
-        ? ''
-        : 'default-org';
-    const repoFullName =
-      typeof payload.repository?.full_name === 'string' && payload.repository.full_name.trim()
-        ? payload.repository.full_name.trim()
-        : undefined;
-    const rawRepoId = payload.repository?.id;
-    const githubRepoId =
-      typeof rawRepoId === 'number' && Number.isInteger(rawRepoId) && rawRepoId > 0
-        ? rawRepoId
-        : undefined;
-    const commitSha =
-      typeof payload.workflow_job?.head_sha === 'string' && payload.workflow_job.head_sha.trim()
-        ? payload.workflow_job.head_sha.trim()
-        : typeof payload.workflow_run?.head_sha === 'string' && payload.workflow_run.head_sha.trim()
-        ? payload.workflow_run.head_sha.trim()
-        : undefined;
-    const rawRunId = payload.workflow_run?.id || payload.workflow_job?.run_id;
-    const githubRunId =
-      typeof rawRunId === 'number' && Number.isInteger(rawRunId) && rawRunId > 0
-        ? rawRunId
-        : undefined;
-    const rawJobId = payload.workflow_job?.id || payload.workflow_run?.id;
-    const githubJobId =
-      typeof rawJobId === 'number' && Number.isInteger(rawJobId) && rawJobId > 0
-        ? rawJobId
-        : undefined;
+      nonEmptyTrimmed(payload.organization?.login || payload.repository?.owner?.login) ||
+      (isProduction ? '' : 'default-org');
+    const repoFullName = nonEmptyTrimmed(payload.repository?.full_name);
+    const githubRepoId = positiveInt(payload.repository?.id);
+    const commitSha = nonEmptyTrimmed(payload.workflow_job?.head_sha) || nonEmptyTrimmed(payload.workflow_run?.head_sha);
+    const githubRunId = positiveInt(payload.workflow_run?.id || payload.workflow_job?.run_id);
+    const githubJobId = positiveInt(payload.workflow_job?.id || payload.workflow_run?.id);
 
-    // In strict/production mode, strictly require authentic identity parameters without fallback fabrication
     if (
       isProduction &&
       (!installationId || !orgLogin || !repoFullName || !githubRepoId || !githubRunId || !githubJobId || !commitSha)
@@ -279,9 +261,7 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
       });
     }
 
-    // In production the installation and repository must already be linked.
-    // An unknown installation or removed repository is acknowledged and
-    // ignored; database outages fail closed so GitHub can retry the delivery.
+    // Verify active tenant installation & repository link before rate-limiting/enqueueing
     let cachedOrg: Awaited<ReturnType<typeof orgRepo.findByGithubInstallationId>> | undefined;
     if (isProduction && installationId && githubRepoId && repoFullName) {
       try {
@@ -307,16 +287,12 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
       }
     }
 
-    // Check if installation is suspended or deleted (reuse prod lookup when available — BE-031)
     if (installationId && cachedOrg === undefined) {
       try {
         const org = await orgRepo.findByGithubInstallationId(installationId);
         if (org && org.installation_status === 'suspended') {
           await completeDelivery();
-          return res.status(200).json({
-            status: 'ignored',
-            reason: 'Organization installation is suspended',
-          });
+          return res.status(200).json({ status: 'ignored', reason: 'Organization installation is suspended' });
         }
         if (org && org.installation_status === 'deleted') {
           await completeDelivery();
@@ -327,10 +303,7 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
         }
       } catch (err: any) {
         await failDelivery(scrubSecrets(String(err?.message || 'unknown')).slice(0, 200));
-        return res.status(503).json({
-          error: 'GitHub installation status lookup unavailable',
-          retryable: true,
-        });
+        return res.status(503).json({ error: 'GitHub installation status lookup unavailable', retryable: true });
       }
     }
 
@@ -342,8 +315,6 @@ export function createWebhooksRouter(deps: WebhookRouterDependencies = {}): Rout
       return res.status(503).json({ error: 'Webhook rate protection unavailable', retryable: true });
     }
     if (!rateCheck.allowed) {
-      // Transient backpressure: release the lease without consuming an attempt
-      // so GitHub's retry of this same delivery id is accepted again.
       await failDelivery('rate_limited', false);
       return res.status(429).json({
         error: 'Too Many Requests',

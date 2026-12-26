@@ -1,5 +1,6 @@
+import { useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from './client';
+import { api, ApiError } from './client';
 import {
   AdhocDiagnoseRequest,
   FeedbackCategory,
@@ -532,4 +533,74 @@ export function useSubmitSecurityReportMutation() {
       void qc.invalidateQueries({ queryKey: ['notifications'] });
     },
   });
+}
+
+export type SyncErrorKind = 'reauth_required' | 'already_active' | 'failed';
+
+export function classifySyncError(error: unknown): { kind: SyncErrorKind; message: string } {
+  const code = error instanceof ApiError ? error.code : (error as { code?: string })?.code;
+  const status = error instanceof ApiError ? error.status : (error as { status?: number })?.status;
+  if (code === 'SYNC_REAUTH_REQUIRED' || status === 401) {
+    return {
+      kind: 'reauth_required',
+      message:
+        error instanceof Error && error.message
+          ? error.message
+          : 'GitHub authorization expired. Reconnect GitHub to resume sync.',
+    };
+  }
+  if (code === 'SYNC_ALREADY_ACTIVE') {
+    return {
+      kind: 'already_active',
+      message: 'Repository discovery is active. Wait for the current sync to finish.',
+    };
+  }
+  return {
+    kind: 'failed',
+    message:
+      error instanceof Error && error.message
+        ? error.message
+        : 'Could not start GitHub synchronization.',
+  };
+}
+
+/**
+ * Shared mutation to enqueue GitHub repository/organization synchronization
+ * and keep workspace sync status & repository caches consistent across views.
+ */
+export function useSyncGitHubMutation(workspaceId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.syncGitHub({ workspaceId: workspaceId ?? undefined }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.repositories(workspaceId) });
+    },
+    onError: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.githubSyncStatus(workspaceId) });
+    },
+  });
+}
+
+/**
+ * Fires `onComplete` once whenever background sync transitions from `queued` or
+ * `syncing` to `completed`. Used to refresh repository lists automatically.
+ */
+export function useOnSyncComplete(
+  status: string | undefined,
+  onComplete: () => void
+): void {
+  const prevStatusRef = useRef<string | undefined>(undefined);
+  const callbackRef = useRef(onComplete);
+  callbackRef.current = onComplete;
+
+  useEffect(() => {
+    if (
+      (prevStatusRef.current === 'queued' || prevStatusRef.current === 'syncing') &&
+      status === 'completed'
+    ) {
+      callbackRef.current();
+    }
+    prevStatusRef.current = status;
+  }, [status]);
 }

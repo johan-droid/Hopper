@@ -1,7 +1,7 @@
 /**
  * B6. Workflow Engine — Job Orchestration & Concurrency Control.
  * Responsibilities:
- * - Enqueues canonical CI events into the durable job store / Vercel Queues.
+ * - Enqueues canonical CI events into the PostgreSQL durable job store (`hopper_job_queue`).
  * - Coordinates PostgreSQL matrix-burst locking to deduplicate parallel runner
  *   evaluations of the same failure signature.
  * - Reports lock contention so the consumer can reschedule with backoff.

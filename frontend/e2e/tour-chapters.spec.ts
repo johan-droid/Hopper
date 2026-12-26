@@ -244,6 +244,8 @@ test.describe('guided tour chapters, context awareness & lifecycle', () => {
     await overview.getByTestId('tour-chapter-item').nth(6).click();
     await expect(page).toHaveURL(/\/app\/settings\/general$/);
     await expect(popover).toContainText('Chapter 7 of 7 · Personalization & Productivity');
+    // Allow cross-route target spotlight to settle before re-opening the chapter navigator.
+    await expect(page.getByTestId('tour-spotlight')).toBeVisible();
 
     // Escape closes the navigator without ending the tour
     await page.getByTestId('tour-chapter-button').click();

@@ -10,6 +10,12 @@ Welcome to the **Hopper Technical Documentation System**. This directory is the 
 docs/
 ├── README.md                           # This navigation index
 │
+├── onboarding/                         # Progressive 17-doc developer tour & architecture diagrams
+│   ├── README.md                       # Onboarding index & recommended reading order
+│   ├── 01_START_HERE.md                # 5-minute orientation & core mental models
+│   ├── FIRST_DAY_GUIDE.md              # Hands-on Day-1 setup & walkthrough
+│   └── QUICK_REFERENCE.md              # Commands, core files, API prefixes & env vars
+│
 ├── product/
 │   └── VISION.md                       # Mission, core value prop, tiers, non-goals
 │
@@ -93,9 +99,9 @@ docs/
 5. Use [`DATA_PROVENANCE.md`](architecture/DATA_PROVENANCE.md) before adding any business-facing UI value; no fabricated metrics are permitted.
 
 ### For Human Developers & Contributors
-1. Begin with the root [`README.md`](../README.md) for a project overview.
-2. Follow [`GETTING_STARTED.md`](development/GETTING_STARTED.md) to set up your local development environment.
-3. Consult [`DEVELOPMENT_GUIDELINES.md`](development/DEVELOPMENT_GUIDELINES.md) and [`CONTRIBUTING.md`](development/CONTRIBUTING.md) when preparing pull requests.
+1. Begin with [`onboarding/01_START_HERE.md`](onboarding/01_START_HERE.md) (or the full [`docs/onboarding/`](onboarding/README.md) tour) and [`FIRST_DAY_GUIDE.md`](onboarding/FIRST_DAY_GUIDE.md), alongside root [`README.md`](../README.md).
+2. Follow [`GETTING_STARTED.md`](development/GETTING_STARTED.md) or [`12_LOCAL_DEVELOPMENT_GUIDE.md`](onboarding/12_LOCAL_DEVELOPMENT_GUIDE.md) to set up your local development environment.
+3. Consult [`DEVELOPMENT_GUIDELINES.md`](development/DEVELOPMENT_GUIDELINES.md), [`CONTRIBUTING.md`](development/CONTRIBUTING.md), and [`14_CONTRIBUTION_GUIDE.md`](onboarding/14_CONTRIBUTION_GUIDE.md) when preparing changes.
 4. Follow [`REPOSITORY_MAINTENANCE.md`](development/REPOSITORY_MAINTENANCE.md) for repository hygiene checks, cleanup rules, and documentation governance (see [`ROUTE_COMPONENT_MATRIX.md`](ROUTE_COMPONENT_MATRIX.md) and [`SYSTEM_TOUR.md`](SYSTEM_TOUR.md) for frontend routes and guided-tour mapping).
 
 ---
