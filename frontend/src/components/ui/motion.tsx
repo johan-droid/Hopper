@@ -1,4 +1,7 @@
+'use client';
+
 import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, type Transition } from 'motion/react';
 import { cn } from '../../lib/cn';
 
 /**
@@ -12,6 +15,17 @@ export const MOTION_DURATION = {
   modal: 220,
   sidebar: 250,
   panel: 260,
+} as const;
+
+/**
+ * Calibrated Motion.dev spring presets matching Hopper's restrained developer-ops
+ * interaction feel: crisp, immediate, zero floaty wobble.
+ */
+export const MOTION_SPRING = {
+  snappy: { type: 'spring', stiffness: 540, damping: 36, mass: 0.7 } satisfies Transition,
+  panel: { type: 'spring', stiffness: 420, damping: 34, mass: 0.85 } satisfies Transition,
+  gentle: { type: 'spring', stiffness: 320, damping: 30, mass: 0.9 } satisfies Transition,
+  page: { duration: 0.18, ease: [0.16, 1, 0.3, 1] } satisfies Transition,
 } as const;
 
 /**
@@ -138,8 +152,8 @@ export function useAnimatedPresence(
 }
 
 /**
- * Smooth CSS-Grid-based collapsible container (0fr -> 1fr) with opacity
- * transition and automatic `inert` handling when collapsed.
+ * Smooth CSS-Grid-based collapsible container (0fr -> 1fr) paired with GPU opacity
+ * and automatic `inert` handling when collapsed.
  */
 export const MotionCollapsible: React.FC<{
   open: boolean;
@@ -162,8 +176,9 @@ export const MotionCollapsible: React.FC<{
 );
 
 /**
- * Origin-aware floating surface for dropdowns and popovers with enter/exit
- * animation, Escape dismissal, outside-click dismissal, and focus restoration.
+ * Origin-aware floating surface backed by Motion.dev `AnimatePresence` + spring
+ * transforms, preserving Escape dismissal, outside-click dismissal, and trigger
+ * focus restoration.
  */
 export const MotionDropdown: React.FC<{
   open: boolean;
@@ -186,7 +201,7 @@ export const MotionDropdown: React.FC<{
   className,
   children,
 }) => {
-  const { mounted, exiting } = useAnimatedPresence(open, MOTION_DURATION.instant);
+  const reduced = useReducedMotion();
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -217,8 +232,6 @@ export const MotionDropdown: React.FC<{
     };
   }, [open, onClose, triggerRef]);
 
-  if (!mounted) return null;
-
   const originClass =
     origin === 'top-right'
       ? 'origin-top-right right-0 top-full mt-1'
@@ -226,33 +239,116 @@ export const MotionDropdown: React.FC<{
         ? 'origin-top-left left-0 top-full mt-1'
         : 'origin-bottom-left left-0 bottom-full mb-1';
 
+  const yOffset = origin === 'bottom-left' ? 4 : -4;
+
   return (
-    <div
-      ref={panelRef}
-      id={id}
-      role={role}
-      aria-label={ariaLabel}
-      className={cn(
-        'surface-floating absolute z-layer-floating rounded-lg',
-        originClass,
-        exiting ? 'dropdown-exit pointer-events-none' : 'dropdown-enter',
-        className
-      )}
-    >
-      {children}
-    </div>
+    <AnimatePresence>
+      {open ? (
+        <motion.div
+          ref={panelRef}
+          id={id}
+          role={role}
+          aria-label={ariaLabel}
+          initial={reduced ? { opacity: 0 } : { opacity: 0, y: yOffset, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={reduced ? { opacity: 0 } : { opacity: 0, y: yOffset * 0.7, scale: 0.97 }}
+          transition={reduced ? { duration: 0.08 } : MOTION_SPRING.snappy}
+          className={cn(
+            'surface-floating absolute z-layer-floating rounded-lg',
+            originClass,
+            className
+          )}
+        >
+          {children}
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
   );
 };
 
 /**
- * Page-level transition wrapper for route content inside AppShell.
+ * Page-level Motion.dev transition wrapper for route content inside AppShell.
  */
 export const MotionPage: React.FC<{
   routeKey: string;
   className?: string;
   children: React.ReactNode;
-}> = ({ routeKey, className, children }) => (
-  <div key={routeKey} className={cn('page-enter', className)}>
-    {children}
-  </div>
-);
+}> = ({ routeKey, className, children }) => {
+  const reduced = useReducedMotion();
+  return (
+    <motion.div
+      key={routeKey}
+      initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={reduced ? { duration: 0.1 } : MOTION_SPRING.page}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+};
+
+/**
+ * Staggered reveal container & item using Motion.dev `staggerChildren` variants.
+ */
+const STAGGER_CONTAINER = {
+  hidden: { opacity: 0 },
+  visible: {
+    opacity: 1,
+    transition: {
+      staggerChildren: 0.04,
+      delayChildren: 0.01,
+    },
+  },
+};
+
+const STAGGER_ITEM = {
+  hidden: { opacity: 0, y: 8, scale: 0.99 },
+  visible: {
+    opacity: 1,
+    y: 0,
+    scale: 1,
+    transition: MOTION_SPRING.panel,
+  },
+};
+
+export const MotionStaggerGroup: React.FC<{
+  className?: string;
+  'aria-label'?: string;
+  children: React.ReactNode;
+}> = ({ className, 'aria-label': ariaLabel, children }) => {
+  const reduced = useReducedMotion();
+  if (reduced) {
+    return (
+      <div className={className} aria-label={ariaLabel}>
+        {children}
+      </div>
+    );
+  }
+  return (
+    <motion.div
+      variants={STAGGER_CONTAINER}
+      initial="hidden"
+      animate="visible"
+      aria-label={ariaLabel}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+};
+
+export const MotionStaggerItem: React.FC<{
+  className?: string;
+  children: React.ReactNode;
+}> = ({ className, children }) => {
+  const reduced = useReducedMotion();
+  if (reduced) {
+    return <div className={className}>{children}</div>;
+  }
+  return (
+    <motion.div variants={STAGGER_ITEM} className={className}>
+      {children}
+    </motion.div>
+  );
+};

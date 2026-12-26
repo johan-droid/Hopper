@@ -1,10 +1,11 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { motion } from 'motion/react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Minus } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { Badge, Card, CardHeader, EmptyState, StatusDot } from '../../components/ui/primitives';
 import type { Tone } from '../../components/ui/primitives';
-import { useReducedMotion } from '../../components/ui/motion';
+import { MOTION_SPRING, useReducedMotion } from '../../components/ui/motion';
 import { flakinessLabel, formatNumber, formatRelativeTime, shortSha, truncate } from '../../lib/format';
 import { ROUTES } from '../../lib/routes';
 import type { HealthSummary } from './health';
@@ -117,6 +118,7 @@ export const Sparkline: React.FC<{
   tone?: Tone;
   className?: string;
 }> = ({ values, tone = 'accent', className }) => {
+  const reduced = useReducedMotion();
   if (values.length < 2) return <span aria-hidden className={cn('block h-6', className)} />;
   const max = Math.max(...values, 1);
   const W = 100;
@@ -126,14 +128,16 @@ export const Sparkline: React.FC<{
   const coords = values.map(
     (value, index) => [index * step, H - pad - (value / max) * (H - pad * 2)] as const
   );
-  const points = coords.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
+  const pathData = coords
+    .map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${x.toFixed(2)},${y.toFixed(2)}`)
+    .join(' ');
   const baseline = `0,${H - pad} ${W},${H - pad}`;
   return (
     <svg
       aria-hidden
       viewBox={`0 0 ${W} ${H}`}
       preserveAspectRatio="none"
-      className={cn('hp-line-reveal h-6 w-full overflow-visible', className)}
+      className={cn('h-6 w-full overflow-visible', className)}
     >
       <polyline
         points={baseline}
@@ -142,14 +146,17 @@ export const Sparkline: React.FC<{
         vectorEffect="non-scaling-stroke"
         className="stroke-hairline"
       />
-      <polyline
-        points={points}
+      <motion.path
+        d={pathData}
         fill="none"
         strokeWidth="1.5"
         strokeLinecap="round"
         strokeLinejoin="round"
         vectorEffect="non-scaling-stroke"
         className={TONE_STROKE[tone]}
+        initial={reduced ? false : { pathLength: 0, opacity: 0.4 }}
+        animate={{ pathLength: 1, opacity: 1 }}
+        transition={reduced ? { duration: 0 } : { duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
       />
     </svg>
   );
@@ -195,25 +202,58 @@ export const KpiTile: React.FC<{
   goodWhen?: 'down' | 'up';
   spark?: number[];
   testId?: string;
-}> = ({ label, value, suffix, hint, tone = 'neutral', stagger = 0, delta, goodWhen, spark, testId }) => (
-  <div
-    data-testid={testId}
-    style={{ '--stagger': stagger } as React.CSSProperties}
-    className="surface hp-enter relative flex flex-col overflow-hidden rounded-lg px-4 py-3.5 transition-colors duration-fast hover:border-[var(--hp-border-strong)]"
-  >
-    <span aria-hidden className={cn('metric-rail', RAIL[tone])} />
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-xs font-medium text-ink-muted">{label}</span>
-      <StatusDot tone={tone} />
+  to?: string;
+}> = ({ label, value, suffix, hint, tone = 'neutral', stagger = 0, delta, goodWhen, spark, testId, to }) => {
+  const inner = (
+    <>
+      <span aria-hidden className={cn('metric-rail', RAIL[tone])} />
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-ink-muted">{label}</span>
+        <div className="flex items-center gap-1.5">
+          {to ? (
+            <ArrowUpRight
+              className="h-3 w-3 text-ink-muted transition-[transform,color] duration-fast group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-accent"
+              aria-hidden
+            />
+          ) : null}
+          <StatusDot tone={tone} />
+        </div>
+      </div>
+      <p className="mt-2 font-mono text-[28px] font-semibold leading-none tracking-display text-ink tabular-nums">
+        {typeof value === 'number' ? <CountUp value={value} suffix={suffix} /> : value}
+      </p>
+      <div className="mt-2 min-h-5">{delta ? <DeltaChip delta={delta} goodWhen={goodWhen} /> : null}</div>
+      {spark ? <Sparkline values={spark} tone={tone === 'neutral' ? 'accent' : tone} className="mt-2" /> : null}
+      {hint ? <p className="mt-2 text-xs leading-snug text-ink-muted">{hint}</p> : null}
+    </>
+  );
+
+  const sharedClasses =
+    'surface group relative flex h-full flex-col overflow-hidden rounded-lg px-4 py-3.5 transition-[border-color,transform] duration-fast hover:border-[var(--hp-border-strong)]';
+
+  if (to) {
+    return (
+      <Link
+        to={to}
+        data-testid={testId}
+        style={{ '--stagger': stagger } as React.CSSProperties}
+        className={cn(sharedClasses, 'hp-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent')}
+      >
+        {inner}
+      </Link>
+    );
+  }
+
+  return (
+    <div
+      data-testid={testId}
+      style={{ '--stagger': stagger } as React.CSSProperties}
+      className={sharedClasses}
+    >
+      {inner}
     </div>
-    <p className="mt-2 font-mono text-[28px] font-semibold leading-none tracking-display text-ink tabular-nums">
-      {typeof value === 'number' ? <CountUp value={value} suffix={suffix} /> : value}
-    </p>
-    <div className="mt-2 min-h-5">{delta ? <DeltaChip delta={delta} goodWhen={goodWhen} /> : null}</div>
-    {spark ? <Sparkline values={spark} tone={tone === 'neutral' ? 'accent' : tone} className="mt-2" /> : null}
-    {hint ? <p className="mt-2 text-xs leading-snug text-ink-muted">{hint}</p> : null}
-  </div>
-);
+  );
+};
 
 /* -------------------------------------------------------------------------- */
 /* Day strip (calendar heat)                                                  */
@@ -343,9 +383,14 @@ export const HealthHero: React.FC<{
             className="mt-4 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-overlay ring-1 ring-inset ring-hairline"
           >
             {score !== null && !loading ? (
-              <div key={score} className="h-full overflow-hidden rounded-full" style={{ width: `${score}%` }}>
-                <div className={cn('hp-meter-fill h-full w-full rounded-full', TONE_FILL[tone])} />
-              </div>
+              <motion.div
+                key={score}
+                initial={{ scaleX: 0 }}
+                animate={{ scaleX: 1 }}
+                transition={MOTION_SPRING.gentle}
+                className={cn('h-full origin-left rounded-full', TONE_FILL[tone])}
+                style={{ width: `${score}%` }}
+              />
             ) : null}
           </div>
 

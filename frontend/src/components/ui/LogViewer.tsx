@@ -16,11 +16,24 @@ export interface LogViewerProps {
   focusedLine?: number | null;
   /** Incrementing token to re-trigger the flash animation on repeat clicks. */
   flashTick?: number;
+  /** Optional caption shown in the terminal header bar (defaults to `CI output`). */
+  terminalTitle?: string;
 }
 
 interface RenderedLine {
   number: number;
   text: string;
+  level: 'error' | 'warn' | 'info';
+}
+
+function classifyLogLevel(text: string): 'error' | 'warn' | 'info' {
+  if (/\b(ERR!|ERROR|FAIL(?:ED)?|FATAL|Exception|AssertionError|TS\d{4})\b/i.test(text)) {
+    return 'error';
+  }
+  if (/\b(WARN(?:ING)?|deprecated|timeout)\b/i.test(text)) {
+    return 'warn';
+  }
+  return 'info';
 }
 
 /**
@@ -28,7 +41,7 @@ interface RenderedLine {
  * ordered list so the DOM stays simple for the common case.
  */
 const VIRTUALIZE_AFTER = 200;
-const ESTIMATED_ROW_HEIGHT = 19;
+const ESTIMATED_ROW_HEIGHT = 20;
 
 const LogLine: React.FC<{
   line: RenderedLine;
@@ -48,22 +61,47 @@ const LogLine: React.FC<{
     data-flashing={isFlashing || undefined}
     style={style}
     className={cn(
-      'flex gap-3 border-l-2 px-3',
+      'flex items-baseline gap-3 border-l-2 px-3 py-0.5 transition-colors duration-fast',
       isFlashing
         ? 'hp-line-flash border-l-[var(--hp-accent)]'
         : isEvidence
-          ? 'border-l-danger bg-danger/5'
+          ? 'border-l-danger bg-danger/10'
           : isMatch
-            ? 'border-l-warning bg-warning/5'
-            : 'border-l-transparent'
+            ? 'border-l-warning bg-warning/10'
+            : line.level === 'error'
+              ? 'border-l-danger/50 bg-danger/[0.04]'
+              : 'border-l-transparent hover:bg-white/[0.03]'
     )}
   >
-    <span className="w-10 shrink-0 select-none text-right text-ink-muted/70" aria-hidden>
+    <span className="w-10 shrink-0 select-none text-right font-mono text-[10.5px] text-ink-muted/70 tabular-nums" aria-hidden>
       {line.number}
     </span>
+    {isEvidence ? (
+      <span
+        className="shrink-0 rounded bg-danger/20 px-1 py-0 text-[9px] font-semibold uppercase tracking-wider text-danger"
+        aria-hidden
+      >
+        EVIDENCE
+      </span>
+    ) : line.level === 'error' ? (
+      <span
+        className="shrink-0 rounded bg-danger/15 px-1 py-0 text-[9px] font-medium uppercase tracking-wider text-danger/90"
+        aria-hidden
+      >
+        ERR
+      </span>
+    ) : line.level === 'warn' ? (
+      <span
+        className="shrink-0 rounded bg-warning/15 px-1 py-0 text-[9px] font-medium uppercase tracking-wider text-warning/90"
+        aria-hidden
+      >
+        WARN
+      </span>
+    ) : null}
     <span
       className={cn(
         'log-line text-ink-secondary',
+        isEvidence && 'text-ink',
         wrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'
       )}
     >
@@ -80,6 +118,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
   highlightLines = [],
   focusedLine = null,
   flashTick = 0,
+  terminalTitle = 'CI output',
 }) => {
   const [query, setQuery] = useState('');
   const [wrap, setWrap] = useState(true);
@@ -88,7 +127,11 @@ export const LogViewer: React.FC<LogViewerProps> = ({
 
   const lines = useMemo<RenderedLine[]>(() => {
     const raw = content.replace(/\r\n/g, '\n').split('\n');
-    return raw.map((text, index) => ({ number: startLine + index, text }));
+    return raw.map((text, index) => ({
+      number: startLine + index,
+      text,
+      level: classifyLogLevel(text),
+    }));
   }, [content, startLine]);
 
   const highlightSet = useMemo(() => new Set(highlightLines), [highlightLines]);
@@ -126,9 +169,26 @@ export const LogViewer: React.FC<LogViewerProps> = ({
   }, [focusedLine, flashTick, lines, virtual, virtualizer]);
 
   return (
-    <div className={cn('hop-log-surface overflow-hidden rounded-md border border-hairline', className)}>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-3 py-2">
-        <div className="flex items-center gap-2">
+    <div className={cn('hop-log-surface hop-terminal-well overflow-hidden rounded-lg', className)}>
+      <div className="hop-terminal-header flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+        <div className="flex items-center gap-2.5">
+          <span className="hidden items-center gap-1.5 sm:inline-flex" aria-hidden>
+            <span className="h-2.5 w-2.5 rounded-full bg-white/15" />
+            <span className="h-2.5 w-2.5 rounded-full bg-white/15" />
+            <span className="h-2.5 w-2.5 rounded-full bg-accent/60" />
+          </span>
+          <span className="font-mono text-[11px] font-medium text-ink-secondary">{terminalTitle}</span>
+          <span className="font-mono text-[10.5px] tabular-nums text-ink-muted">
+            {lines.length.toLocaleString()} {lines.length === 1 ? 'line' : 'lines'}
+            {virtual ? ' · windowed' : ''}
+          </span>
+          {highlightLines.length > 0 ? (
+            <span className="rounded bg-danger/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-danger tabular-nums">
+              {highlightLines.length} highlighted
+            </span>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           <label className="sr-only" htmlFor="log-search">
             Search log lines
           </label>
@@ -137,25 +197,18 @@ export const LogViewer: React.FC<LogViewerProps> = ({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search log lines…"
-            className="h-7 w-48 text-xs"
+            className="h-7 w-40 text-xs sm:w-48"
           />
           {normalizedQuery ? (
             <span className="text-xs tabular-nums text-ink-muted" aria-live="polite">
               {matchCount} match{matchCount === 1 ? '' : 'es'}
             </span>
           ) : null}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {virtual ? (
-            <span className="text-[11px] tabular-nums text-ink-muted">
-              {lines.length.toLocaleString()} lines (windowed)
-            </span>
-          ) : null}
           <button
             type="button"
             aria-pressed={wrap}
             onClick={() => setWrap((current) => !current)}
-            className="inline-flex min-h-7 items-center rounded-md border border-hairline bg-raised px-2 text-[11px] font-medium text-ink-secondary transition-colors duration-fast ease-standard hover:border-ink-muted/50 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+            className="hp-press inline-flex min-h-7 items-center rounded-md border border-hairline bg-raised px-2 text-[11px] font-medium text-ink-secondary hover:border-ink-muted/50 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
             title="Toggle line wrapping"
           >
             Wrap lines
@@ -166,7 +219,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
 
       <div
         ref={scrollRef}
-        className="overflow-auto font-mono text-[11.5px] leading-[1.65]"
+        className="overflow-auto py-1 font-mono text-[11.5px] leading-[1.65]"
         style={{ maxHeight }}
         tabIndex={0}
         role="region"

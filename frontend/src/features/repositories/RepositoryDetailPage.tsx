@@ -25,6 +25,7 @@ import {
 } from '../../components/ui/primitives';
 import { DataTable, Pagination } from '../../components/ui/DataTable';
 import { LogViewer } from '../../components/ui/LogViewer';
+import { ExecutionTimeline } from '../../components/ui/ExecutionTimeline';
 import { filterFailures, pageCount, paginate, type TimeRange } from '../../lib/filters';
 import { formatDuration, formatRelativeTime, shortSha } from '../../lib/format';
 import { parseEnumParam, parsePositivePage, patchSearchParams } from '../../lib/url-state';
@@ -422,7 +423,21 @@ const RepositoryDetailPage: React.FC = () => {
                   ) : null}
                 </div>
 
-                <LogViewer content={selected.sanitizedLogSnippet} maxHeight="18rem" />
+                <ExecutionTimeline
+                  failedAt={selected.failedAt}
+                  commitSha={selected.commitSha}
+                  exitCode={selected.exitCode}
+                  durationMs={selected.durationMs}
+                  snippet={selected.sanitizedLogSnippet}
+                  hasDiagnosis={false}
+                  prNumber={selected.prNumber}
+                />
+
+                <LogViewer
+                  content={selected.sanitizedLogSnippet}
+                  terminalTitle={`${selected.workflowName ?? 'workflow'} · ${selected.jobName ?? 'job'}`}
+                  maxHeight="18rem"
+                />
                 <p className="text-[11px] text-ink-muted">
                   This excerpt is the scrubbed copy stored by Hopper, not the full raw log.
                 </p>

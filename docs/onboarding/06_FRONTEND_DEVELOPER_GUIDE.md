@@ -54,5 +54,5 @@ Consumers already wired to these shared helpers:
 ## 4. Design System & Tactile Motion
 
 - **Palette & Tokens:** [`frontend/src/styles/tokens.css`](../../frontend/src/styles/tokens.css) unifies Light and Dark themes on an Obsidian/Zinc + Emerald palette (`#09090B` / `#FAFAFA` canvases, `#10B981` / `#047857` emerald accents, dark `#0C0D11` / `#0E1015` code/terminal wells).
-- **Zero External Animation Dependencies:** All spring press states (`hp-press`, `hp-row-press`), sliding navigation pills, and click pulses use GPU-composited CSS + lightweight React hooks (`frontend/src/styles/motion.css`, `MotionPrimitives.tsx`), respecting `prefers-reduced-motion`.
+- **Hybrid `motion/react` + CSS Tactile Motion:** Layout transitions, dialogs, toasts, command palette, drawer reveals, SVG chart draws, and active pill indicators use open-source `motion/react` (`MotionConfig reducedMotion="user"` in `providers.tsx`, spring presets in `motion.tsx` and `MotionPrimitives.tsx`), paired with lightweight GPU-composited pointer-origin click pulses and micro-press states (`frontend/src/styles/motion.css`), all respecting `prefers-reduced-motion`.
 - **Rule of Thumb for Every Component:** Handle loading (skeletons), empty (`EmptyState`), error, and mobile (`390px`) layouts explicitly without `dangerouslySetInnerHTML` or external image CDNs.

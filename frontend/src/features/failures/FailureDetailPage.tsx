@@ -15,6 +15,7 @@ import {
 } from '../../components/ui/primitives';
 import { Breadcrumbs } from '../../components/ui/feedback';
 import { LogViewer } from '../../components/ui/LogViewer';
+import { ExecutionTimeline } from '../../components/ui/ExecutionTimeline';
 import { SplitInspector } from '../../components/ui/SplitInspector';
 import { ROUTES } from '../../lib/routes';
 import { describeRouteError } from '../../lib/api-errors';
@@ -232,6 +233,22 @@ const FailureDetailPage: React.FC = () => {
         </div>
       </Card>
 
+      <ExecutionTimeline
+        className="mb-4"
+        failedAt={failure.failedAt}
+        commitSha={failure.commitSha}
+        exitCode={failure.exitCode}
+        durationMs={failure.durationMs}
+        snippet={failure.sanitizedLogSnippet}
+        signatureHash={failure.signatureHash}
+        errorCategory={failure.errorCategory}
+        flakinessScore={failure.flakinessScore}
+        hasDiagnosis={Boolean(report)}
+        provenanceLabel={report ? provenance.badgeLabel : null}
+        modelName={report?.llmModelUsed ?? null}
+        prNumber={failure.prNumber}
+      />
+
       <SplitInspector
         leftLabel="Log evidence"
         rightLabel="Diagnosis"
@@ -257,6 +274,7 @@ const FailureDetailPage: React.FC = () => {
                   highlightLines={highlightLines}
                   focusedLine={focusedLine}
                   flashTick={flashTick}
+                  terminalTitle={`${failure.workflowName ?? 'workflow'} · ${failure.jobName ?? 'job'}`}
                   maxHeight="28rem"
                 />
               ) : (

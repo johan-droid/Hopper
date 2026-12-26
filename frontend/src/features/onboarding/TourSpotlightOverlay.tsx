@@ -331,15 +331,32 @@ export const TourSpotlightOverlay: React.FC = () => {
           rect.bottom <= window.innerHeight - 16 &&
           rect.right <= window.innerWidth;
         if (!isAlreadyInView && typeof el.scrollIntoView === 'function') {
+          // Snap immediately so target geometry and floating popover coordinates
+          // settle on frame 1 instead of drifting beneath clicks during smooth scroll.
           el.scrollIntoView({
-            behavior: reducedMotion ? 'auto' : 'smooth',
+            behavior: 'auto',
             block: 'center',
             inline: 'nearest',
           });
         }
-        measure();
-        if (!isAlreadyInView && !reducedMotion) {
-          settleTimers.push(window.setTimeout(measure, 180));
+        const measured = measure();
+        if (!measured || (!isAlreadyInView && !reducedMotion)) {
+          settleTimers.push(
+            window.setTimeout(() => {
+              if (!measure() && typeof el.scrollIntoView === 'function') {
+                el.scrollIntoView({ behavior: 'auto', block: 'center', inline: 'nearest' });
+                measure();
+              }
+            }, 60)
+          );
+          settleTimers.push(
+            window.setTimeout(() => {
+              if (!measure() && typeof el.scrollIntoView === 'function') {
+                el.scrollIntoView({ behavior: 'auto', block: 'center', inline: 'nearest' });
+              }
+              measure();
+            }, 180)
+          );
           settleTimers.push(window.setTimeout(measure, 360));
         }
         if (typeof ResizeObserver === 'function' && !resizeObserver) {
@@ -432,7 +449,7 @@ export const TourSpotlightOverlay: React.FC = () => {
     }, 0);
     return () => {
       window.clearTimeout(timer);
-      previouslyFocusedRef.current?.focus();
+      previouslyFocusedRef.current?.focus({ preventScroll: true });
     };
   }, [activeTour]);
 

@@ -21,6 +21,7 @@ import {
 } from '../../components/ui/primitives';
 import { DataTable, Pagination } from '../../components/ui/DataTable';
 import { LogViewer } from '../../components/ui/LogViewer';
+import { ExecutionTimeline } from '../../components/ui/ExecutionTimeline';
 import { SlidingPillGroup } from '../../components/ui/MotionPrimitives';
 import { filterFailures, pageCount, paginate, type TimeRange } from '../../lib/filters';
 import { formatDuration, formatRelativeTime, shortSha } from '../../lib/format';
@@ -432,8 +433,35 @@ const ActivityPage: React.FC = () => {
               </>
             }
           />
-          <div className="grid gap-4 px-5 pb-5 lg:grid-cols-[1.3fr_1fr]">
-            <LogViewer content={selected.sanitizedLogSnippet} maxHeight="22rem" />
+          <div className="space-y-4 px-5 pb-5">
+            {(() => {
+              const diagnosis = diagnosisByFailure.get(selected.id);
+              const provenance = diagnosis
+                ? resolveDiagnosisProvenance({ source: diagnosis.source, model: diagnosis.llmModelUsed })
+                : null;
+              return (
+                <ExecutionTimeline
+                  failedAt={selected.failedAt}
+                  commitSha={selected.commitSha}
+                  exitCode={selected.exitCode}
+                  durationMs={selected.durationMs}
+                  snippet={selected.sanitizedLogSnippet}
+                  signatureHash={diagnosis?.signatureHash ?? null}
+                  errorCategory={diagnosis?.errorCategory ?? null}
+                  flakinessScore={diagnosis?.flakinessScore ?? null}
+                  hasDiagnosis={Boolean(diagnosis)}
+                  provenanceLabel={provenance?.badgeLabel ?? null}
+                  modelName={diagnosis?.llmModelUsed ?? null}
+                  prNumber={selected.prNumber}
+                />
+              );
+            })()}
+            <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
+            <LogViewer
+              content={selected.sanitizedLogSnippet}
+              terminalTitle={`${selected.workflowName ?? 'workflow'} · ${selected.jobName ?? 'job'}`}
+              maxHeight="22rem"
+            />
             {(() => {
               const diagnosis = diagnosisByFailure.get(selected.id);
               if (!diagnosis) {
@@ -469,6 +497,7 @@ const ActivityPage: React.FC = () => {
                 </div>
               );
             })()}
+            </div>
           </div>
         </Card>
       ) : failuresQuery.isLoading && activeRepoId ? (

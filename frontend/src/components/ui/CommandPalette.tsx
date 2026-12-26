@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import { ALL_NAV_GROUPS, ROUTES } from '../../lib/routes';
 import { useUiStore } from '../../store/useAppStore';
 import { cn } from '../../lib/cn';
-import { MOTION_DURATION, useAnimatedPresence, useScrollLock } from './motion';
+import { MOTION_SPRING, useReducedMotion, useScrollLock } from './motion';
 import { ClickPulseOverlay, useClickPulse } from './MotionPrimitives';
 import { signOut } from '../../features/auth/useSession';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
@@ -67,11 +68,12 @@ export const CommandPalette: React.FC = () => {
   const { workspaces, workspaceId, setWorkspaceId } = useWorkspace();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
-  const { mounted, exiting: closing } = useAnimatedPresence(open, MOTION_DURATION.fast);
-  useScrollLock(mounted);
+  const reduced = useReducedMotion();
+  useScrollLock(open);
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
+  const executedRef = useRef(false);
 
   const commands = useMemo<Command[]>(() => {
     const navigation = ALL_NAV_GROUPS.flatMap((group) =>
@@ -192,19 +194,34 @@ export const CommandPalette: React.FC = () => {
   }, [open, setOpen]);
 
   useEffect(() => {
+    if (!open) return;
+    const onCaptureEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onCaptureEscape, true);
+    return () => document.removeEventListener('keydown', onCaptureEscape, true);
+  }, [open, setOpen]);
+
+  useEffect(() => {
     if (!open) {
       setQuery('');
       return;
     }
+    executedRef.current = false;
     previouslyFocused.current = document.activeElement as HTMLElement | null;
+    inputRef.current?.focus();
     const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 0);
     return () => {
       window.clearTimeout(focusTimer);
-      previouslyFocused.current?.focus();
+      if (!executedRef.current) {
+        previouslyFocused.current?.focus({ preventScroll: true });
+      }
     };
   }, [open]);
-
-  if (!mounted) return null;
 
   const handleKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === 'ArrowDown') {
@@ -230,8 +247,9 @@ export const CommandPalette: React.FC = () => {
       }
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      const command = results[activeIndex];
+      const command = results[activeIndex] ?? results[0];
       if (command) {
+        executedRef.current = true;
         command.run();
         setOpen(false);
       }
@@ -239,73 +257,85 @@ export const CommandPalette: React.FC = () => {
   };
 
   return (
-    <div
-      className={cn(
-        'fixed inset-0 z-layer-modal flex items-start justify-center overscroll-contain bg-canvas/80 p-4 pt-[12vh]',
-        closing ? 'modal-backdrop-exit pointer-events-none' : 'modal-backdrop-enter'
-      )}
-    >
-      <div className="absolute inset-0" aria-hidden onClick={() => setOpen(false)} />
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Command palette"
-        className={cn(
-          'relative w-full max-w-xl overflow-hidden rounded-lg border border-hairline bg-raised shadow-raised',
-          closing ? 'modal-panel-exit' : 'hp-pop-in'
-        )}
-      >
-        <div className="flex items-center gap-2 border-b border-hairline px-3">
-          <Search className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
-          <input
-            ref={inputRef}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
+    <AnimatePresence>
+      {open ? (
+        <motion.div
+          key="cmd-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={reduced ? { duration: 0.08 } : { duration: 0.14 }}
+          className="fixed inset-0 z-layer-modal flex items-start justify-center overscroll-contain bg-canvas/80 p-4 pt-[12vh] backdrop-blur-sm"
+        >
+          <div className="absolute inset-0" aria-hidden onClick={() => setOpen(false)} />
+          <motion.div
+            key="cmd-panel"
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Command palette"
+            tabIndex={-1}
             onKeyDown={handleKeyDown}
-            placeholder="Search pages, workspaces, and actions…"
-            aria-label="Search commands"
-            aria-controls="command-results"
-            aria-activedescendant={results[activeIndex] ? `command-${results[activeIndex].id}` : undefined}
-            className="h-11 w-full bg-transparent text-sm text-ink placeholder:text-ink-muted focus:outline-none"
-          />
-          <kbd className="hidden shrink-0 rounded border border-hairline px-1.5 py-0.5 font-mono text-[11px] text-ink-muted sm:block">
-            Esc
-          </kbd>
-        </div>
+            inert={!open ? true : undefined}
+            initial={reduced ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.975 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.985 }}
+            transition={reduced ? { duration: 0.08 } : MOTION_SPRING.snappy}
+            data-motion="true"
+            className="hp-pop-in surface-floating relative w-full max-w-xl overflow-hidden rounded-xl border border-hairline bg-raised shadow-e4"
+          >
+            <div className="flex items-center gap-2 border-b border-hairline px-3">
+              <Search className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
+              <input
+                ref={inputRef}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search pages, workspaces, and actions…"
+                aria-label="Search commands"
+                aria-controls="command-results"
+                aria-activedescendant={results[activeIndex] ? `command-${results[activeIndex].id}` : undefined}
+                className="h-11 w-full bg-transparent text-sm text-ink placeholder:text-ink-muted focus:outline-none"
+              />
+              <kbd className="hidden shrink-0 rounded border border-hairline px-1.5 py-0.5 font-mono text-[11px] text-ink-muted sm:block">
+                Esc
+              </kbd>
+            </div>
 
-        <ul id="command-results" role="listbox" className="max-h-80 overflow-y-auto py-1">
-          {results.length === 0 ? (
-            <li className="px-3 py-6 text-center text-xs text-ink-muted">No matching commands.</li>
-          ) : (
-            results.map((command, index) => {
-              const Icon = command.icon;
-              return (
-                <li key={command.id} role="presentation">
-                  <CommandRowButton
-                    id={`command-${command.id}`}
-                    active={index === activeIndex}
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onClick={() => {
-                      command.run();
-                      setOpen(false);
-                    }}
-                  >
-                    <Icon className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
-                    <span className="flex-1 truncate">{command.label}</span>
-                    <span className="text-xs text-ink-faint">
-                      {command.section}
-                    </span>
-                    {index === activeIndex ? (
-                      <CornerDownLeft className="h-3 w-3 text-ink-muted" aria-hidden />
-                    ) : null}
-                  </CommandRowButton>
-                </li>
-              );
-            })
-          )}
-        </ul>
-      </div>
-    </div>
+            <ul id="command-results" role="listbox" className="max-h-80 overflow-y-auto py-1">
+              {results.length === 0 ? (
+                <li className="px-3 py-6 text-center text-xs text-ink-muted">No matching commands.</li>
+              ) : (
+                results.map((command, index) => {
+                  const Icon = command.icon;
+                  return (
+                    <li key={command.id} role="presentation">
+                      <CommandRowButton
+                        id={`command-${command.id}`}
+                        active={index === activeIndex}
+                        onMouseEnter={() => setActiveIndex(index)}
+                        onClick={() => {
+                          executedRef.current = true;
+                          command.run();
+                          setOpen(false);
+                        }}
+                      >
+                        <Icon className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                        <span className="flex-1 truncate">{command.label}</span>
+                        <span className="text-xs text-ink-faint">
+                          {command.section}
+                        </span>
+                        {index === activeIndex ? (
+                          <CornerDownLeft className="h-3 w-3 text-ink-muted" aria-hidden />
+                        ) : null}
+                      </CommandRowButton>
+                    </li>
+                  );
+                })
+              )}
+            </ul>
+          </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
   );
 };

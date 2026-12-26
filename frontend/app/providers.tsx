@@ -2,6 +2,7 @@
 
 import React, { useState, Suspense } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MotionConfig } from 'motion/react';
 import { ToastProvider } from '../src/components/ui/feedback';
 import { useSessionBootstrap } from '../src/features/auth/useSession';
 import { useThemeApplication } from '../src/components/layout/Sidebar';
@@ -33,10 +34,15 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <AppRuntimeEffects />
-      <ToastProvider>
-        <Suspense fallback={null}>{children}</Suspense>
-      </ToastProvider>
+      <MotionConfig
+        reducedMotion="user"
+        transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.85 }}
+      >
+        <AppRuntimeEffects />
+        <ToastProvider>
+          <Suspense fallback={null}>{children}</Suspense>
+        </ToastProvider>
+      </MotionConfig>
     </QueryClientProvider>
   );
 }

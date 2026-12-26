@@ -1,6 +1,10 @@
+'use client';
+
 import React from 'react';
+import { motion } from 'motion/react';
 import { cn } from '../../lib/cn';
 import type { Tone } from './primitives';
+import { MOTION_SPRING, useReducedMotion } from './motion';
 
 export interface SeriesPoint {
   label: string;
@@ -45,11 +49,9 @@ const TONE_STOP: Record<Tone, string> = {
 };
 
 /**
- * Dependency-free SVG area chart for trends. The viewBox is stretched with
- * `preserveAspectRatio="none"` so the plot fills its container; strokes opt out
- * of that distortion via `vector-effect="non-scaling-stroke"`. Like BarChart,
- * the data is mirrored in a screen-reader table so the chart is not
- * imagery-only.
+ * Dependency-free SVG area chart with Motion.dev one-time SVG `pathLength` line-draw
+ * entrance. The viewBox stretches with `preserveAspectRatio="none"` while strokes opt out
+ * via `vector-effect="non-scaling-stroke"`. Data is mirrored in an accessible table.
  */
 export const AreaChart: React.FC<{
   data: SeriesPoint[];
@@ -62,6 +64,7 @@ export const AreaChart: React.FC<{
 }> = ({ data, title, valueLabel, tone = 'accent', height = 160, className, emptyMessage }) => {
   const gradientId = React.useId();
   const [hoveredIdx, setHoveredIdx] = React.useState<number | null>(null);
+  const reduced = useReducedMotion();
 
   if (data.length === 0) {
     return (
@@ -84,8 +87,11 @@ export const AreaChart: React.FC<{
     const y = top + usable - (point.value / max) * usable;
     return [x, y] as const;
   });
-  const line = points.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
-  const area = `0,${H} ${line} ${W},${H}`;
+  const linePath = points
+    .map(([x, y], idx) => `${idx === 0 ? 'M' : 'L'}${x.toFixed(2)},${y.toFixed(2)}`)
+    .join(' ');
+  const areaPoints = points.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
+  const area = `0,${H} ${areaPoints} ${W},${H}`;
   const hovered = hoveredIdx !== null ? data[hoveredIdx] : null;
   const hoveredPoint = hoveredIdx !== null ? points[hoveredIdx] : null;
 
@@ -95,9 +101,9 @@ export const AreaChart: React.FC<{
         {title}. {valueLabel}.
       </figcaption>
       <div className="mb-1.5 flex items-center justify-between text-xs text-ink-muted">
-        <span className="tabular-nums">Peak: {max}</span>
+        <span className="font-mono text-[11px] tabular-nums">Peak: {max}</span>
         {hovered ? (
-          <span className="tabular-nums text-ink">
+          <span className="rounded bg-overlay px-2 py-0.5 font-mono text-[11px] tabular-nums text-ink ring-1 ring-hairline">
             {hovered.label}: {hovered.value} {valueLabel.toLowerCase()}
           </span>
         ) : (
@@ -143,19 +149,24 @@ export const AreaChart: React.FC<{
                 vectorEffect="non-scaling-stroke"
               />
             ))}
-            <polygon
+            <motion.polygon
               points={area}
               fill={`url(#${gradientId})`}
-              className="transition-opacity duration-panel ease-standard"
+              initial={reduced ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={reduced ? { duration: 0 } : { duration: 0.45, delay: 0.1 }}
             />
-            <polyline
-              points={line}
+            <motion.path
+              d={linePath}
               fill="none"
               strokeWidth="2"
               strokeLinejoin="round"
               strokeLinecap="round"
               vectorEffect="non-scaling-stroke"
-              className={cn(TONE_STROKE[tone], 'transition-opacity duration-panel ease-standard')}
+              className={TONE_STROKE[tone]}
+              initial={reduced ? false : { pathLength: 0, opacity: 0.35 }}
+              animate={{ pathLength: 1, opacity: 1 }}
+              transition={reduced ? { duration: 0 } : { duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
             />
             {hoveredPoint ? (
               <>
@@ -169,14 +180,13 @@ export const AreaChart: React.FC<{
                   strokeDasharray="2 2"
                   vectorEffect="non-scaling-stroke"
                 />
-                {/* The marker is the read-out anchor for the hover label. */}
                 <circle
                   cx={hoveredPoint[0]}
                   cy={hoveredPoint[1]}
-                  r="1.5"
+                  r="1.6"
                   strokeWidth="2"
                   fill="rgb(var(--surface-raised))"
-                  className={cn(TONE_STROKE[tone], 'transition-opacity duration-fast')}
+                  className={TONE_STROKE[tone]}
                   vectorEffect="non-scaling-stroke"
                 />
               </>
@@ -212,14 +222,14 @@ export const AreaChart: React.FC<{
 
 /**
  * A single proportional band showing the composition of a whole (e.g. failure
- * categories). Deliberately shows relative shares, not absolute counts — the
- * shapes matter more than the digits.
+ * categories). Shares reveal smoothly from left without distorting proportions.
  */
 export const StackedBand: React.FC<{
   segments: Array<{ label: string; value: number; tone: Tone }>;
   className?: string;
   emptyMessage?: string;
 }> = ({ segments, className, emptyMessage }) => {
+  const reduced = useReducedMotion();
   const total = segments.reduce((sum, segment) => sum + segment.value, 0);
   if (total === 0 || segments.length === 0) {
     return <p className={cn('px-5 py-8 text-center text-xs text-ink-muted', className)}>{emptyMessage ?? 'No data.'}</p>;
@@ -232,11 +242,16 @@ export const StackedBand: React.FC<{
         role="img"
         aria-label={segments.map((segment) => `${segment.label} ${Math.round((segment.value / total) * 100)}%`).join(', ')}
       >
-        {segments.map((segment) => (
-          <div
+        {segments.map((segment, index) => (
+          <motion.div
             key={segment.label}
+            initial={reduced ? false : { scaleX: 0 }}
+            animate={{ scaleX: 1 }}
+            transition={
+              reduced ? { duration: 0 } : { ...MOTION_SPRING.panel, delay: Math.min(index, 6) * 0.04 }
+            }
             className={cn(
-              'h-full min-w-[3%] transition-opacity duration-panel ease-standard',
+              'h-full min-w-[3%] origin-left transition-opacity duration-panel ease-standard',
               'first:rounded-l-full last:rounded-r-full',
               TONE_FILL_SOFT[segment.tone],
               'opacity-85 hover:opacity-100'
@@ -259,8 +274,7 @@ export const StackedBand: React.FC<{
 };
 
 /**
- * Radial gauge for a single 0-100 score. The numeric score is the only figure
- * on the dashboard hero; everything around it stays qualitative.
+ * Radial gauge for a single 0-100 score.
  */
 export const HealthRing: React.FC<{
   percent: number;
@@ -269,24 +283,27 @@ export const HealthRing: React.FC<{
   size?: number;
   className?: string;
 }> = ({ percent, tone, caption, size = 96, className }) => {
+  const reduced = useReducedMotion();
   const clamped = Math.min(100, Math.max(0, Math.round(percent)));
-  const radius = 15.9155; // circumference === 100, so dash lengths are percents
+  const radius = 15.9155; // circumference === 100
   const compact = size <= 64;
 
   return (
     <div className={cn('relative shrink-0', className)} style={{ width: size, height: size }}>
       <svg viewBox="0 0 36 36" width={size} height={size} aria-hidden>
         <circle cx="18" cy="18" r={radius} fill="none" className="stroke-hairline" strokeWidth="3.6" />
-        <circle
+        <motion.circle
           cx="18"
           cy="18"
           r={radius}
           fill="none"
           strokeWidth="3.6"
           strokeLinecap="round"
-          strokeDasharray={`${clamped} ${100 - clamped}`}
           strokeDashoffset="25"
-          className={cn(TONE_STROKE[tone], 'transition-[stroke-dasharray] duration-panel ease-enter')}
+          initial={reduced ? false : { strokeDasharray: '0 100' }}
+          animate={{ strokeDasharray: `${clamped} ${100 - clamped}` }}
+          transition={reduced ? { duration: 0 } : MOTION_SPRING.gentle}
+          className={TONE_STROKE[tone]}
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
@@ -302,9 +319,7 @@ export const HealthRing: React.FC<{
 };
 
 /**
- * Minimal SVG bar chart. Deliberately dependency-free: the app must not pull a
- * charting runtime into the initial bundle for two views. Bars are described by
- * an accessible table so the data is not imagery-only.
+ * Minimal SVG bar chart with restrained spring bar-rise entrance and interactive tooltip readout.
  */
 export const BarChart: React.FC<{
   data: SeriesPoint[];
@@ -315,6 +330,9 @@ export const BarChart: React.FC<{
   className?: string;
   emptyMessage?: string;
 }> = ({ data, title, valueLabel, height = 140, tone = 'accent', className, emptyMessage }) => {
+  const [hoveredIdx, setHoveredIdx] = React.useState<number | null>(null);
+  const reduced = useReducedMotion();
+
   if (data.length === 0) {
     return (
       <p className={cn('px-5 py-10 text-center text-xs text-ink-muted', className)}>
@@ -324,20 +342,47 @@ export const BarChart: React.FC<{
   }
 
   const max = Math.max(...data.map((point) => point.value), 1);
+  const hovered = hoveredIdx !== null ? data[hoveredIdx] : null;
 
   return (
     <figure className={cn('px-5 pb-4 pt-2', className)}>
       <figcaption className="sr-only">
         {title}. {valueLabel}.
       </figcaption>
-      <div className="flex items-end gap-1.5" style={{ height }} aria-hidden>
-        {data.map((point) => {
+      <div className="mb-1.5 flex items-center justify-between text-xs text-ink-muted">
+        <span className="font-mono text-[11px] tabular-nums">Peak: {max}</span>
+        {hovered ? (
+          <span className="rounded bg-overlay px-2 py-0.5 font-mono text-[11px] tabular-nums text-ink ring-1 ring-hairline">
+            {hovered.label}: {hovered.value} {valueLabel.toLowerCase()}
+          </span>
+        ) : (
+          <span>Hover a bar to inspect</span>
+        )}
+      </div>
+      <div
+        className="flex items-end gap-1.5"
+        style={{ height }}
+        aria-hidden
+        onMouseLeave={() => setHoveredIdx(null)}
+      >
+        {data.map((point, index) => {
           const ratio = point.value / max;
           return (
-            <div key={point.label} className="group flex h-full flex-1 flex-col justify-end">
-              <div
+            <div
+              key={point.label}
+              className="group flex h-full flex-1 flex-col justify-end"
+              onMouseEnter={() => setHoveredIdx(index)}
+            >
+              <motion.div
+                initial={reduced ? false : { scaleY: 0, opacity: 0.4 }}
+                animate={{ scaleY: 1, opacity: 1 }}
+                transition={
+                  reduced
+                    ? { duration: 0 }
+                    : { ...MOTION_SPRING.panel, delay: Math.min(index, 14) * 0.02 }
+                }
                 className={cn(
-                  'mx-auto w-full max-w-10 rounded-t-sm transition-colors',
+                  'mx-auto w-full max-w-10 origin-bottom rounded-t-sm transition-colors',
                   tone === 'danger' ? 'bg-danger/70 group-hover:bg-danger' : 'bg-accent/70 group-hover:bg-accent'
                 )}
                 style={{ height: `${Math.max(ratio * 100, 3)}%` }}
@@ -347,7 +392,7 @@ export const BarChart: React.FC<{
           );
         })}
       </div>
-      <div className="mt-2 flex justify-between text-[11px] text-ink-muted tabular-nums">
+      <div className="mt-2 flex justify-between font-mono text-[11px] text-ink-muted tabular-nums">
         <span>{data[0]?.label}</span>
         <span>{data[data.length - 1]?.label}</span>
       </div>
@@ -377,13 +422,14 @@ export const DistributionBar: React.FC<{
   total: number;
   emptyMessage?: string;
 }> = ({ items, total, emptyMessage }) => {
+  const reduced = useReducedMotion();
   if (total === 0 || items.length === 0) {
     return <p className="px-5 py-8 text-center text-xs text-ink-muted">{emptyMessage ?? 'No data.'}</p>;
   }
 
   return (
     <ul className="space-y-2.5 px-5 pb-5 pt-2">
-      {items.map((item) => {
+      {items.map((item, index) => {
         const percent = Math.round((item.value / total) * 100);
         return (
           <li key={item.label}>
@@ -394,7 +440,17 @@ export const DistributionBar: React.FC<{
               </span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-overlay" aria-hidden>
-              <div className="h-full rounded-full bg-accent/80" style={{ width: `${percent}%` }} />
+              <motion.div
+                initial={reduced ? false : { scaleX: 0 }}
+                animate={{ scaleX: 1 }}
+                transition={
+                  reduced
+                    ? { duration: 0 }
+                    : { ...MOTION_SPRING.panel, delay: Math.min(index, 8) * 0.03 }
+                }
+                className="h-full origin-left rounded-full bg-accent/80"
+                style={{ width: `${percent}%` }}
+              />
             </div>
           </li>
         );

@@ -133,6 +133,9 @@
 .hp-pop-in {
   animation: hp-pop-in 180ms var(--ease-spring) both;
 }
+.hp-pop-in[data-motion="true"] {
+  animation: none;
+}
 
 /* 5. Icon Swap Pop (Copy -> Checkmark, Sync -> Done) */
 @keyframes hp-icon-pop {

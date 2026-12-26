@@ -606,6 +606,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
           <button
             type="button"
             data-testid="sidebar-guided-tour"
+            title={collapsed ? 'Guided Tour' : undefined}
             onClick={() => {
               onCloseMobile();
               startTour(GUIDANCE_IDS.workspaceTour, { isManual: true, startAt: 0 });
@@ -618,6 +619,7 @@ export const Sidebar: React.FC<{ mobileOpen: boolean; onCloseMobile: () => void 
 
           <button
             type="button"
+            title={collapsed ? 'Send Feedback' : undefined}
             onClick={() => {
               onCloseMobile();
               openFeedbackModal('bug_report');

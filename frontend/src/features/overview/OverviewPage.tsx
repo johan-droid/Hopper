@@ -27,6 +27,7 @@ import {
 } from '../../components/ui/primitives';
 import { AreaChart, StackedBand } from '../../components/ui/Chart';
 import { DataTable } from '../../components/ui/DataTable';
+import { MotionStaggerGroup, MotionStaggerItem } from '../../components/ui/motion';
 import { SlidingPillGroup } from '../../components/ui/MotionPrimitives';
 import { bucketByDay } from '../../lib/filters';
 import { flakinessLabel, formatDuration, formatNumber, formatRelativeTime, shortSha } from '../../lib/format';
@@ -389,57 +390,69 @@ const OverviewPage: React.FC = () => {
         delta={failureDelta}
       />
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Workspace metrics">
-        <KpiTile
-          testId="kpi-recent-failures"
-          stagger={0}
-          label={`Recent failures (${windowDays}d)`}
-          value={loadingFeed ? '…' : recentFailures.length}
-          tone={recentFailures.length > 0 ? 'warning' : 'success'}
-          delta={loadingFeed ? undefined : failureDelta}
-          spark={dayStrip.map((point) => point.value)}
-          hint={
-            loadingFeed
-              ? 'Loading failure feed'
-              : `${activeRepositories} active of ${repositories.length} repositories`
-          }
-        />
-        <KpiTile
-          testId="kpi-diagnosed-rate"
-          stagger={1}
-          label="Diagnosed rate"
-          value={diagnosesQuery.isLoading ? '…' : diagnosedRate === null ? 'n/a' : diagnosedRate}
-          suffix={typeof diagnosedRate === 'number' ? '%' : undefined}
-          tone={diagnosedRate !== null && diagnosedRate < 100 ? 'warning' : 'neutral'}
-          hint={
-            diagnosedRate === null
-              ? 'No failures in this window.'
-              : `${matchedDiagnoses} of ${recentFailures.length} failures have a stored diagnosis`
-          }
-        />
-        <KpiTile
-          testId="kpi-flaky-signatures"
-          stagger={2}
-          label="Flaky signatures detected"
-          value={diagnosesQuery.isLoading ? '…' : flakySignatureCount}
-          tone={flakySignatureCount > 0 ? 'warning' : 'neutral'}
-          hint={`${formatNumber(diagnoses.length)} stored diagnoses · score at or above 60`}
-        />
-        <KpiTile
-          testId="kpi-sync-health"
-          stagger={3}
-          label="Repository sync health"
-          value={syncStatusQuery.isLoading ? '…' : syncView.label}
-          tone={syncView.tone}
-          hint={
-            syncStatusQuery.isLoading
-              ? 'Loading sync state'
-              : meanDuration !== null
-                ? `${syncLastLabel} · mean failed run ${formatDuration(meanDuration)}`
-                : syncLastLabel
-          }
-        />
-      </div>
+      <MotionStaggerGroup className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Workspace metrics">
+        <MotionStaggerItem>
+          <KpiTile
+            testId="kpi-recent-failures"
+            stagger={0}
+            to={ROUTES.activity}
+            label={`Recent failures (${windowDays}d)`}
+            value={loadingFeed ? '…' : recentFailures.length}
+            tone={recentFailures.length > 0 ? 'warning' : 'success'}
+            delta={loadingFeed ? undefined : failureDelta}
+            spark={dayStrip.map((point) => point.value)}
+            hint={
+              loadingFeed
+                ? 'Loading failure feed'
+                : `${activeRepositories} active of ${repositories.length} repositories`
+            }
+          />
+        </MotionStaggerItem>
+        <MotionStaggerItem>
+          <KpiTile
+            testId="kpi-diagnosed-rate"
+            stagger={1}
+            to={ROUTES.diagnoses}
+            label="Diagnosed rate"
+            value={diagnosesQuery.isLoading ? '…' : diagnosedRate === null ? 'n/a' : diagnosedRate}
+            suffix={typeof diagnosedRate === 'number' ? '%' : undefined}
+            tone={diagnosedRate !== null && diagnosedRate < 100 ? 'warning' : 'neutral'}
+            hint={
+              diagnosedRate === null
+                ? 'No failures in this window.'
+                : `${matchedDiagnoses} of ${recentFailures.length} failures have a stored diagnosis`
+            }
+          />
+        </MotionStaggerItem>
+        <MotionStaggerItem>
+          <KpiTile
+            testId="kpi-flaky-signatures"
+            stagger={2}
+            to={ROUTES.trends}
+            label="Flaky signatures detected"
+            value={diagnosesQuery.isLoading ? '…' : flakySignatureCount}
+            tone={flakySignatureCount > 0 ? 'warning' : 'neutral'}
+            hint={`${formatNumber(diagnoses.length)} stored diagnoses · score at or above 60`}
+          />
+        </MotionStaggerItem>
+        <MotionStaggerItem>
+          <KpiTile
+            testId="kpi-sync-health"
+            stagger={3}
+            to={ROUTES.repositories}
+            label="Repository sync health"
+            value={syncStatusQuery.isLoading ? '…' : syncView.label}
+            tone={syncView.tone}
+            hint={
+              syncStatusQuery.isLoading
+                ? 'Loading sync state'
+                : meanDuration !== null
+                  ? `${syncLastLabel} · mean failed run ${formatDuration(meanDuration)}`
+                  : syncLastLabel
+            }
+          />
+        </MotionStaggerItem>
+      </MotionStaggerGroup>
 
       <Card className="mt-4 overflow-hidden" data-tour="overview-triage">
         <CardHeader

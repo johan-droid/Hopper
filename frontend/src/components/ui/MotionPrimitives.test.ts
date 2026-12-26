@@ -8,6 +8,8 @@ import {
   SlidingPillGroup,
   TactileButton,
 } from './MotionPrimitives';
+import { ExecutionTimeline } from './ExecutionTimeline';
+import { LogViewer } from './LogViewer';
 
 describe('MotionPrimitives', () => {
   it('TactileButton renders hp-press, children, and aria-busy loading state', () => {
@@ -69,5 +71,46 @@ describe('MotionPrimitives', () => {
     expect(css).toContain('.hp-alert-enter');
     expect(css).toContain('.hp-collapse');
     expect(css).toContain('.hp-live-ping');
+  });
+
+  it('ExecutionTimeline renders all 5 stored pipeline stages without inventing missing data', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(ExecutionTimeline, {
+        failedAt: '2026-12-26T08:00:00.000Z',
+        commitSha: 'abcdef1234567890abcdef1234567890abcdef12',
+        exitCode: 1,
+        durationMs: 12400,
+        snippet: 'line 1\nERROR TS2345: Type mismatch',
+        signatureHash: '1234567890abcdef1234567890abcdef',
+        errorCategory: 'build_compile',
+        flakinessScore: 12,
+        hasDiagnosis: true,
+        provenanceLabel: 'AI analysis',
+        modelName: 'openai/gpt-oss-120b',
+        prNumber: 42,
+      })
+    );
+    expect(html).toContain('Webhook intake');
+    expect(html).toContain('Log scrub');
+    expect(html).toContain('SHA-256 fingerprint');
+    expect(html).toContain('Root-cause synthesis');
+    expect(html).toContain('Execution outcome');
+    expect(html).toContain('2 lines');
+    expect(html).toContain('PR #42');
+    expect(html).toContain('openai/gpt-oss-120b');
+  });
+
+  it('LogViewer renders terminal header chrome and ERR classification badges cleanly', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(LogViewer, {
+        content: 'Installing packages\nERROR: build failed with exit code 1',
+        terminalTitle: 'ci / build',
+        highlightLines: [2],
+      })
+    );
+    expect(html).toContain('ci / build');
+    expect(html).toContain('2 lines');
+    expect(html).toContain('1 highlighted');
+    expect(html).toContain('EVIDENCE');
   });
 });

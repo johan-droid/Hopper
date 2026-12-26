@@ -1,7 +1,10 @@
+'use client';
+
 import React, { useEffect, useId, useRef } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { cn } from '../../lib/cn';
 import { IconButton } from './primitives';
-import { MOTION_DURATION, useAnimatedPresence, useScrollLock } from './motion';
+import { MOTION_SPRING, useReducedMotion, useScrollLock } from './motion';
 import { X } from 'lucide-react';
 
 export interface DialogProps {
@@ -19,9 +22,9 @@ const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
- * Accessible modal: labelled by its heading, closes on Escape, traps focus
- * within the dialog, animates entry/exit without body scroll-lock layout shift,
- * and restores focus to the trigger on close.
+ * Accessible modal powered by Motion.dev `AnimatePresence`: labelled by its
+ * heading, closes on Escape, traps focus within the dialog, avoids scroll-lock
+ * layout shift, and restores focus to the trigger on close.
  */
 export const Dialog: React.FC<DialogProps> = ({
   open,
@@ -37,8 +40,8 @@ export const Dialog: React.FC<DialogProps> = ({
   const descriptionId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
-  const { mounted, exiting: closing } = useAnimatedPresence(open, MOTION_DURATION.fast);
-  useScrollLock(mounted);
+  const reduced = useReducedMotion();
+  useScrollLock(open);
 
   useEffect(() => {
     if (!open) return;
@@ -83,54 +86,57 @@ export const Dialog: React.FC<DialogProps> = ({
     };
   }, [open, onClose, initialFocusRef]);
 
-  if (!mounted) return null;
-
   return (
-    <div
-      className={cn(
-        'fixed inset-0 z-layer-modal flex items-start justify-center overflow-y-auto overscroll-contain bg-canvas/70 p-4 pt-[10vh] backdrop-blur-md',
-        closing ? 'modal-backdrop-exit pointer-events-none' : 'modal-backdrop-enter'
-      )}
-    >
-      <div
-        className="absolute inset-0"
-        aria-hidden
-        onClick={onClose}
-      />
-      <div
-        ref={containerRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={description ? descriptionId : undefined}
-        tabIndex={-1}
-        className={cn(
-          'surface-floating relative w-full max-w-lg rounded-xl',
-          'focus:outline-none',
-          closing ? 'modal-panel-exit' : 'modal-panel-enter',
-          className
-        )}
-      >
-        <div className="flex items-start justify-between gap-4 border-b border-hairline px-5 py-3.5">
-          <div>
-            <h2 id={titleId} className="text-sm font-semibold text-ink">
-              {title}
-            </h2>
-            {description ? (
-              <p id={descriptionId} className="mt-0.5 text-xs text-ink-secondary">
-                {description}
-              </p>
+    <AnimatePresence>
+      {open ? (
+        <motion.div
+          key="dialog-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={reduced ? { duration: 0.08 } : { duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+          className="fixed inset-0 z-layer-modal flex items-start justify-center overflow-y-auto overscroll-contain bg-canvas/70 p-4 pt-[10vh] backdrop-blur-md"
+        >
+          <div className="absolute inset-0" aria-hidden onClick={onClose} />
+          <motion.div
+            key="dialog-panel"
+            ref={containerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            aria-describedby={description ? descriptionId : undefined}
+            tabIndex={-1}
+            initial={reduced ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.975 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduced ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.985 }}
+            transition={reduced ? { duration: 0.08 } : MOTION_SPRING.panel}
+            className={cn(
+              'surface-floating relative w-full max-w-lg rounded-xl focus:outline-none',
+              className
+            )}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-hairline px-5 py-3.5">
+              <div>
+                <h2 id={titleId} className="text-sm font-semibold text-ink">
+                  {title}
+                </h2>
+                {description ? (
+                  <p id={descriptionId} className="mt-0.5 text-xs text-ink-secondary">
+                    {description}
+                  </p>
+                ) : null}
+              </div>
+              <IconButton label="Close dialog" size="sm" onClick={onClose}>
+                <X className="h-4 w-4" aria-hidden />
+              </IconButton>
+            </div>
+            <div className="px-5 py-4">{children}</div>
+            {footer ? (
+              <div className="flex justify-end gap-2 border-t border-hairline px-5 py-3">{footer}</div>
             ) : null}
-          </div>
-          <IconButton label="Close dialog" size="sm" onClick={onClose}>
-            <X className="h-4 w-4" aria-hidden />
-          </IconButton>
-        </div>
-        <div className="px-5 py-4">{children}</div>
-        {footer ? (
-          <div className="flex justify-end gap-2 border-t border-hairline px-5 py-3">{footer}</div>
-        ) : null}
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
   );
 };

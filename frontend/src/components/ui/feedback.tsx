@@ -1,8 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useId, useMemo, useState } from 'react';
 import { NavLink } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { CopyButton } from './primitives';
+import { MOTION_SPRING, useReducedMotion } from './motion';
 
 /* -------------------------------------------------------------------------- */
 /* Toasts                                                                     */
@@ -18,7 +20,6 @@ interface ToastInput {
 
 interface ToastRecord extends ToastInput {
   id: number;
-  exiting?: boolean;
 }
 
 interface ToastApi {
@@ -50,17 +51,10 @@ const TOAST_TONE: Record<ToastTone, { icon: React.ReactNode; className: string }
  */
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [toasts, setToasts] = useState<ToastRecord[]>([]);
+  const reduced = useReducedMotion();
 
   const dismiss = useCallback((id: number) => {
-    setToasts((current) =>
-      current.map((toast) => (toast.id === id ? { ...toast, exiting: true } : toast))
-    );
-    const reduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    window.setTimeout(() => {
-      setToasts((current) => current.filter((toast) => toast.id !== id));
-    }, reduced ? 80 : 150);
+    setToasts((current) => current.filter((toast) => toast.id !== id));
   }, []);
 
   const push = useCallback((toast: ToastInput) => {
@@ -79,37 +73,43 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         aria-live="polite"
         aria-atomic="false"
       >
-        {toasts.map((toast) => {
-          const tone = TOAST_TONE[toast.tone ?? 'neutral'];
-          return (
-            <div
-              key={toast.id}
-              className={cn(
-                'surface-floating pointer-events-auto flex items-start gap-2 rounded-lg px-3 py-2.5',
-                toast.exiting ? 'toast-exit' : 'toast-enter',
-                tone.className
-              )}
-            >
-              <span className="mt-0.5">{tone.icon}</span>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-medium text-ink">{toast.title}</p>
-                {toast.description ? (
-                  <p className="mt-0.5 break-words text-xs leading-snug text-ink-secondary">
-                    {toast.description}
-                  </p>
-                ) : null}
-              </div>
-              <button
-                type="button"
-                onClick={() => dismiss(toast.id)}
-                className="rounded p-1 text-ink-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-                aria-label={`Dismiss notification: ${toast.title}`}
+        <AnimatePresence initial={false}>
+          {toasts.map((toast) => {
+            const tone = TOAST_TONE[toast.tone ?? 'neutral'];
+            return (
+              <motion.div
+                key={toast.id}
+                layout={!reduced}
+                initial={reduced ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={reduced ? { opacity: 0 } : { opacity: 0, x: 18, scale: 0.97 }}
+                transition={reduced ? { duration: 0.08 } : MOTION_SPRING.snappy}
+                className={cn(
+                  'surface-floating pointer-events-auto flex items-start gap-2 rounded-lg px-3 py-2.5',
+                  tone.className
+                )}
               >
-                <X className="h-3 w-3" aria-hidden />
-              </button>
-            </div>
-          );
-        })}
+                <span className="mt-0.5">{tone.icon}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-medium text-ink">{toast.title}</p>
+                  {toast.description ? (
+                    <p className="mt-0.5 break-words text-xs leading-snug text-ink-secondary">
+                      {toast.description}
+                    </p>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => dismiss(toast.id)}
+                  className="rounded p-1 text-ink-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+                  aria-label={`Dismiss notification: ${toast.title}`}
+                >
+                  <X className="h-3 w-3" aria-hidden />
+                </button>
+              </motion.div>
+            );
+          })}
+        </AnimatePresence>
       </div>
     </ToastContext.Provider>
   );

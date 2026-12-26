@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import { Loader2 } from 'lucide-react';
 import { cn } from '../../lib/cn';
+import { MOTION_SPRING } from './motion';
 
 /* -------------------------------------------------------------------------- */
 /* 1. useClickPulse + ClickPulseOverlay                                       */
@@ -197,23 +199,24 @@ export const SlidingPillGroup: React.FC<SlidingPillGroupProps> = ({
   return (
     <div ref={containerRef} className={cn('relative', className)}>
       {rect ? (
-        <span
+        <motion.span
           aria-hidden="true"
           data-sliding-pill=""
+          initial={false}
+          animate={{
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+          }}
+          transition={ready ? MOTION_SPRING.snappy : { duration: 0 }}
           className={cn(
             'pointer-events-none absolute left-0 top-0 z-0',
-            ready &&
-              'transition-[transform,width,height,opacity] duration-[220ms] [transition-timing-function:var(--ease-spring)] motion-reduce:transition-none',
             orientation === 'vertical'
               ? 'rounded-md bg-[var(--hp-accent-soft)]'
               : 'rounded-md bg-[var(--hp-accent)] shadow-sm',
             pillClassName
           )}
-          style={{
-            transform: `translate3d(${rect.x}px, ${rect.y}px, 0)`,
-            width: rect.width,
-            height: rect.height,
-          }}
         >
           {orientation === 'vertical' ? (
             <span
@@ -223,7 +226,7 @@ export const SlidingPillGroup: React.FC<SlidingPillGroupProps> = ({
               )}
             />
           ) : null}
-        </span>
+        </motion.span>
       ) : null}
       {children}
     </div>
