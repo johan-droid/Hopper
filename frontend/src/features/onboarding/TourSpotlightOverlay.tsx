@@ -283,6 +283,7 @@ export const TourSpotlightOverlay: React.FC = () => {
     const settleTimers: number[] = [];
     let attempts = 0;
     let resizeObserver: ResizeObserver | null = null;
+    let mutationObserver: MutationObserver | null = null;
 
     const measure = () => {
       setViewport({ width: window.innerWidth, height: window.innerHeight });
@@ -316,7 +317,20 @@ export const TourSpotlightOverlay: React.FC = () => {
     const locateAndScroll = () => {
       const el = document.querySelector(`[data-tour="${activeStep.target}"]`) as HTMLElement | null;
       if (el) {
-        if (typeof el.scrollIntoView === 'function') {
+        mutationObserver?.disconnect();
+        mutationObserver = null;
+        if (retryTimer !== null) {
+          window.clearTimeout(retryTimer);
+          retryTimer = null;
+        }
+        const rect = el.getBoundingClientRect();
+        const isAlreadyInView =
+          (rect.width > 0 || rect.height > 0) &&
+          rect.top >= 16 &&
+          rect.left >= 0 &&
+          rect.bottom <= window.innerHeight - 16 &&
+          rect.right <= window.innerWidth;
+        if (!isAlreadyInView && typeof el.scrollIntoView === 'function') {
           el.scrollIntoView({
             behavior: reducedMotion ? 'auto' : 'smooth',
             block: 'center',
@@ -324,7 +338,7 @@ export const TourSpotlightOverlay: React.FC = () => {
           });
         }
         measure();
-        if (!reducedMotion) {
+        if (!isAlreadyInView && !reducedMotion) {
           settleTimers.push(window.setTimeout(measure, 180));
           settleTimers.push(window.setTimeout(measure, 360));
         }
@@ -332,10 +346,26 @@ export const TourSpotlightOverlay: React.FC = () => {
           resizeObserver = new ResizeObserver(() => measure());
           resizeObserver.observe(el);
         }
-      } else if (attempts < 12) {
+      } else if (attempts < 30) {
+        if (attempts === 0) setTargetRect(null);
         attempts += 1;
-        retryTimer = window.setTimeout(locateAndScroll, 120);
+        if (typeof MutationObserver === 'function' && !mutationObserver && document.body) {
+          mutationObserver = new MutationObserver(() => {
+            if (document.querySelector(`[data-tour="${activeStep.target}"]`)) {
+              locateAndScroll();
+            }
+          });
+          mutationObserver.observe(document.body, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['data-tour'],
+          });
+        }
+        retryTimer = window.setTimeout(locateAndScroll, 40);
       } else {
+        mutationObserver?.disconnect();
+        mutationObserver = null;
         setTargetRect(null);
       }
     };
@@ -386,6 +416,7 @@ export const TourSpotlightOverlay: React.FC = () => {
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       for (const timer of settleTimers) window.clearTimeout(timer);
       resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
       window.removeEventListener('resize', onResize);
       window.removeEventListener('scroll', onViewportChange, { capture: true });
     };

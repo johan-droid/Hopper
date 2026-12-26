@@ -357,15 +357,6 @@
     overflow-wrap: anywhere;
   }
 
-  /* Radial vignette used by DotGridBackground to darken page edges. */
-  .bg-radial-vignette {
-    background-image: radial-gradient(
-      ellipse 80% 70% at 50% 40%,
-      transparent 0%,
-      rgb(var(--shadow-ink) / 0.45) 100%
-    );
-  }
-
   /* Horizontal stage-tab rails that scroll without a visible scrollbar. */
   .scrollbar-none {
     scrollbar-width: none;

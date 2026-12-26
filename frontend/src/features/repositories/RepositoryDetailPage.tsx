@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
@@ -19,6 +19,7 @@ import {
   EmptyState,
   ErrorState,
   PageHeader,
+  SearchInput,
   Select,
   Skeleton,
   StatusDot,
@@ -28,6 +29,7 @@ import { LogViewer } from '../../components/ui/LogViewer';
 import { filterFailures, pageCount, paginate, type TimeRange } from '../../lib/filters';
 import { formatDuration, formatRelativeTime, shortSha } from '../../lib/format';
 import { parseEnumParam, parsePositivePage, patchSearchParams } from '../../lib/url-state';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { ROUTES } from '../../lib/routes';
 import { describeRouteError } from '../../lib/api-errors';
 import { describeSyncHealth } from '../../lib/sync-health';
@@ -80,6 +82,21 @@ const RepositoryDetailPage: React.FC = () => {
     'all'
   );
   const query = searchParams.get('q') ?? '';
+  const [searchDraft, setSearchDraft] = useState(query);
+  const debouncedSearch = useDebouncedValue(searchDraft);
+
+  useEffect(() => {
+    setSearchDraft(query);
+  }, [query]);
+
+  useEffect(() => {
+    if (debouncedSearch === query) return;
+    setSearchParams(
+      patchSearchParams(searchParams, { q: debouncedSearch, page: 1 }, REPO_DETAIL_URL_DEFAULTS),
+      { replace: true }
+    );
+  }, [debouncedSearch, query, searchParams, setSearchParams]);
+
   const page = parsePositivePage(searchParams.get('page'));
   const [selected, setSelected] = useState<WorkflowFailure | null>(null);
 
@@ -261,20 +278,12 @@ const RepositoryDetailPage: React.FC = () => {
               <label className="sr-only" htmlFor="failure-search">
                 Search failures
               </label>
-              <input
+              <SearchInput
                 id="failure-search"
-                value={query}
-                onChange={(event) => {
-                  setSearchParams(
-                    patchSearchParams(
-                      searchParams,
-                      { q: event.target.value, page: 1 },
-                      REPO_DETAIL_URL_DEFAULTS
-                    )
-                  );
-                }}
+                value={searchDraft}
+                onChange={(event) => setSearchDraft(event.target.value)}
                 placeholder="Search commit, branch, workflow, job or PR number"
-                className="h-8 w-full rounded-md border border-hairline bg-raised px-2.5 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
+                className="w-full"
               />
             </div>
 
@@ -391,6 +400,12 @@ const RepositoryDetailPage: React.FC = () => {
 
                 <div className="flex flex-wrap gap-2">
                   <CopyButton value={selected.commitSha} label="Copy SHA" />
+                  <Link
+                    to={ROUTES.failure(selected.id)}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-hairline px-2 text-xs text-ink transition-colors hover:bg-overlay"
+                  >
+                    Open full failure
+                  </Link>
                   {runUrl(selected) ? (
                     <a
                       href={runUrl(selected)!}
