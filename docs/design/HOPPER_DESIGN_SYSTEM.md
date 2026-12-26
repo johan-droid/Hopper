@@ -282,6 +282,19 @@ folds plus 1440 and 375 full pages).
   track; wide tables and filter rows scroll inside the card instead of widening
   the page. Keep wrappers `min-w-0` too, including when staggering a grid with
   `MotionStaggerGroup`/`MotionStaggerItem`.
+- Guided tour callout (`TourSpotlightOverlay.tsx`): 380px desktop card and
+  `inset-x-3 bottom-3` mobile bottom sheet, both capped at
+  `max-h-[calc(100dvh-1.5rem)]` with a fixed header/progress, scrollable body,
+  and a two-row footer (quiet Exit · Chapters · Skip chapter above full-width
+  Previous · Next). The chapter overview is a full-card sheet with a scrollable
+  `<ol>` of untruncated titles/summaries; Escape closes it first and restores
+  focus to the Chapters button. `WelcomeModal.tsx` previews the same 7-chapter
+  path from `TOUR_DEFINITIONS`.
+- Settings sub-navigation (`SettingsLayout.tsx`): one ordered, non-wrapping
+  `SlidingPillGroup` segmented control (General · Members · Security ·
+  Integrations · Feedback) inside a `w-fit max-w-full overflow-x-auto` scroller
+  (`data-testid="settings-tabs-scroller"`). The active link scrolls into view
+  on route change; no grouped inline labels or wrapping rows.
 - Tables drop low-value columns below `md` via `Column.hideOnMobile`, but the
   identifying column must stay: repository detail keeps Workflow/job and hides
   Commit; Repositories keeps Repository/State/Open.

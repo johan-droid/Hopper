@@ -424,4 +424,90 @@ test.describe('guided tour chapters, context awareness & lifecycle', () => {
     expect(overflows).toBe(false);
     await page.screenshot({ path: 'test-results/tour-chapter-mobile.png' });
   });
+
+  test('welcome modal previews the seven-chapter path', async ({ page }) => {
+    await setupTourMockApi(page);
+    await page.goto('/app/overview');
+
+    const welcome = page.getByTestId('welcome-modal');
+    await expect(welcome).toBeVisible();
+    await expect(welcome).toContainText('Interactive Field Tour');
+    await expect(welcome).toContainText('~6 min');
+
+    const path = welcome.getByTestId('welcome-chapter-path');
+    await expect(path).toBeVisible();
+    await expect(path.locator('li')).toHaveCount(7);
+    const titles = [
+      'Welcome to Hopper',
+      'Dashboard & Workspace',
+      'Repositories & GitHub',
+      'Failure Intelligence',
+      'Diagnosis & Developer Workflow',
+      'Feedback & Support',
+      'Personalization & Productivity',
+    ];
+    for (let i = 0; i < titles.length; i += 1) {
+      await expect(path.locator('li').nth(i)).toContainText(titles[i]);
+    }
+    const overflows = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(overflows).toBe(false);
+  });
+
+  test('tour footer stacks primary navigation and chapter sheet keeps readable rows', async ({ page }) => {
+    await setupTourMockApi(page);
+    const popover = await launchTourFromWelcome(page);
+
+    const previous = popover.getByRole('button', { name: /^previous$/i });
+    const next = popover.getByRole('button', { name: /^next$/i });
+    const exit = popover.getByRole('button', { name: /^exit$/i });
+    const chapters = page.getByTestId('tour-chapter-button');
+    const skip = page.getByTestId('tour-skip-chapter');
+    const popoverBox = await popover.boundingBox();
+    expect(popoverBox).not.toBeNull();
+    if (!popoverBox) return;
+
+    for (const control of [previous, next, exit, chapters, skip]) {
+      const box = await control.boundingBox();
+      expect(box).not.toBeNull();
+      if (box) {
+        expect(box.x).toBeGreaterThanOrEqual(popoverBox.x - 1);
+        expect(box.x + box.width).toBeLessThanOrEqual(popoverBox.x + popoverBox.width + 1);
+        expect(box.y).toBeGreaterThanOrEqual(popoverBox.y - 1);
+        expect(box.y + box.height).toBeLessThanOrEqual(popoverBox.y + popoverBox.height + 1);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+      }
+    }
+
+    const prevBox = await previous.boundingBox();
+    const nextBox = await next.boundingBox();
+    const exitBox = await exit.boundingBox();
+    expect(prevBox).not.toBeNull();
+    expect(nextBox).not.toBeNull();
+    expect(exitBox).not.toBeNull();
+    if (prevBox && nextBox && exitBox) {
+      expect(Math.abs(prevBox.y - nextBox.y)).toBeLessThan(4);
+      expect(exitBox.y + exitBox.height).toBeLessThanOrEqual(prevBox.y + 1);
+      expect(prevBox.width + nextBox.width).toBeGreaterThanOrEqual(popoverBox.width - 60);
+    }
+
+    await chapters.click();
+    const overview = page.getByTestId('tour-chapter-overview');
+    await expect(overview).toBeVisible();
+    await expect(overview.getByTestId('tour-chapter-item')).toHaveCount(7);
+    await expect(overview.getByTestId('tour-chapter-list')).toHaveCSS('overflow-y', 'auto');
+    await expect(overview.getByTestId('tour-chapter-item').first().locator('.truncate')).toHaveCount(0);
+
+    const listBox = await overview.getByTestId('tour-chapter-list').boundingBox();
+    expect(listBox).not.toBeNull();
+    if (listBox) {
+      expect(listBox.y + listBox.height).toBeLessThanOrEqual(popoverBox.y + popoverBox.height + 1);
+    }
+
+    await page.keyboard.press('Escape');
+    await expect(overview).toBeHidden();
+    await expect(chapters).toBeFocused();
+  });
 });

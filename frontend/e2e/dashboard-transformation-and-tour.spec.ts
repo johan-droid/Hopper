@@ -352,6 +352,62 @@ test.describe('dashboard transformation & interactive system tour', () => {
     ).toEqual([]);
   });
 
+  test('settings navigation renders one ordered segmented row with a visible active pill', async ({
+    page,
+  }) => {
+    await setupMockApp(page);
+    await page.goto('/app/settings/general', { waitUntil: 'domcontentloaded' });
+    await page.locator('main').waitFor({ state: 'visible' });
+
+    const nav = page.getByRole('navigation', { name: 'Settings sections' });
+    await expect(nav).toBeVisible();
+    const links = nav.getByRole('link');
+    await expect(links).toHaveCount(5);
+    const labels = ['General', 'Members', 'Security', 'Integrations', 'Feedback'];
+    for (let i = 0; i < labels.length; i += 1) {
+      await expect(links.nth(i)).toHaveText(labels[i]);
+    }
+    await expect(nav).not.toContainText('Workspace');
+    await expect(nav).not.toContainText('Team');
+    await expect(nav).not.toContainText('Connections & support');
+
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+      await page.goto('/app/settings/security', { waitUntil: 'domcontentloaded' });
+      await page.locator('main').waitFor({ state: 'visible' });
+
+      const boxes = await links.evaluateAll((els) =>
+        els.map((el) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.x, right: r.right, y: Math.round(r.y), height: r.height };
+        })
+      );
+      for (const box of boxes.slice(1)) {
+        expect(Math.abs(box.y - boxes[0].y)).toBeLessThanOrEqual(1);
+      }
+
+      const scroller = page.getByTestId('settings-tabs-scroller');
+      const scrollerBox = await scroller.boundingBox();
+      const activeBox = await links.nth(2).boundingBox();
+      expect(scrollerBox).not.toBeNull();
+      expect(activeBox).not.toBeNull();
+      if (scrollerBox && activeBox) {
+        expect(activeBox.x).toBeGreaterThanOrEqual(scrollerBox.x - 1);
+        expect(activeBox.x + activeBox.width).toBeLessThanOrEqual(
+          scrollerBox.x + scrollerBox.width + 1
+        );
+      }
+
+      const pill = scroller.locator('[data-sliding-pill]');
+      await expect(pill).toHaveCount(1);
+
+      const overflows = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth + 1
+      );
+      expect(overflows).toBe(false);
+    }
+  });
+
   test('keeps dashboard surface cards inside mobile and tablet viewports', async ({ page }) => {
     await setupMockApp(page);
     const cases = [

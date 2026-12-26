@@ -36,7 +36,7 @@ interface TargetRect {
 }
 
 const PADDING = 8;
-const POPOVER_WIDTH = 340;
+const POPOVER_WIDTH = 380;
 const POPOVER_GAP = 12;
 
 export function computePopoverPosition(
@@ -238,6 +238,13 @@ export const TourSpotlightOverlay: React.FC = () => {
   });
   const [popoverHeight, setPopoverHeight] = useState(220);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const chapterSheetRef = useRef<HTMLDivElement>(null);
+  const chaptersButtonRef = useRef<HTMLButtonElement>(null);
+
+  const closeChapterNav = React.useCallback(() => {
+    setChapterNavOpen(false);
+    window.setTimeout(() => chaptersButtonRef.current?.focus(), 0);
+  }, []);
 
   const [reducedMotion, setReducedMotion] = useState<boolean>(() =>
     typeof window !== 'undefined' &&
@@ -259,6 +266,19 @@ export const TourSpotlightOverlay: React.FC = () => {
     setCheckpointChoice(null);
     setChapterNavOpen(false);
   }, [activeStep?.id]);
+
+  // Move focus into the chapter sheet when it opens so the rest of the card can
+  // be marked inert without stranding keyboard focus.
+  useEffect(() => {
+    if (!chapterNavOpen) return;
+    const timer = window.setTimeout(() => {
+      const first = chapterSheetRef.current?.querySelector<HTMLElement>(
+        'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+      );
+      first?.focus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [chapterNavOpen]);
 
   // Direction-aware content transitions: compare against the previously rendered step.
   useEffect(() => {
@@ -485,7 +505,7 @@ export const TourSpotlightOverlay: React.FC = () => {
       if (event.key === 'Escape') {
         event.preventDefault();
         if (chapterNavOpen) {
-          setChapterNavOpen(false);
+          closeChapterNav();
           return;
         }
         closeTour();
@@ -499,8 +519,10 @@ export const TourSpotlightOverlay: React.FC = () => {
         event.preventDefault();
         prevStep();
       } else if (event.key === 'Tab' && popoverRef.current) {
+        const focusScope = chapterNavOpen ? chapterSheetRef.current : popoverRef.current;
+        if (!focusScope) return;
         const focusables = Array.from(
-          popoverRef.current.querySelectorAll<HTMLElement>(
+          focusScope.querySelectorAll<HTMLElement>(
             'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
           )
         );
@@ -518,7 +540,16 @@ export const TourSpotlightOverlay: React.FC = () => {
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [activeTour, activeStep, activeStepIndex, chapterNavOpen, closeTour, nextStep, prevStep]);
+  }, [
+    activeTour,
+    activeStep,
+    activeStepIndex,
+    chapterNavOpen,
+    closeChapterNav,
+    closeTour,
+    nextStep,
+    prevStep,
+  ]);
 
   const activeChapter = activeChapterIndex >= 0 ? chapters[activeChapterIndex] : null;
   const chapterProgress = useMemo(
@@ -630,11 +661,10 @@ export const TourSpotlightOverlay: React.FC = () => {
                 width: POPOVER_WIDTH,
               }
         }
-        className={
-          pos.isMobile
-            ? `pointer-events-auto fixed inset-x-3 bottom-3 z-layer-modal rounded-lg border border-hairline bg-raised p-4 shadow-raised tour-panel-enter`
-            : `pointer-events-auto fixed z-layer-modal rounded-lg border border-hairline bg-raised p-4 shadow-raised tour-panel-enter`
-        }
+        className={cn(
+          'tour-panel-enter surface-floating pointer-events-auto fixed z-layer-modal flex max-h-[calc(100dvh-1.5rem)] flex-col overflow-hidden rounded-xl',
+          pos.isMobile && 'inset-x-3 bottom-3'
+        )}
       >
         {/* Step-change announcements for screen readers */}
         <p className="sr-only" role="status" aria-live="polite" data-testid="tour-announcer">
@@ -644,264 +674,339 @@ export const TourSpotlightOverlay: React.FC = () => {
           Step {activeStepIndex + 1} of {totalSteps}: {activeStep.title}
         </p>
 
-        {/* Header & Progress */}
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 items-start gap-2.5">
-            {isCompletion ? (
-              <span className="hop-brand-tile mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md">
-                <HopperMark variant="dark" className="hidden h-3.5 w-4.5 dark:block" />
-                <HopperMark variant="light" className="block h-3.5 w-4.5 dark:hidden" />
-              </span>
-            ) : null}
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-accent">
-                {hasChapters && activeChapter && !isCompletion
-                  ? `Chapter ${activeChapterIndex + 1} of ${chapters.length} · ${activeChapter.chapter.title}`
-                  : activeTour.title}
-              </p>
-              <h3 id="tour-step-title" className="mt-0.5 text-sm font-semibold text-ink">
-                {activeStep.title}
-              </h3>
-            </div>
-          </div>
-          <IconButton label="Exit tour" size="sm" onClick={closeTour}>
-            <X className="h-3.5 w-3.5" aria-hidden />
-          </IconButton>
-        </div>
-
-        {/* Direction-aware animated step content */}
-        <div key={activeStep.id} className={contentDirectionClass}>
-          {isNewInVersion ? (
-            <span
-              className="mt-2 inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-accent"
-              data-testid="tour-new-badge"
-            >
-              New in this tour
-            </span>
-          ) : null}
-
-          <p id="tour-step-body" className="mt-2 text-xs leading-relaxed text-ink-secondary">
-            {activeStep.body}
-          </p>
-
-          {activeStep.example ? (
-            <p className="mt-2 border-l-2 border-hairline pl-2.5 text-[11px] leading-relaxed text-ink-muted">
-              <span className="font-medium text-ink-secondary">Example: </span>
-              {activeStep.example}
-            </p>
-          ) : null}
-
-          {activeStep.action && !isCompletion ? (
-            <p className="mt-2 text-[11px] leading-relaxed text-accent" data-testid="tour-step-action">
-              <span className="font-medium">Try it: </span>
-              {activeStep.action}
-            </p>
-          ) : null}
-        </div>
-
-        {!targetRect && !isCompletion && activeStep.missingTargetHint ? (
-          <p className="mt-2 rounded border border-hairline bg-inset px-2.5 py-1.5 text-xs text-ink-muted" role="status">
-            {activeStep.missingTargetHint}
-          </p>
-        ) : null}
-
-        {!isCompletion && activeStep.checkpoint ? (
-          <div
-            className="mt-3 rounded-md border border-hairline bg-inset px-3 py-2.5"
-            data-testid="tour-checkpoint"
-          >
-            <p className="text-[11px] font-medium text-ink">Quick check (optional)</p>
-            <p className="mt-1 text-xs text-ink-secondary">{activeStep.checkpoint.prompt}</p>
-            {checkpointChoice !== 'skipped' ? (
-              <div className="mt-2 flex flex-col gap-1.5" role="group" aria-label="Checkpoint answers">
-                {activeStep.checkpoint.options.map((option, index) => {
-                  const chosen = checkpointChoice === index;
-                  const correct = index === activeStep.checkpoint!.correctIndex;
-                  return (
-                    <button
-                      key={option}
-                      type="button"
-                      aria-pressed={chosen}
-                      onClick={() => setCheckpointChoice(index)}
-                      className={cn(
-                        'rounded border px-2.5 py-1.5 text-left text-xs transition-colors duration-fast',
-                        chosen
-                          ? correct
-                            ? 'border-success/60 bg-success/10 text-ink'
-                            : 'border-danger/60 bg-danger/10 text-ink'
-                          : 'border-hairline bg-raised text-ink-secondary hover:border-ink-muted/50 hover:text-ink'
-                      )}
-                    >
-                      {option}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="mt-2 text-[11px] text-ink-muted">Checkpoint skipped.</p>
-            )}
-            {checkpointChoice !== null && checkpointChoice !== 'skipped' ? (
-              <p
-                role="status"
-                className={cn(
-                  'mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed',
-                  checkpointChoice === activeStep.checkpoint.correctIndex
-                    ? 'text-success'
-                    : 'text-warning'
-                )}
-              >
-                {checkpointChoice === activeStep.checkpoint.correctIndex ? (
-                  <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
-                ) : (
-                  <XCircle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
-                )}
-                <span>
-                  {checkpointChoice === activeStep.checkpoint.correctIndex ? 'Correct. ' : 'Not quite. '}
-                  {activeStep.checkpoint.explanation}
-                </span>
-              </p>
-            ) : null}
-            {checkpointChoice !== 'skipped' ? (
-              <button
-                type="button"
-                data-testid="tour-checkpoint-skip"
-                onClick={() => setCheckpointChoice('skipped')}
-                className="mt-2 text-[11px] text-ink-muted underline-offset-2 hover:text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-              >
-                Skip checkpoint
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-
-        {isCompletion ? (
-          <TourCompletionActions
-            onFinish={finishTour}
-            onRestart={() => startTour(activeTour.id, { isManual: true, startAt: 0 })}
-          />
-        ) : null}
-
-        {/* Progress: per-chapter segments on multi-chapter tours, single bar otherwise */}
-        <div className="mt-3" data-testid="tour-progress">
-          <div className="flex items-center justify-between text-xs text-ink-muted">
-            <span data-testid="tour-step-counter">
-              Step {activeStepIndex + 1} of {totalSteps}
-            </span>
-            <span className="tabular-nums">{progressPct}%</span>
-          </div>
-          {hasChapters ? (
-            <div
-              className="mt-1 flex w-full gap-1"
-              aria-label="Tour progress by chapter"
-            >
-              {chapters.map((range, index) => {
-                const fill = chapterProgress[index];
-                const state = fill >= 1 ? 'done' : fill > 0 ? 'current' : 'todo';
-                return (
-                  <button
-                    key={range.chapter.id}
-                    type="button"
-                    data-testid="tour-chapter-segment"
-                    data-chapter-state={state}
-                    onClick={() => goToChapter(index)}
-                    title={range.chapter.title}
-                    aria-label={`Chapter ${index + 1}: ${range.chapter.title}${
-                      state === 'done' ? ' (completed)' : state === 'current' ? ' (current)' : ''
-                    }`}
-                    className="group relative h-2 flex-1 overflow-hidden rounded-full bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                  >
-                    <span
-                      className={cn(
-                        'absolute inset-y-0 left-0 w-full origin-left rounded-full bg-accent',
-                        reducedMotion
-                          ? ''
-                          : 'transition-transform duration-panel ease-standard'
-                      )}
-                      style={{ transform: `scaleX(${fill})` }}
-                    />
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-inset">
-              <div
-                className={
-                  reducedMotion
-                    ? 'h-full w-full origin-left rounded-full bg-accent'
-                    : 'h-full w-full origin-left rounded-full bg-accent transition-transform duration-panel ease-standard'
-                }
-                style={{ transform: `scaleX(${progressPct / 100})` }}
-              />
-            </div>
-          )}
-        </div>
-
-        {/* Navigation Controls */}
-        <div className="mt-4 flex items-center justify-between gap-2">
-          {!isCompletion ? (
-            <div className="flex items-center gap-1.5">
-              <Button variant="ghost" size="sm" onClick={closeTour}>
-                Exit
-              </Button>
-              {hasChapters ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setChapterNavOpen((open) => !open)}
-                  aria-expanded={chapterNavOpen}
-                  data-testid="tour-chapter-button"
+        <div
+          className={cn('flex min-h-0 flex-1 flex-col', chapterNavOpen && 'invisible')}
+          inert={chapterNavOpen || undefined}
+          aria-hidden={chapterNavOpen || undefined}
+        >
+          {/* Header */}
+          <div className="shrink-0 px-4 pb-1 pt-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                {isCompletion ? (
+                  <span className="hop-brand-tile mb-2 flex h-8 w-8 items-center justify-center rounded-lg">
+                    <HopperMark variant="dark" className="hidden h-4 w-5 dark:block" />
+                    <HopperMark variant="light" className="block h-4 w-5 dark:hidden" />
+                  </span>
+                ) : null}
+                <p className="inline-flex max-w-full items-start gap-1.5 rounded-full border border-accent/25 bg-accent/10 px-2.5 py-1 text-[11px] font-medium leading-snug text-accent">
+                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-hidden />
+                  <span>
+                    {hasChapters && activeChapter && !isCompletion
+                      ? `Chapter ${activeChapterIndex + 1} of ${chapters.length} · ${activeChapter.chapter.title}`
+                      : activeTour.title}
+                  </span>
+                </p>
+                <h3
+                  id="tour-step-title"
+                  className="mt-1.5 text-base font-semibold leading-snug text-ink"
                 >
-                  <ListTree className="h-3 w-3" aria-hidden />
-                  Chapters
-                </Button>
+                  {activeStep.title}
+                </h3>
+              </div>
+              <IconButton label="Exit tour" size="sm" onClick={closeTour} className="shrink-0">
+                <X className="h-3.5 w-3.5" aria-hidden />
+              </IconButton>
+            </div>
+
+            {/* Progress: per-chapter segments on multi-chapter tours, single bar otherwise */}
+            <div className="mt-3" data-testid="tour-progress">
+              <div className="flex items-center justify-between text-[11px] font-medium text-ink-muted">
+                <span data-testid="tour-step-counter" className="tabular-nums">
+                  Step {activeStepIndex + 1} of {totalSteps}
+                </span>
+                <span className="tabular-nums">{progressPct}%</span>
+              </div>
+              {hasChapters ? (
+                <div className="mt-1 flex w-full gap-1" aria-label="Tour progress by chapter">
+                  {chapters.map((range, index) => {
+                    const fill = chapterProgress[index];
+                    const state = fill >= 1 ? 'done' : fill > 0 ? 'current' : 'todo';
+                    return (
+                      <button
+                        key={range.chapter.id}
+                        type="button"
+                        data-testid="tour-chapter-segment"
+                        data-chapter-state={state}
+                        onClick={() => goToChapter(index)}
+                        title={range.chapter.title}
+                        aria-label={`Chapter ${index + 1}: ${range.chapter.title}${
+                          state === 'done'
+                            ? ' (completed)'
+                            : state === 'current'
+                              ? ' (current)'
+                              : ''
+                        }`}
+                        className="group relative h-6 flex-1 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        <span className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-inset">
+                          <span
+                            className={cn(
+                              'absolute inset-y-0 left-0 w-full origin-left rounded-full bg-accent',
+                              reducedMotion ? '' : 'transition-transform duration-panel ease-standard'
+                            )}
+                            style={{ transform: `scaleX(${fill})` }}
+                          />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-inset">
+                  <div
+                    className={
+                      reducedMotion
+                        ? 'h-full w-full origin-left rounded-full bg-accent'
+                        : 'h-full w-full origin-left rounded-full bg-accent transition-transform duration-panel ease-standard'
+                    }
+                    style={{ transform: `scaleX(${progressPct / 100})` }}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Direction-aware animated step content */}
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+            <div key={activeStep.id} className={contentDirectionClass}>
+              {isNewInVersion ? (
+                <span
+                  className="mb-2 inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-accent"
+                  data-testid="tour-new-badge"
+                >
+                  New in this tour
+                </span>
               ) : null}
-              {hasChapters && activeChapterIndex < chapters.length - 1 ? (
-                <Button variant="ghost" size="sm" onClick={skipChapter} data-testid="tour-skip-chapter">
-                  Skip chapter
-                </Button>
+
+              <p id="tour-step-body" className="text-[13px] leading-relaxed text-ink-secondary">
+                {activeStep.body}
+              </p>
+
+              {activeStep.example ? (
+                <div
+                  className="mt-3 rounded-md border border-hairline bg-inset px-3 py-2"
+                  data-testid="tour-step-example"
+                >
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                    Example
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                    {activeStep.example}
+                  </p>
+                </div>
+              ) : null}
+
+              {activeStep.action && !isCompletion ? (
+                <div
+                  className="mt-2.5 flex items-start gap-2 rounded-md border border-accent/30 bg-accent/10 px-3 py-2"
+                  data-testid="tour-step-action"
+                >
+                  <span className="shrink-0 text-xs font-semibold text-accent">Try it:</span>
+                  <span className="text-xs leading-relaxed text-ink">{activeStep.action}</span>
+                </div>
               ) : null}
             </div>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 text-xs text-success">
-              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
-              Tour complete
-            </span>
-          )}
-          <div className="flex items-center gap-1.5">
-            <Button variant="secondary" size="sm" onClick={prevStep} disabled={isFirst}>
-              <ArrowLeft className="h-3 w-3" aria-hidden />
-              Previous
-            </Button>
-            {isLast ? (
-              <Button variant="primary" size="sm" onClick={() => finishTour()}>
-                <Check className="h-3 w-3" aria-hidden />
-                Finish tour
+
+            {!targetRect && !isCompletion && activeStep.missingTargetHint ? (
+              <p
+                className="mt-3 rounded-md border border-hairline bg-inset px-3 py-2 text-xs text-ink-muted"
+                role="status"
+              >
+                {activeStep.missingTargetHint}
+              </p>
+            ) : null}
+
+            {!isCompletion && activeStep.checkpoint ? (
+              <div
+                className="mt-3 rounded-md border border-hairline bg-inset px-3 py-2.5"
+                data-testid="tour-checkpoint"
+              >
+                <p className="text-[11px] font-medium text-ink">Quick check (optional)</p>
+                <p className="mt-1 text-xs text-ink-secondary">{activeStep.checkpoint.prompt}</p>
+                {checkpointChoice !== 'skipped' ? (
+                  <div
+                    className="mt-2 flex flex-col gap-1.5"
+                    role="group"
+                    aria-label="Checkpoint answers"
+                  >
+                    {activeStep.checkpoint.options.map((option, index) => {
+                      const chosen = checkpointChoice === index;
+                      const correct = index === activeStep.checkpoint!.correctIndex;
+                      return (
+                        <button
+                          key={option}
+                          type="button"
+                          aria-pressed={chosen}
+                          onClick={() => setCheckpointChoice(index)}
+                          className={cn(
+                            'rounded border px-2.5 py-1.5 text-left text-xs transition-colors duration-fast',
+                            chosen
+                              ? correct
+                                ? 'border-success/60 bg-success/10 text-ink'
+                                : 'border-danger/60 bg-danger/10 text-ink'
+                              : 'border-hairline bg-raised text-ink-secondary hover:border-ink-muted/50 hover:text-ink'
+                          )}
+                        >
+                          {option}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="mt-2 text-[11px] text-ink-muted">Checkpoint skipped.</p>
+                )}
+                {checkpointChoice !== null && checkpointChoice !== 'skipped' ? (
+                  <p
+                    role="status"
+                    className={cn(
+                      'mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed',
+                      checkpointChoice === activeStep.checkpoint.correctIndex
+                        ? 'text-success'
+                        : 'text-warning'
+                    )}
+                  >
+                    {checkpointChoice === activeStep.checkpoint.correctIndex ? (
+                      <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                    ) : (
+                      <XCircle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                    )}
+                    <span>
+                      {checkpointChoice === activeStep.checkpoint.correctIndex
+                        ? 'Correct. '
+                        : 'Not quite. '}
+                      {activeStep.checkpoint.explanation}
+                    </span>
+                  </p>
+                ) : null}
+                {checkpointChoice !== 'skipped' ? (
+                  <button
+                    type="button"
+                    data-testid="tour-checkpoint-skip"
+                    onClick={() => setCheckpointChoice('skipped')}
+                    className="mt-2 text-[11px] text-ink-muted underline-offset-2 hover:text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    Skip checkpoint
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+
+            {isCompletion ? (
+              <TourCompletionActions
+                onFinish={finishTour}
+                onRestart={() => startTour(activeTour.id, { isManual: true, startAt: 0 })}
+              />
+            ) : null}
+          </div>
+
+          {/* Footer: quiet utilities above full-width primary navigation */}
+          <div className="flex shrink-0 flex-col gap-2 border-t border-hairline bg-raised/40 px-3 py-3">
+            <div className="flex flex-wrap items-center gap-1">
+              {!isCompletion ? (
+                <>
+                  <Button variant="ghost" size="sm" onClick={closeTour} className="h-7 px-2">
+                    Exit
+                  </Button>
+                  {hasChapters ? (
+                    <Button
+                      ref={chaptersButtonRef}
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        chapterNavOpen ? closeChapterNav() : setChapterNavOpen(true)
+                      }
+                      aria-expanded={chapterNavOpen}
+                      data-testid="tour-chapter-button"
+                      className="h-7 px-2"
+                    >
+                      <ListTree className="h-3 w-3" aria-hidden />
+                      Chapters
+                    </Button>
+                  ) : null}
+                  {hasChapters && activeChapterIndex < chapters.length - 1 ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={skipChapter}
+                      data-testid="tour-skip-chapter"
+                      className="h-7 px-2"
+                    >
+                      Skip chapter
+                    </Button>
+                  ) : null}
+                </>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-1 text-xs font-medium text-success">
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+                  Tour complete
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={prevStep}
+                disabled={isFirst}
+                className="min-w-0 flex-1"
+              >
+                <ArrowLeft className="h-3 w-3" aria-hidden />
+                Previous
               </Button>
-            ) : (
-              <Button variant="primary" size="sm" onClick={nextStep}>
-                Next
-                <ArrowRight className="h-3 w-3" aria-hidden />
-              </Button>
-            )}
+              {isLast ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => finishTour()}
+                  className="min-w-0 flex-1"
+                >
+                  <Check className="h-3 w-3" aria-hidden />
+                  Finish tour
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={nextStep}
+                  className="min-w-0 flex-1"
+                >
+                  Next
+                  <ArrowRight className="h-3 w-3" aria-hidden />
+                </Button>
+              )}
+            </div>
           </div>
         </div>
 
         {/* Chapter overview navigator */}
         {chapterNavOpen && hasChapters ? (
           <div
-            className="absolute inset-2 z-10 flex flex-col rounded-lg border border-hairline bg-overlay p-3 shadow-raised"
+            ref={chapterSheetRef}
+            className="absolute inset-0 z-20 flex flex-col bg-overlay"
             data-testid="tour-chapter-overview"
             role="group"
             aria-label="Chapter overview"
           >
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold text-ink">Tour chapters</p>
-              <IconButton label="Close chapter overview" size="sm" onClick={() => setChapterNavOpen(false)}>
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline px-4 py-3">
+              <div>
+                <p className="text-sm font-semibold text-ink">Tour chapters</p>
+                <p className="text-[11px] text-ink-muted">
+                  {chapters.length} chapters · {totalSteps} steps
+                </p>
+              </div>
+              <IconButton
+                label="Close chapter overview"
+                size="sm"
+                onClick={closeChapterNav}
+              >
                 <X className="h-3.5 w-3.5" aria-hidden />
               </IconButton>
             </div>
-            <ol className="mt-2 flex-1 space-y-1 overflow-y-auto">
+            <ol
+              className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-3 py-3"
+              data-testid="tour-chapter-list"
+            >
               {chapters.map((range, index) => {
                 const state =
                   index < activeChapterIndex ? 'done' : index === activeChapterIndex ? 'current' : 'todo';
@@ -913,11 +1018,12 @@ export const TourSpotlightOverlay: React.FC = () => {
                       onClick={() => {
                         goToChapter(index);
                         setChapterNavOpen(false);
+                        window.setTimeout(() => popoverRef.current?.focus(), 0);
                       }}
                       data-testid="tour-chapter-item"
                       aria-current={state === 'current' ? 'step' : undefined}
                       className={cn(
-                        'flex w-full items-center gap-2 rounded-md border px-2.5 py-2 text-left text-xs transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                        'flex w-full items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left text-xs transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                         state === 'current'
                           ? 'border-accent/50 bg-accent/10 text-ink'
                           : 'border-transparent text-ink-secondary hover:border-hairline hover:bg-inset hover:text-ink'
@@ -925,7 +1031,7 @@ export const TourSpotlightOverlay: React.FC = () => {
                     >
                       <span
                         className={cn(
-                          'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-medium tabular-nums',
+                          'mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold tabular-nums',
                           state === 'done'
                             ? 'border-success/50 bg-success/10 text-success'
                             : state === 'current'
@@ -936,18 +1042,31 @@ export const TourSpotlightOverlay: React.FC = () => {
                         {state === 'done' ? <Check className="h-3 w-3" aria-hidden /> : index + 1}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate font-medium">{range.chapter.title}</span>
-                        <span className="block truncate text-[10px] text-ink-muted">
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-semibold text-ink">
+                            {range.chapter.title}
+                          </span>
+                          {state === 'current' ? (
+                            <span className="rounded-full border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent">
+                              Current
+                            </span>
+                          ) : state === 'done' ? (
+                            <span className="rounded-full border border-success/40 bg-success/10 px-1.5 py-0.5 text-[10px] font-medium text-success">
+                              Completed
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="mt-1 block text-[11px] leading-relaxed text-ink-muted">
                           {stepCount} step{stepCount === 1 ? '' : 's'} · {range.chapter.summary}
                         </span>
                       </span>
-                      <ChevronRight className="h-3 w-3 shrink-0 text-ink-faint" aria-hidden />
+                      <ChevronRight className="mt-1 h-3.5 w-3.5 shrink-0 text-ink-faint" aria-hidden />
                     </button>
                   </li>
                 );
               })}
             </ol>
-            <p className="mt-2 border-t border-hairline pt-2 text-[10px] text-ink-muted">
+            <p className="shrink-0 border-t border-hairline px-4 py-2.5 text-[11px] leading-relaxed text-ink-muted">
               Jump to any chapter — your progress is saved. Use “Exit” to leave the tour; you can
               restart it anytime from Help or Settings.
             </p>
