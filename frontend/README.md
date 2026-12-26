@@ -1,57 +1,41 @@
-# Hopper Frontend (Option B: Decoupled Architecture)
+# Hopper Frontend
 
-Production-grade web dashboard for the **Hopper CI/CD Failure Diagnosis & Cloud Moat Engine**.
+Production web dashboard and public landing experience for **Hopper**.
 
-## ⚡ Tech Stack
+## Tech Stack
 
-- **Framework:** [React 18/19](https://react.dev/) + [Vite](https://vitejs.dev/) + [TypeScript](https://www.typescriptlang.org/)
-- **Styling:** [Tailwind CSS](https://tailwindcss.com/) (DevOps dark-mode terminal palette)
-- **Data Fetching & Cache:** [TanStack Query v5](https://tanstack.com/query)
-- **State Management:** [Zustand](https://zustand-demo.pmnd.rs/)
-- **Icons:** [Lucide React](https://lucide.dev/)
-- **Boundary Validation:** [Zod](https://zod.dev/)
+- **Framework:** Next.js 16.5 (App Router) + React 19 + TypeScript
+- **Styling:** Tailwind CSS (unified Obsidian / Light + Emerald design tokens in `src/styles/globals.css`, `src/styles/tokens.css`, `src/styles/motion.css`, and `src/features/marketing/landing/landing-theme.css`)
+- **Data Fetching & Cache:** TanStack Query v5 + Zod boundary validation (`src/api/`)
+- **State Management:** Zustand (`src/store/useAppStore.ts`)
+- **Icons:** Lucide React
 
----
+## Local Development
 
-## 🚀 Getting Started
+Run from the repository root (`npm run dev`) or run only the frontend workspace:
 
-### 1. Prerequisites
-- Node.js `v20+` or `v24+`
-- Hopper Express API running on port `3000` (or configured via `VITE_API_BASE_URL`)
-
-### 2. Local Setup
 ```bash
-cd frontend
-npm install
-npm run dev
+npm --prefix frontend run dev
 ```
 
-The frontend will run at `http://localhost:5173` and automatically proxy all `/api/*` network requests to `http://localhost:3000`.
+Next.js runs on `http://localhost:3000` when launched standalone (or alongside the backend on port `3001`/`3000` via `npm run dev` from the root; `next.config.mjs` proxies `/api/*` using `VITE_API_URL` or `http://127.0.0.1:3000`).
 
-### 3. Build & Typecheck
+## Verification
+
 ```bash
 # Typecheck
-npm run lint
+npm --prefix frontend run lint
+
+# Unit tests (Vitest)
+npm --prefix frontend run test
 
 # Production build
-npm run build
+npm --prefix frontend run build
+
+# End-to-end tests (Playwright against production Next build)
+npm --prefix frontend run test:e2e
 ```
-Static artifacts will be emitted to `frontend/dist/`.
 
----
+## Production Deployment
 
-## 🌐 Production Deployment
-
-### Deploying to Vercel
-1. Set **Root Directory** to `frontend`.
-2. Framework Preset will auto-detect as **Vite**.
-3. Set Environment Variable:
-   - `VITE_API_BASE_URL`: `https://api.hopper.dev`
-4. Deploy! SPA routing rewrites are configured in `vercel.json`.
-
-### Deploying to Vercel
-
-SPA routing, caching and security headers are defined in the repository-root
-`vercel.json`; the full procedure is in
-`docs/deployment/VERCEL_DEPLOYMENT_RUNBOOK.md`.
-
+Multi-service routing (`backend` container + `frontend` Next.js) is configured in the repository-root [`vercel.json`](../vercel.json). Response security headers (CSP, `X-Frame-Options`, HSTS) live in [`next.config.mjs`](next.config.mjs). See [`docs/deployment/VERCEL_DEPLOYMENT_RUNBOOK.md`](../docs/deployment/VERCEL_DEPLOYMENT_RUNBOOK.md).

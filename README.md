@@ -234,7 +234,7 @@ Non-webhook/cron mutations enforce a shared database-backed rate limiter (`180/6
 ```text
 Hopper/
 ├── backend/
-│   ├── Dockerfile                   # Multi-stage node:20-alpine container image
+│   ├── Dockerfile                   # Multi-stage node:22-alpine container image
 │   ├── package.json                 # Backend workspace manifest & scripts
 │   ├── src/
 │   │   ├── cli/                     # hopper CLI (doctor, migrate, simulate, lifecycle, serve)
@@ -251,7 +251,7 @@ Hopper/
 │   ├── src/                         # api/, components/, features/, lib/, store/, styles/
 │   └── e2e/                         # Playwright E2E + axe-core + visual baselines
 ├── scripts/
-│   ├── ci/                          # bootstrap-pg-roles.mjs, verify-no-committed-secrets.py
+│   ├── ci/                          # bootstrap-pg-roles.mjs, check-repo-hygiene.mjs, validate-workflows.py, verify-no-committed-secrets.py
 │   └── local/                       # start.mjs, start-prod.mjs, stop.mjs, status.mjs, doctor.mjs, validate.mjs
 ├── docs/                            # Canonical architecture, operations, security, project & audit docs
 │   └── audit/backend/               # 13-phase backend audit deliverables (MASTER_BACKEND_AUDIT.md, etc.)
@@ -263,7 +263,7 @@ Hopper/
 
 ## 18. Prerequisites
 
-- **Node.js** `>= 20` (with npm workspaces)
+- **Node.js** `>= 22` (with npm workspaces)
 - **Docker** & **Docker Compose** (for local PostgreSQL 16 + `pgvector`)
 - **Optional:** GitHub App / OAuth credentials (live repo sync & webhooks) and Groq / NVIDIA NIM API keys (live AI diagnosis)
 
@@ -355,6 +355,7 @@ For production/staging credential rotation of `hopper_app` (`SEC-003`), follow [
 | `npm --prefix frontend run test:e2e` | Playwright browser E2E (desktop + mobile + `axe-core`) |
 | `npm run build` | Production build (backend `tsup` + frontend `next build --webpack`) |
 | `npm run build:backend` / `build:frontend` | Build a single workspace |
+| `npm run repo:hygiene` | Automated repository hygiene & link integrity check |
 | `npm --prefix backend run simulate -- -s timeout` | Offline CI simulation (`jest`, `timeout`, or `oom`) |
 | `npm --prefix backend run lifecycle` | Automated 8-stage SDLC lifecycle runner |
 

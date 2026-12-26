@@ -35,7 +35,12 @@ dist/
 
 # Coverage & test results
 coverage/
-frontend/test-results/
+test-results/
+.playwright-mcp/
+
+# Generated runtime lifecycle reports
+backend/LIFECYCLE_REPORT.md
+LIFECYCLE_REPORT.md
 
 # Generated ad-hoc screenshots (keep app assets and visual baselines)
 docs/screenshots/

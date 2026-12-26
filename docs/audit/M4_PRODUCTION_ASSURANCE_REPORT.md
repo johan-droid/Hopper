@@ -64,4 +64,4 @@ not preserved blindly. Classifications: **VERIFIED FIXED · OPEN · REGRESSED ·
 
 ---
 
-*(Sections 4–20 are appended as checkpoints complete; see `M4_EXECUTION_PLAN.md` for progress.)*
+*(For current status and remaining release gates, see `docs/project/CURRENT_STATE.md`, `docs/audit/backend/MASTER_BACKEND_AUDIT.md`, and `docs/audit/backend/REMAINING_RISKS.md`.)*

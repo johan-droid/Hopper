@@ -64,6 +64,11 @@ jobs:
       - name: Install workspace dependencies
         run: npm ci
 
+      - name: Repository hygiene & workflow validation
+        run: |
+          npm run repo:hygiene
+          python3 scripts/ci/validate-workflows.py
+
       - name: Backend typecheck
         run: npm --prefix backend run lint
 

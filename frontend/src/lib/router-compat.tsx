@@ -192,23 +192,3 @@ export const Navigate: React.FC<{
 };
 
 export const Outlet: React.FC<{ context?: unknown }> = () => null;
-
-export function useRouteError(): unknown {
-  return null;
-}
-
-export function isRouteErrorResponse(
-  error: unknown
-): error is {
-  status: number;
-  statusText?: string;
-  data?: { message?: string };
-} {
-  return typeof error === 'object' && error !== null && 'status' in error;
-}
-
-export function createBrowserRouter(routes: unknown[]) {
-  return routes;
-}
-
-export const RouterProvider: React.FC<{ router: unknown }> = () => null;

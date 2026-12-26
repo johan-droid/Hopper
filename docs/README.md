@@ -26,6 +26,7 @@ docs/
 │   ├── GETTING_STARTED.md              # Prerequisites, local setup, Docker, and developer scripts
 │   ├── DEVELOPMENT_GUIDELINES.md       # Coding conventions, API standards, and migration policies
 │   ├── TESTING.md                      # Vitest suites, Playwright E2E, simulations, and SDLC runner
+│   ├── REPOSITORY_MAINTENANCE.md       # Repeatable repo hygiene, CI checks, and cleanup rules
 │   └── CONTRIBUTING.md                 # Branch strategy, PR checklist, and commit conventions
 │
 ├── project/
@@ -64,6 +65,18 @@ docs/
 │   ├── VERCEL_COST_AND_LIMITS.md       # Quotas, Hobby limits, and upgrade triggers
 │   └── VERCEL_SETUP.md                 # Setup from zero guide
 │
+├── ROUTE_COMPONENT_MATRIX.md           # Authenticated route -> component -> tour-target map
+├── SYSTEM_TOUR.md                      # 7-chapter interactive tour architecture & lifecycle
+│
+├── feedback/
+│   ├── FEEDBACK_SYSTEM.md              # Feedback & security-report submission workflows
+│   ├── SECURITY_DISCLOSURE.md          # Private vulnerability disclosure intake
+│   ├── ADMIN_GUIDE.md                  # Feedback triage & admin review guide
+│   └── DATABASE_SCHEMA.md              # Feedback & disclosure tables/policies
+│
+├── accessibility/
+│   └── ACCESSIBILITY_ASSURANCE.md      # Keyboard, contrast, reduced-motion, and axe coverage
+│
 └── operations/
     └── OPERATIONAL_RUNBOOK.md          # Production operations, monitoring, and incident response
 ```
@@ -83,6 +96,7 @@ docs/
 1. Begin with the root [`README.md`](../README.md) for a project overview.
 2. Follow [`GETTING_STARTED.md`](development/GETTING_STARTED.md) to set up your local development environment.
 3. Consult [`DEVELOPMENT_GUIDELINES.md`](development/DEVELOPMENT_GUIDELINES.md) and [`CONTRIBUTING.md`](development/CONTRIBUTING.md) when preparing pull requests.
+4. Follow [`REPOSITORY_MAINTENANCE.md`](development/REPOSITORY_MAINTENANCE.md) for repository hygiene checks, cleanup rules, and documentation governance (see [`ROUTE_COMPONENT_MATRIX.md`](ROUTE_COMPONENT_MATRIX.md) and [`SYSTEM_TOUR.md`](SYSTEM_TOUR.md) for frontend routes and guided-tour mapping).
 
 ---
 

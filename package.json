@@ -31,6 +31,7 @@
     "lint": "node scripts/local/validate.mjs lint",
     "typecheck": "node scripts/local/validate.mjs lint",
     "lint:parallel": "node scripts/local/validate.mjs lint --parallel",
+    "repo:hygiene": "node scripts/ci/check-repo-hygiene.mjs",
     "verify": "node scripts/local/validate.mjs verify",
     "test": "npm --prefix backend run test",
     "test:backend": "npm --prefix backend run test",

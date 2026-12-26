@@ -6,7 +6,7 @@
 
 Hopper welcomes contributions that enhance diagnosis accuracy, platform reliability, security, and developer ergonomics.
 
-- **For AI Coding Agents:** You must operate under the **Single-Agent Governance Model** defined in [`AGENTS.md`](file:///home/ashutoshsahoo/Downloads/Hopper/AGENTS.md). Do not spawn subagents, do not create duplicate agent instructions, and verify every change through concrete test evidence.
+- **For AI Coding Agents:** You must operate under the **Single-Agent Governance Model** defined in [`AGENTS.md`](../../AGENTS.md). Do not spawn subagents, do not create duplicate agent instructions, and verify every change through concrete test evidence.
 - **For Human Contributors:** Follow the branch strategy, pull request workflow, and quality gates detailed below.
 
 ---
@@ -36,9 +36,11 @@ main (protected, deployable)
 Before submitting a pull request, ensure every item on this checklist is satisfied:
 
 - [ ] **Typecheck Clean:** `npm run lint` passes with 0 TypeScript compilation errors and 0 implicit `any`s.
-- [ ] **Backend Tests Pass:** `npm test` passes all 54 test files and 385 tests.
-- [ ] **Frontend Tests Pass:** `npm run test:frontend` passes all 7 test files and 62 tests.
-- [ ] **Production Build Clean:** `npm run build` compiles both the backend (`tsup`) and frontend (`next build`) without warnings.
+- [ ] **Repository Hygiene Pass:** `npm run repo:hygiene` passes (`0` tracked `.env`/build artifacts, broken links, or retired dependencies).
+- [ ] **Backend Tests Pass:** `npm test` passes all backend unit and integration test suites.
+- [ ] **Frontend Tests Pass:** `npm run test:frontend` passes all frontend Vitest suites.
+- [ ] **Production Build Clean:** `npm run build` compiles both the backend (`tsup`) and frontend (`next build`) cleanly.
+- [ ] **Browser E2E Pass (for UI changes):** `npm --prefix frontend run test:e2e` passes desktop + mobile Playwright verification cleanly.
 - [ ] **No Committed Secrets:** No `.env`, private keys (`.pem`), or genuine credentials committed. Verified by `git status` and pre-commit checks.
 - [ ] **Database Integrity:** Any new table has an accompanying migration in `backend/supabase/migrations/` and explicit Row-Level Security enabled.
 - [ ] **Documentation Updated:** Changes to APIs, schemas, or architecture are reflected in the canonical documents under `docs/`.
