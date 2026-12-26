@@ -17,6 +17,7 @@ import { CircleDashed, Sparkles, Database } from 'lucide-react';
 import { GithubIcon } from '../../components/ui/primitives';
 import { ContextualHelp } from '../onboarding/ContextualHelp';
 import { ContextualGuideBanner } from '../onboarding/ContextualGuideBanner';
+import { MotionStaggerGroup, MotionStaggerItem } from '../../components/ui/motion';
 import { CONTEXTUAL_HELP_COPY, GUIDANCE_IDS } from '../onboarding/tourDefinitions';
 
 type IntegrationState = 'verified' | 'unverified' | 'unavailable';
@@ -124,6 +125,8 @@ const IntegrationsPage: React.FC = () => {
         body="Browser-checked signals show Verified from this browser, while private keys and AI provider secrets stay strictly server-side and never leave the API."
       />
 
+      <MotionStaggerGroup className="grid gap-4">
+      <MotionStaggerItem className="min-w-0">
       <Card data-tour="api-runtime-health">
         <CardHeader
           title="API runtime"
@@ -176,8 +179,10 @@ const IntegrationsPage: React.FC = () => {
           </dl>
         )}
       </Card>
+      </MotionStaggerItem>
 
-      <Card className="mt-4" data-tour="connected-services">
+      <MotionStaggerItem className="min-w-0">
+      <Card data-tour="connected-services">
         <CardHeader
           title={
             <span className="inline-flex items-center gap-1.5">
@@ -211,6 +216,8 @@ const IntegrationsPage: React.FC = () => {
           ))}
         </ul>
       </Card>
+      </MotionStaggerItem>
+      </MotionStaggerGroup>
 
       <div className="mt-4">
         <InlineNotice tone="neutral" title="Why some states say “configured server-side”">

@@ -199,7 +199,7 @@ export const Card: React.FC<CardProps> = ({
   children,
   ...props
 }) => (
-  <section className={cn(CARD_VARIANTS[variant], className)} {...props}>
+  <section className={cn('min-w-0', CARD_VARIANTS[variant], className)} {...props}>
     {children}
   </section>
 );
@@ -449,7 +449,7 @@ export const MetricCard: React.FC<{
   <div
     style={stagger !== undefined ? ({ '--stagger': stagger } as React.CSSProperties) : undefined}
     className={cn(
-      'surface hp-enter relative overflow-hidden rounded-lg px-4 py-3.5 transition-colors duration-fast hover:border-[var(--hp-border-strong)]'
+      'surface hp-enter relative min-w-0 overflow-hidden rounded-lg px-4 py-3.5 transition-colors duration-fast hover:border-[var(--hp-border-strong)]'
     )}
   >
     {/* Tone rail: the metric's state is readable before the label is scanned. */}

@@ -163,12 +163,16 @@ Easings: `--ease-standard` `cubic-bezier(0.2,0,0,1)` for state changes,
 `cubic-bezier(0.4,0,1,1)` for dismissals.
 
 Primitives live in `frontend/src/components/ui/motion.tsx`:
-`MotionPage` (route content), `MotionDropdown` (origin-aware floating surfaces
+`MotionPage` (route content), `MotionStaggerGroup`/`MotionStaggerItem`
+(card-grid entrance, 0.04s stagger and 8px rise; plain wrappers under reduced
+motion, used on Trends, Integrations, Settings, Members, and Security),
+`MotionDropdown` (origin-aware floating surfaces
 with Escape/outside-click dismissal and focus restoration), `MotionCollapsible`
 (0fr→1fr grid with `inert` when collapsed), `useAnimatedPresence` (keeps an
 overlay mounted for its exit), `useScrollLock` (re-entrant scroll lock with
 scrollbar-gutter compensation), `useReducedMotion`, and `MOTION_DURATION`
-mirroring the CSS tokens.
+mirroring the CSS tokens. Active-tab underlines use `motion.span layoutId`
+within `MotionConfig reducedMotion="user"` (Feedback Center).
 
 Allowed motion: page/panel entry fade+rise (≤8px), dropdown/toast fade+scale
 (0.98→1), sidebar width and label fade, checklist/collapsible grid expansion,
@@ -274,6 +278,10 @@ folds plus 1440 and 375 full pages).
   at 768.
 - `CardHeader` actions wrap and right-align (`ml-auto`) instead of overflowing
   the card; use it for filters rather than fixed-width rows.
+- `Card` and `MetricCard` carry `min-w-0` so grid/flex children shrink to their
+  track; wide tables and filter rows scroll inside the card instead of widening
+  the page. Keep wrappers `min-w-0` too, including when staggering a grid with
+  `MotionStaggerGroup`/`MotionStaggerItem`.
 - Tables drop low-value columns below `md` via `Column.hideOnMobile`, but the
   identifying column must stay: repository detail keeps Workflow/job and hides
   Commit; Repositories keeps Repository/State/Open.

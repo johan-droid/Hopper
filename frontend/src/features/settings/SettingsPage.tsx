@@ -25,6 +25,7 @@ import { GUIDANCE_IDS } from '../onboarding/tourDefinitions';
 import { useUiStore } from '../../store/useAppStore';
 import { THEME_OPTIONS, useResolvedTheme } from '../../lib/theme';
 import { Compass, HelpCircle, Monitor, Moon, Sun } from 'lucide-react';
+import { MotionStaggerGroup, MotionStaggerItem } from '../../components/ui/motion';
 
 const SettingsPage: React.FC = () => {
   const { profile, workspace, workspaceId, loading } = useWorkspace();
@@ -143,8 +144,9 @@ const SettingsPage: React.FC = () => {
         description="Manage your Hopper user profile and active workspace configuration."
       />
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
+      <MotionStaggerGroup className="grid gap-4 lg:grid-cols-2">
+        <MotionStaggerItem className="min-w-0">
+        <Card className="h-full">
           <CardHeader
             title="Profile"
             description="Persisted in user_profiles and scoped to your authenticated identity."
@@ -243,8 +245,10 @@ const SettingsPage: React.FC = () => {
             </form>
           )}
         </Card>
+        </MotionStaggerItem>
 
-        <Card>
+        <MotionStaggerItem className="min-w-0">
+        <Card className="h-full">
           <CardHeader
             title="Workspace"
             description="The tenant that scopes every repository and diagnosis query."
@@ -356,9 +360,11 @@ const SettingsPage: React.FC = () => {
             </form>
           )}
         </Card>
-      </div>
+        </MotionStaggerItem>
+      </MotionStaggerGroup>
 
-      <div className="mt-4">
+      <MotionStaggerGroup className="mt-4 grid gap-4">
+        <MotionStaggerItem className="min-w-0">
         <Card data-tour="settings-appearance-card">
           <CardHeader
             title="Appearance"
@@ -396,9 +402,9 @@ const SettingsPage: React.FC = () => {
             })}
           </div>
         </Card>
-      </div>
+        </MotionStaggerItem>
 
-      <div className="mt-4">
+        <MotionStaggerItem className="min-w-0">
         <Card data-tour="settings-tour-card">
           <CardHeader
             title="System Tour & Guidance"
@@ -459,14 +465,15 @@ const SettingsPage: React.FC = () => {
             </div>
           </div>
         </Card>
-      </div>
+        </MotionStaggerItem>
 
-      <div className="mt-4">
+        <MotionStaggerItem className="min-w-0">
         <InlineNotice tone="neutral" title="Workspace switching">
           Active workspace preferences sync automatically to your user profile via{' '}
           <code className="font-mono">PATCH /api/user/profile/workspace</code> and are re-verified on every session reload.
         </InlineNotice>
-      </div>
+        </MotionStaggerItem>
+      </MotionStaggerGroup>
     </>
   );
 };

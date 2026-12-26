@@ -24,6 +24,7 @@ import { BarChart, DistributionBar } from '../../components/ui/Chart';
 import { bucketByDay, countByCategory } from '../../lib/filters';
 import { selectReposForAggregate } from '../overview/dashboard-data';
 import { formatNumber, formatPercent } from '../../lib/format';
+import { MotionStaggerGroup, MotionStaggerItem } from '../../components/ui/motion';
 import type { WorkflowFailure } from '../../api/schema';
 
 const MAX_REPOS = 8;
@@ -173,24 +174,28 @@ const TrendsPage: React.FC = () => {
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" data-tour="trends-overview">
         <MetricCard
+          stagger={0}
           label="Sampled events"
           value={loading ? '…' : formatNumber(failures.length)}
           hint={`${sampled.length} repo${sampled.length === 1 ? '' : 's'} included in the sample`}
           tone="accent"
         />
         <MetricCard
+          stagger={1}
           label="Failed events"
           value={loading ? '…' : formatNumber(failCount)}
           hint="Workflow failures recorded in the sample"
           tone={failCount > 0 ? 'danger' : 'neutral'}
         />
         <MetricCard
+          stagger={2}
           label="Pass rate (sampled)"
           value={loading ? '…' : formatPercent(passRate, 0)}
           hint="Exit code 0 among sampled events"
           tone={passRate !== null && passRate > 0 ? 'success' : 'neutral'}
         />
         <MetricCard
+          stagger={3}
           label="Distinct categories"
           value={diagnosesQuery.isLoading ? '…' : formatNumber(categories.length)}
           hint="Error categories across stored diagnoses"
@@ -208,8 +213,10 @@ const TrendsPage: React.FC = () => {
         </div>
       ) : null}
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2" data-tour="trends-actionable">
-        <Card>
+      <div className="mt-4" data-tour="trends-actionable">
+      <MotionStaggerGroup className="grid gap-4 lg:grid-cols-2">
+        <MotionStaggerItem className="min-w-0">
+        <Card className="h-full">
           <CardHeader
             title="Top recurring failure signatures"
             description="Stored diagnoses grouped by SHA-256 signature, ordered by recurrence and flakiness."
@@ -258,8 +265,10 @@ const TrendsPage: React.FC = () => {
             </ul>
           )}
         </Card>
+        </MotionStaggerItem>
 
-        <Card>
+        <MotionStaggerItem className="min-w-0">
+        <Card className="h-full">
           <CardHeader
             title="Flakiest workflows"
             description="Workflow/repository combinations ordered by highest flakiness score and failure volume."
@@ -304,6 +313,8 @@ const TrendsPage: React.FC = () => {
             </ul>
           )}
         </Card>
+        </MotionStaggerItem>
+      </MotionStaggerGroup>
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">

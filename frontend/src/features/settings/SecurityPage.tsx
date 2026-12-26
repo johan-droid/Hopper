@@ -17,6 +17,7 @@ import {
 import { ROUTES } from '../../lib/routes';
 import { formatRelativeTime, formatTimestamp } from '../../lib/format';
 import { ShieldCheck } from 'lucide-react';
+import { MotionStaggerGroup, MotionStaggerItem } from '../../components/ui/motion';
 
 const SecurityPage: React.FC = () => {
   const { user, session } = useSession();
@@ -58,8 +59,9 @@ const SecurityPage: React.FC = () => {
         description="Session state and the guarantees that protect tenant data. Credentials are never displayed."
       />
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
+      <MotionStaggerGroup className="grid gap-4 lg:grid-cols-2">
+        <MotionStaggerItem className="min-w-0">
+        <Card className="h-full">
           <CardHeader
             title="Current session"
             description="Authoritative identity verified via GitHub."
@@ -97,8 +99,10 @@ const SecurityPage: React.FC = () => {
             {error ? <p className="mt-2 text-xs text-danger">{error}</p> : null}
           </div>
         </Card>
+        </MotionStaggerItem>
 
-        <Card>
+        <MotionStaggerItem className="min-w-0">
+        <Card className="h-full">
           <CardHeader title="Guarantees" description="Implemented in the API and database, not in this UI." />
           <ul className="space-y-2.5 px-5 pb-5">
             {[
@@ -116,9 +120,12 @@ const SecurityPage: React.FC = () => {
             ))}
           </ul>
         </Card>
-      </div>
+        </MotionStaggerItem>
+      </MotionStaggerGroup>
 
-      <Card className="mt-4">
+      <MotionStaggerGroup className="mt-4 grid gap-4">
+        <MotionStaggerItem className="min-w-0">
+      <Card>
         <CardHeader
           title="Workspace audit trail"
           description="Security-sensitive membership, settings, and repository link actions (owner/admin only)."
@@ -162,13 +169,15 @@ const SecurityPage: React.FC = () => {
           </ul>
         )}
       </Card>
+        </MotionStaggerItem>
 
-      <div className="mt-4">
+        <MotionStaggerItem className="min-w-0">
         <InlineNotice tone="neutral" title="Verified GitHub Authentication">
           Hopper uses GitHub OAuth for browser sign-in and validates user identity and workspace permissions against
           GitHub’s authoritative API. Browser sessions use an HttpOnly cookie, never a token in localStorage.
         </InlineNotice>
-      </div>
+        </MotionStaggerItem>
+      </MotionStaggerGroup>
     </>
   );
 };

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { setupMockApp } from './support/app-mocks';
 
 const SESSION = {
   access_token: 'e2e-fake-access-token',
@@ -349,5 +350,36 @@ test.describe('dashboard transformation & interactive system tour', () => {
       ),
       'React hydration mismatches on authenticated core routes'
     ).toEqual([]);
+  });
+
+  test('keeps dashboard surface cards inside mobile and tablet viewports', async ({ page }) => {
+    await setupMockApp(page);
+    const cases = [
+      { name: 'overview@390', route: '/app/overview', width: 390, height: 844 },
+      { name: 'settings@390', route: '/app/settings/general', width: 390, height: 844 },
+      { name: 'repository-detail@768', route: '/app/repositories/repo-1', width: 768, height: 1024 },
+      { name: 'trends@390', route: '/app/trends', width: 390, height: 844 },
+    ];
+
+    for (const c of cases) {
+      await page.setViewportSize({ width: c.width, height: c.height });
+      await page.goto(c.route, { waitUntil: 'domcontentloaded' });
+      await page.locator('main .surface').first().waitFor({ state: 'visible' });
+      await page.waitForTimeout(500);
+      const clipped = await page.evaluate(() => {
+        const vw = document.documentElement.clientWidth;
+        return Array.from(document.querySelectorAll('main .surface'))
+          .map((el) => ({ el, rect: el.getBoundingClientRect() }))
+          .filter(({ rect }) => rect.width > 0 && rect.height > 0)
+          .filter(({ rect }) => rect.right > vw + 1 || rect.left < -1)
+          .map(
+            ({ el, rect }) =>
+              `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 60)} left=${Math.round(
+                rect.left
+              )} right=${Math.round(rect.right)} vw=${vw}`
+          );
+      });
+      expect(clipped, `${c.name} must not clip surface cards past the viewport`).toEqual([]);
+    }
   });
 });

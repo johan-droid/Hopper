@@ -1,5 +1,14 @@
 # Hopper — Known Issues & Technical Debt Register (KNOWN_ISSUES.md)
 
+## ISSUE-046: Dashboard Cards Clipped on Mobile and Tablet
+
+- **Status:** **RESOLVED** (2026-12-26).
+- **Scope:** `frontend/src/components/ui/primitives.tsx` (`Card`, `MetricCard`) and shared grid/flex card wrappers.
+- **Symptom:** At 390px `/app/overview` (`TopSignaturesCard`, width 414px, right 430 vs vw 390) and `/app/settings/general` (Profile card, width 400px, right 416) overflowed the viewport; at 768px `/app/repositories/repo-1` the Failure history card (width 556px, right 824 vs vw 768) pushed the table and filter bar off-screen.
+- **Root cause:** Grid/flex card items lacked `min-w-0`, so intrinsic min-content widths from tables, filter rows, and forms expanded their grid tracks past the viewport.
+- **Resolution:** The shared `Card` (all variants) and `MetricCard` now apply `min-w-0`; wide tables scroll inside the card via their existing `overflow-x-auto` wrappers. New `MotionStaggerItem` wrappers also carry `min-w-0`. Added a Playwright regression test in `dashboard-transformation-and-tour.spec.ts` checking `.surface` card bounds at 390px and 768px across Overview, Settings, Repository detail, and Trends.
+- **Verification:** `npm run lint`; `npm test` (69 files / 546 tests); `npm run test:frontend` (17 files / 126 tests); `npm run build`; full Playwright desktop + mobile **204 passed / 6 skipped / 0 failed**; QA clipping audit returned empty lists for every checked route and viewport.
+
 ## ISSUE-045: Runtime Database Pool Could Select the Direct Admin URL
 
 - **Status:** **RESOLVED** (2026-12-20).

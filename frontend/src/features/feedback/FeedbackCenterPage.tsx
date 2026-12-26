@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { motion } from 'motion/react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -224,13 +225,20 @@ export const FeedbackCenterPage: React.FC = () => {
           aria-controls="panel-feedback"
           onClick={() => switchTab('feedback')}
           className={cn(
-            'shrink-0 border-b-2 px-3 py-2 text-xs font-medium transition-colors',
+            'relative shrink-0 px-3 py-2 text-xs font-medium transition-colors',
             activeTab === 'feedback'
-              ? 'border-accent text-ink'
-              : 'border-transparent text-ink-muted hover:text-ink'
+              ? 'text-ink'
+              : 'text-ink-muted hover:text-ink'
           )}
         >
           My Feedback &amp; Bugs ({fbListQuery.data?.total ?? 0})
+          {activeTab === 'feedback' ? (
+            <motion.span
+              layoutId="feedback-tab-underline"
+              className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-accent"
+              aria-hidden
+            />
+          ) : null}
         </button>
 
         <button
@@ -241,14 +249,21 @@ export const FeedbackCenterPage: React.FC = () => {
           aria-controls="panel-security"
           onClick={() => switchTab('security')}
           className={cn(
-            'inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors',
+            'relative inline-flex shrink-0 items-center gap-1.5 px-3 py-2 text-xs font-medium transition-colors',
             activeTab === 'security'
-              ? 'border-warning text-ink'
-              : 'border-transparent text-ink-muted hover:text-ink'
+              ? 'text-ink'
+              : 'text-ink-muted hover:text-ink'
           )}
         >
           <Lock className="h-3.5 w-3.5 text-warning" aria-hidden />
           <span>My Security Disclosures</span>
+          {activeTab === 'security' ? (
+            <motion.span
+              layoutId="feedback-tab-underline"
+              className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-warning"
+              aria-hidden
+            />
+          ) : null}
         </button>
       </div>
 

@@ -25,6 +25,7 @@ import { NativeModal } from '../../components/ui/NativeModal';
 import { formatDate } from '../../lib/format';
 import type { WorkspaceMember } from '../../api/schema';
 import { Trash2, Users } from 'lucide-react';
+import { MotionStaggerGroup, MotionStaggerItem } from '../../components/ui/motion';
 
 type AssignableRole = 'owner' | 'admin' | 'developer' | 'viewer';
 
@@ -145,6 +146,8 @@ const MembersPage: React.FC = () => {
         </div>
       ) : null}
 
+      <MotionStaggerGroup>
+        <MotionStaggerItem className="min-w-0">
       <Card>
         <CardHeader
           title={`${members.length} ${members.length === 1 ? 'member' : 'members'}`}
@@ -248,6 +251,8 @@ const MembersPage: React.FC = () => {
           </ul>
         )}
       </Card>
+        </MotionStaggerItem>
+      </MotionStaggerGroup>
 
       <NativeModal
         open={Boolean(confirmRemove)}
