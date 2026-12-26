@@ -1,53 +1,40 @@
 /* ==========================================================================
-   Hopper Tactile Hyper-Animation Engine (GPU-composited, WCAG-safe)
+   Hopper micro-interaction layer (CSS) — paired with Motion in motion.tsx.
+   Tokens resolve from tokens.css; no second palette is defined here.
    ========================================================================== */
 :root {
-  --ease-spring: cubic-bezier(0.22, 1.36, 0.36, 1);   /* Snappy spring overshoot */
-  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);     /* Smooth deceleration */
-  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  /* Micro-interaction curves not exposed as Tailwind utilities. */
+  --ease-spring: cubic-bezier(0.22, 1.36, 0.36, 1);
+  --ease-out-expo: var(--ease-enter);
+  --ease-in-out: var(--ease-standard);
 
   --dur-press: 85ms;
-  --dur-fast: 160ms;
+  --dur-fast: var(--motion-fast);
   --dur-spring: 240ms;
   --dur-pulse: 360ms;
 
-  /* Unified App & Auth Palette Tokens (matched to Landing Page) */
-  --hp-bg: #FAFAFA;
-  --hp-surface: #FFFFFF;
-  --hp-surface-hover: #FCFCFD;
-  --hp-elevated: #F4F4F5;
-  --hp-terminal: #0E1015;
-  --hp-border: #E4E4E7;
-  --hp-border-strong: #D4D4D8;
-  --hp-text: #09090B;
-  --hp-text-secondary: #52525B;
-  --hp-text-muted: #5C5C68;
-  --hp-accent: #047857;
-  --hp-accent-hover: #065F46;
-  --hp-accent-fg: #FFFFFF;
-  --hp-accent-soft: #ECFDF5;
-  --hp-accent-border: #A7F3D0;
-  --hp-pulse-color: rgba(4, 120, 87, 0.22);
-}
-
-:root.dark,
-[data-theme="dark"] {
-  --hp-bg: #09090B;
-  --hp-surface: #111114;
-  --hp-surface-hover: #16161B;
-  --hp-elevated: #18181D;
-  --hp-terminal: #0C0D11;
-  --hp-border: #23232B;
-  --hp-border-strong: #343440;
-  --hp-text: #F4F4F6;
-  --hp-text-secondary: #A1A1AA;
-  --hp-text-muted: #8B8B99;
-  --hp-accent: #10B981;
-  --hp-accent-hover: #34D399;
-  --hp-accent-fg: #042F2E;
-  --hp-accent-soft: rgba(16, 185, 129, 0.12);
-  --hp-accent-border: rgba(16, 185, 129, 0.28);
-  --hp-pulse-color: rgba(16, 185, 129, 0.28);
+  /*
+   * Legacy `--hp-*` aliases consumed by auth/console components. They now
+   * resolve from the semantic tokens in tokens.css so light/dark parity and
+   * scoped always-dark wells stay in one source.
+   */
+  --hp-bg: rgb(var(--surface-canvas));
+  --hp-surface: rgb(var(--surface-raised));
+  --hp-surface-hover: rgb(var(--surface-overlay));
+  --hp-elevated: rgb(var(--surface-overlay));
+  --hp-terminal: rgb(12 13 17);
+  --hp-terminal-text: rgb(244 244 246);
+  --hp-border: rgb(var(--border-subtle) / var(--border-subtle-alpha));
+  --hp-border-strong: rgb(var(--border-subtle) / var(--border-strong-alpha));
+  --hp-text: rgb(var(--text-primary));
+  --hp-text-secondary: rgb(var(--text-secondary));
+  --hp-text-muted: rgb(var(--text-muted));
+  --hp-accent: rgb(var(--accent));
+  --hp-accent-hover: rgb(var(--accent-bright));
+  --hp-accent-fg: rgb(var(--accent-contrast));
+  --hp-accent-soft: rgb(var(--accent) / 0.12);
+  --hp-accent-border: rgb(var(--accent) / 0.28);
+  --hp-pulse-color: rgb(var(--accent) / 0.28);
 }
 
 /* 1. Tactile Press & Spring Release (apply to ALL buttons, nav items, chips, cards) */
@@ -155,10 +142,10 @@
 /* 6. Cited Log Line Flash (when clicking Evidence item -> highlights left terminal line) */
 @keyframes hp-line-flash {
   0% {
-    background-color: rgba(16, 185, 129, 0.34);
+    background-color: rgb(var(--accent) / 0.34);
   }
   100% {
-    background-color: rgba(244, 63, 94, 0.14);
+    background-color: rgb(var(--danger) / 0.14);
   }
 }
 .hp-line-flash {
@@ -205,12 +192,12 @@
 
 /* 10. Subtle radial dot grid for Auth right stage */
 .hp-auth-dots {
-  background-image: radial-gradient(rgba(161, 161, 170, 0.24) 1px, transparent 1px);
+  background-image: radial-gradient(rgb(var(--text-secondary) / 0.24) 1px, transparent 1px);
   background-size: 22px 22px;
 }
 :root.dark .hp-auth-dots,
 [data-theme="dark"] .hp-auth-dots {
-  background-image: radial-gradient(rgba(244, 244, 246, 0.14) 1px, transparent 1px);
+  background-image: radial-gradient(rgb(var(--text-primary) / 0.14) 1px, transparent 1px);
 }
 
 /* 11. Theme View Transition Reveal (circular clip-path from toggle origin) */

@@ -171,6 +171,43 @@ test.describe('Authenticated route behaviour', () => {
     await expect(page.getByRole('button', { name: /copy markdown summary/i })).toBeVisible();
   });
 
+  test('failure log viewer supports search, evidence navigation, keyboard focus and copy', async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'Split log evidence pane is desktop-only in this check.');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await setupMockApp(page);
+
+    await page.goto(`/app/failures/${FAILURE_ID}`);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'CI Suite · integration-tests' })
+    ).toBeVisible();
+    const viewer = page.getByTestId('log-viewer');
+    await expect(viewer).toBeVisible();
+
+    const search = page.getByLabel('Search log lines');
+    await search.fill('AssertionError');
+    await expect(page.getByTestId('log-match-count')).toHaveText('1 match');
+    await search.fill('no-such-token');
+    await expect(page.getByTestId('log-match-count')).toHaveText('No matches');
+    await search.fill('');
+
+    const region = page.getByRole('region', { name: 'CI log output' });
+    await region.focus();
+    expect(await region.evaluate((el) => el === document.activeElement)).toBe(true);
+
+    await viewer.getByRole('button', { name: 'Copy log' }).click();
+    await expect(
+      page.locator('[role="status"]').filter({ hasText: 'Copied to clipboard' }).first()
+    ).toBeAttached();
+    const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+    expect(clipboard).toContain('AssertionError: expected 200 got 401');
+
+    await page.getByRole('button', { name: /L2:/ }).click();
+    await expect(viewer.locator('[data-line-number="2"]')).toHaveAttribute('data-flashing', 'true');
+  });
+
   test('API failures produce an honest error state with retry', async ({ page }) => {
     await setupMockApp(page, { repositories: 'error' });
 

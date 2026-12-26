@@ -1,6 +1,82 @@
 import type { DiagnosisHistoryItem, Repository, WorkflowFailure } from '../../api/schema';
 
 /**
+ * Explicit completeness states for workspace aggregates. `partial` means some
+ * backend request failed while other data was still usable; `unavailable`
+ * means no failure data could be loaded at all. Neither ever collapses to an
+ * empty list of "zero failures".
+ */
+export type DataState = 'loading' | 'empty' | 'complete' | 'sampled' | 'partial' | 'unavailable';
+
+export interface DataStateInput {
+  repositoryStatus: 'loading' | 'error' | 'success';
+  repositoryCount: number;
+  sampledCount: number;
+  failureStatuses: Array<'loading' | 'error' | 'success'>;
+  diagnosesStatus: 'loading' | 'error' | 'success';
+  diagnosisCount?: number;
+}
+
+export function deriveDataState({
+  repositoryStatus,
+  repositoryCount,
+  sampledCount,
+  failureStatuses,
+  diagnosesStatus,
+  diagnosisCount = 0,
+}: DataStateInput): DataState {
+  if (
+    repositoryStatus === 'loading' ||
+    diagnosesStatus === 'loading' ||
+    failureStatuses.some((status) => status === 'loading')
+  ) {
+    return 'loading';
+  }
+  if (repositoryStatus === 'error') return 'unavailable';
+
+  const failureErrors = failureStatuses.filter((status) => status === 'error').length;
+  const failureSuccesses = failureStatuses.filter((status) => status === 'success').length;
+  if (failureErrors > 0 || diagnosesStatus === 'error') {
+    const hasUsableData =
+      failureSuccesses > 0 || (diagnosesStatus === 'success' && diagnosisCount > 0);
+    return hasUsableData ? 'partial' : 'unavailable';
+  }
+
+  if (repositoryCount === 0 && failureSuccesses === 0 && diagnosisCount === 0) {
+    return 'empty';
+  }
+  if (sampledCount < repositoryCount) return 'sampled';
+  return 'complete';
+}
+
+export interface DiagnosedRate {
+  /** Percent 0-100; null when there are no failures to score. */
+  rate: number | null;
+  matched: number;
+  total: number;
+}
+
+/**
+ * Matches stored diagnoses to failures strictly by `failureId`; diagnoses that
+ * belong to other failures (or have no failure link) never inflate the rate.
+ */
+export function computeDiagnosedRate(
+  failures: WorkflowFailure[],
+  diagnoses: DiagnosisHistoryItem[]
+): DiagnosedRate {
+  const diagnosedFailureIds = new Set<string>();
+  for (const diagnosis of diagnoses) {
+    if (diagnosis.failureId) diagnosedFailureIds.add(diagnosis.failureId);
+  }
+  const matched = failures.filter((failure) => diagnosedFailureIds.has(failure.id)).length;
+  return {
+    rate: failures.length > 0 ? Math.round((matched / failures.length) * 100) : null,
+    matched,
+    total: failures.length,
+  };
+}
+
+/**
  * Selects up to `maxRepos` repositories for dashboard aggregation, prioritizing
  * repositories that actually have recent diagnoses (so active repos like
  * `Fire-Crow-` are never pushed out by alphabetical ordering).
@@ -136,6 +212,8 @@ export interface RepoPulse {
   repoId: string;
   fullName: string;
   isActive: boolean;
+  /** False when the per-repository failure request failed; counts are unknown, not zero. */
+  available: boolean;
   failures: number;
   lastFailureAt: string | null;
   /** Daily counts across the window, for the row sparkline. */
@@ -147,26 +225,36 @@ export function repoPulse(
   repos: Array<{ id: string; full_name: string; is_active: boolean }>,
   failuresByRepo: Map<string, WorkflowFailure[]>,
   days: number,
-  now: Date = new Date()
+  now: Date = new Date(),
+  unavailableRepoIds: ReadonlySet<string> = new Set()
 ): RepoPulse[] {
   const cutoff = now.getTime() - days * DAY_MS;
   return repos
     .map((repo) => {
-      const inWindow = (failuresByRepo.get(repo.id) ?? []).filter((failure) => {
-        const at = new Date(failure.failedAt).getTime();
-        return !Number.isNaN(at) && at >= cutoff;
-      });
+      const available = !unavailableRepoIds.has(repo.id);
+      const inWindow = available
+        ? (failuresByRepo.get(repo.id) ?? []).filter((failure) => {
+            const at = new Date(failure.failedAt).getTime();
+            return !Number.isNaN(at) && at >= cutoff;
+          })
+        : [];
       const times = inWindow.map((failure) => new Date(failure.failedAt).getTime());
       return {
         repoId: repo.id,
         fullName: repo.full_name,
         isActive: repo.is_active,
+        available,
         failures: inWindow.length,
         lastFailureAt: times.length ? new Date(Math.max(...times)).toISOString() : null,
-        trend: dailySeries(inWindow, days, now).map((point) => point.value),
+        trend: available ? dailySeries(inWindow, days, now).map((point) => point.value) : [],
       };
     })
-    .sort((a, b) => b.failures - a.failures || a.fullName.localeCompare(b.fullName));
+    .sort(
+      (a, b) =>
+        Number(b.available) - Number(a.available) ||
+        b.failures - a.failures ||
+        a.fullName.localeCompare(b.fullName)
+    );
 }
 
 /** Mean duration (ms) of failures that report one; null without any. */

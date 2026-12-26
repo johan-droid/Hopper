@@ -178,8 +178,11 @@ export async function setupMockApp(page: Page, options: MockAppOptions = {}) {
           `hopper_onboarding_state_v1:${wsId}`,
           JSON.stringify({ tourVersion: 1, status: 'completed', dismissedGuides: [] })
         );
+        window.localStorage.setItem('hopper_onboarding_welcome_dismissed', 'true');
+      } else {
+        window.localStorage.removeItem(`hopper_onboarding_state_v1:${wsId}`);
+        window.localStorage.removeItem('hopper_onboarding_welcome_dismissed');
       }
-      window.localStorage.setItem('hopper_onboarding_welcome_dismissed', 'true');
       window.localStorage.removeItem('hopper_auth_token');
     },
     { wsId: WS_ID, complete: options.onboardingComplete !== false }
@@ -223,13 +226,14 @@ export async function setupMockApp(page: Page, options: MockAppOptions = {}) {
     }
 
     if (pathname === '/api/onboarding' && method === 'GET') {
-      return json(route, {
-        success: true,
-        records: [
-          { guidance_id: 'welcome.v1', guidance_version: 1, lifecycle_status: 'completed' },
-          { guidance_id: 'workspace-tour.v1', guidance_version: 4, lifecycle_status: 'completed' },
-        ],
-      });
+      const onboardingRecords =
+        options.onboardingComplete === false
+          ? []
+          : [
+              { guidance_id: 'welcome.v1', guidance_version: 1, lifecycle_status: 'completed' },
+              { guidance_id: 'workspace-tour.v1', guidance_version: 4, lifecycle_status: 'completed' },
+            ];
+      return json(route, { success: true, records: onboardingRecords });
     }
 
     if (pathname === '/api/onboarding' && ['PUT', 'POST', 'PATCH'].includes(method)) {

@@ -246,7 +246,7 @@ const RepositoryDetailPage: React.FC = () => {
                         )
                       );
                     }}
-                    className="h-8 w-28 text-[11px]"
+                    className="h-8 w-36 text-[11px]"
                   >
                     <option value="24h">Last 24h</option>
                     <option value="7d">Last 7 days</option>
@@ -268,7 +268,7 @@ const RepositoryDetailPage: React.FC = () => {
                         )
                       );
                     }}
-                    className="h-8 w-32 text-[11px]"
+                    className="h-8 w-40 text-[11px]"
                   >
                     <option value="all">All branches</option>
                     <option value="default">Default branch</option>

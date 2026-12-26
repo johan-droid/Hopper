@@ -1,5 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
 
+/** Wait for finite tour panel animations so a click cannot race a remount. */
+async function settleTourPanel(page: Page) {
+  const popover = page.getByTestId('tour-popover');
+  if ((await popover.count()) === 0) return;
+  await popover.evaluate(async (el) => {
+    await Promise.all(
+      el.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => undefined))
+    );
+  });
+}
+
 const SESSION = {
   access_token: 'e2e-fake-access-token',
   refresh_token: 'e2e-fake-refresh-token',
@@ -254,6 +265,7 @@ test.describe('interactive onboarding & product tours', () => {
     // Optional interactive checkpoint on the connect-repositories step (7)
     for (let i = 0; i < 6; i += 1) {
       await page.getByRole('button', { name: /^next$/i }).click();
+      await settleTourPanel(page);
     }
     await expect(popover).toContainText('Step 7 of 26');
     const checkpoint = page.getByTestId('tour-checkpoint');
@@ -327,6 +339,7 @@ test.describe('interactive onboarding & product tours', () => {
       await expect(popover).toContainText(`Step ${i + 1} of 26`);
       await expect(page).toHaveURL(expectedRoutes[i]);
       await page.getByRole('button', { name: /^next$/i }).click();
+      await settleTourPanel(page);
     }
 
     // Final completion screen
@@ -363,7 +376,19 @@ test.describe('interactive onboarding & product tours', () => {
       const popover = page.getByTestId('tour-popover');
       await expect(popover).toBeVisible();
       await expect(popover).toContainText(`Step ${i + 1} of 26`);
+      const counter = page.getByTestId('tour-step-counter');
+      const before = await counter.textContent();
       await page.getByRole('button', { name: /^next$/i }).click();
+      // Wait for the step to advance (or the completion card) before clicking again.
+      await expect
+        .poll(async () => {
+          if (await page.getByTestId('tour-completion-card').isVisible().catch(() => false)) {
+            return 'complete';
+          }
+          return (await counter.textContent().catch(() => null)) ?? 'gone';
+        })
+        .not.toBe(before);
+      await settleTourPanel(page);
     }
 
     const completion = page.getByTestId('tour-completion-card');

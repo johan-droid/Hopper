@@ -1,36 +1,62 @@
 /*
- * Hopper unified Obsidian / White + Emerald SaaS tokens for the authenticated console.
- * Imported after globals.css so the console shares the exact visual language of
- * the Landing and Auth pages while preserving --lh-* tokens exclusively for the
- * pixel grasshopper SVG marks in brand.tsx.
+ * Hopper design tokens — the single source of truth for every surface, text,
+ * accent, elevation, radius, layering and motion value in the app.
+ *
+ * Imported after globals.css (which owns structure/utilities only) and before
+ * motion.css. `--lh-*` are the raw brand-mark palette consumed by brand.tsx;
+ * `--lp-*` live in the scoped landing theme file. Both the authenticated
+ * console and auth/landing surfaces resolve the same semantic tokens so
+ * dark/light parity changes happen in one place.
  */
 :root {
   /* Raw brand-mark palette. Theme-independent so the pixel grasshopper SVGs
      render crisply in both dark and light modes. */
   --lh-paper: 246 243 232;
-  --lh-paper-2: 237 231 214;
-  --lh-paper-3: 226 219 199;
   --lh-paper-dim: 206 216 200;
   --lh-ink: 21 33 25;
-  --lh-ink-2: 61 78 66;
-  --lh-ink-3: 95 108 91;
   --lh-fern: 16 32 24;
-  --lh-fern-2: 27 56 38;
-  --lh-fern-3: 39 78 53;
   --lh-moss: 60 122 76;
   --lh-lime: 198 222 92;
   --lh-lime-2: 221 236 166;
-  --lh-rust: 161 68 46;
-  --lh-rust-2: 232 146 122;
-  --lh-focus: 16 185 129;
 
-  --lh-dur: 200ms;
+  /* Radius scale (mapped in tailwind.config.js). */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
 
-  /* Chart area wash */
+  /* Layering stack — no arbitrary z-index values. */
+  --layer-foundation: 0;
+  --layer-surface: 10;
+  --layer-shell: 20;
+  --layer-floating: 30;
+  --layer-scrim: 40;
+  --layer-modal: 50;
+  --layer-toast: 60;
+
+  /* Motion timing hierarchy (mirrored by MOTION_DURATION in motion.tsx). */
+  --motion-instant: 120ms;
+  --motion-fast: 150ms;
+  --motion-dropdown: 170ms;
+  --motion-page: 200ms;
+  --motion-modal: 220ms;
+  --motion-sidebar: 250ms;
+  --motion-panel: 260ms;
+  /* Marketing section reveal + auth sequence (400–650ms band). */
+  --motion-reveal: 560ms;
+
+  /* Easing curves. */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  --tracking-display: -0.022em;
+
+  /* Chart area wash. */
   --chart-fill-opacity: 0.24;
 }
 
-/* Dark console: Obsidian canvas, Zinc surfaces, Emerald 500 accent. */
+/* Dark console (default): Obsidian canvas, Zinc surfaces, Emerald 500 accent. */
 :root,
 :root.dark,
 [data-theme='dark'] {
@@ -71,11 +97,6 @@
   --scrim: 0 0 0;
   --shadow-ink: 0 0 0;
 
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
-
   --shadow-e1: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 1px 2px rgb(0 0 0 / 0.45);
   --shadow-e2: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 8px 24px -12px rgb(0 0 0 / 0.65);
   --shadow-e3: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 16px 40px -16px rgb(0 0 0 / 0.78);
@@ -99,7 +120,9 @@
 
 /* Light console: crisp editorial white canvas, Zinc hairlines, Emerald 700 accent. */
 :root.light,
-.light {
+.light,
+:root[data-theme='light'],
+[data-theme='light'] {
   color-scheme: light;
 
   --surface-canvas: 250 250 250;   /* #FAFAFA */
@@ -137,11 +160,6 @@
   --info: 29 78 216;
   --scrim: 9 9 11;
   --shadow-ink: 9 9 11;
-
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
 
   --shadow-e1: 0 1px 2px rgb(9 9 11 / 0.04);
   --shadow-e2: 0 1px 2px rgb(9 9 11 / 0.04), 0 8px 24px -16px rgb(9 9 11 / 0.12);
@@ -231,7 +249,7 @@
 }
 
 .hop-nav-active {
-  background-color: var(--hp-accent-soft);
+  background-color: rgb(var(--accent) / 0.12);
   box-shadow: inset 2.5px 0 0 rgb(var(--accent));
 }
 
@@ -265,21 +283,21 @@
   color-scheme: dark;
 }
 
-/* Primary CTA sheen + crisp depth (aligned with Landing CTA styling). */
+/* Primary CTA sheen + crisp depth. */
 .hop-hard-shadow {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 1px 3px rgb(var(--shadow-ink) / 0.25);
 }
 
-/* Purposeful terminal chrome header & separator matching InteractiveInspectorPreview. */
+/* Terminal chrome header & separator, always dark inside log/evidence wells. */
 .hop-terminal-header {
-  background-color: #14151a;
-  border-bottom: 1px solid rgb(255 255 255 / 0.08);
+  background-color: rgb(var(--surface-overlay));
+  border-bottom: 1px solid rgb(var(--border-subtle) / var(--border-subtle-alpha));
 }
 
 .hop-terminal-well {
-  background-color: #0c0d11;
-  border: 1px solid rgb(255 255 255 / 0.10);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 10px 30px -18px rgb(0 0 0 / 0.75);
+  background-color: rgb(var(--surface-inset));
+  border: 1px solid rgb(var(--border-subtle) / var(--border-subtle-alpha));
+  box-shadow: var(--shadow-e1);
 }
 
 .hop-focus-lime:focus-visible {

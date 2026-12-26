@@ -45,7 +45,9 @@ import type { Tone } from '../../components/ui/primitives';
 import { computeHealthSummary, splitByWindow } from './health';
 import {
   computeDelta,
+  computeDiagnosedRate,
   dailySeries,
+  deriveDataState,
   meanFailureDuration,
   repoPulse,
   selectReposForAggregate,
@@ -126,6 +128,38 @@ const OverviewPage: React.FC = () => {
     })),
   });
 
+  const repositoryStatus = repositoriesQuery.isLoading
+    ? 'loading'
+    : repositoriesQuery.isError
+      ? 'error'
+      : 'success';
+  const diagnosesStatus = diagnosesQuery.isLoading
+    ? 'loading'
+    : diagnosesQuery.isError
+      ? 'error'
+      : 'success';
+  const failureStatuses = failureQueries.map((query) =>
+    query.isLoading ? 'loading' : query.isError ? 'error' : 'success'
+  );
+  const dataState = deriveDataState({
+    repositoryStatus,
+    repositoryCount: repositories.length,
+    sampledCount: sampledRepos.length,
+    failureStatuses,
+    diagnosesStatus,
+    diagnosisCount: diagnoses.length,
+  });
+
+  /** Per-repository responses that failed without any cached data. */
+  const unavailableRepoIds = useMemo(() => {
+    const ids = new Set<string>();
+    failureQueries.forEach((query, index) => {
+      const repository = sampledRepos[index];
+      if (repository && !query.data && !query.isLoading) ids.add(repository.id);
+    });
+    return ids;
+  }, [failureQueries, sampledRepos]);
+
   const failures = useMemo(() => {
     const rows: Array<WorkflowFailure & { repoFullName: string }> = [];
     failureQueries.forEach((query, index) => {
@@ -137,13 +171,19 @@ const OverviewPage: React.FC = () => {
     return rows.sort((a, b) => new Date(b.failedAt).getTime() - new Date(a.failedAt).getTime());
   }, [failureQueries, sampledRepos]);
 
-  const loadingFeed = repositoriesQuery.isLoading || failureQueries.some((query) => query.isLoading);
+  const failureFeedLoading = failureQueries.some((query) => query.isLoading);
+  const loadingFeed = repositoriesQuery.isLoading || failureFeedLoading;
+  const respondedRepoCount = sampledRepos.length - unavailableRepoIds.size;
+  const failureFeedUnavailable = sampledRepos.length > 0 && respondedRepoCount === 0;
+  const failureFeedPartial = unavailableRepoIds.size > 0;
+  const diagnosesUnavailable = diagnosesQuery.isError;
+  const hasPartialData = dataState === 'partial' || dataState === 'unavailable';
 
   const failuresByRepo = useMemo(() => {
     const map = new Map<string, WorkflowFailure[]>();
     failureQueries.forEach((query, index) => {
       const repository = sampledRepos[index];
-      if (repository) map.set(repository.id, query.data?.failures ?? []);
+      if (repository && query.data) map.set(repository.id, query.data.failures);
     });
     return map;
   }, [failureQueries, sampledRepos]);
@@ -168,9 +208,22 @@ const OverviewPage: React.FC = () => {
     [failures, windowDays]
   );
   const recentFailures = windowSplit.recent;
-  const matchedDiagnoses = recentFailures.filter((failure) => diagnosisByFailure.has(failure.id)).length;
-  const diagnosedRate =
-    recentFailures.length > 0 ? Math.round((matchedDiagnoses / recentFailures.length) * 100) : null;
+  const diagnosed = useMemo(
+    () => computeDiagnosedRate(recentFailures, diagnoses),
+    [recentFailures, diagnoses]
+  );
+  const diagnosedRate = diagnosed.rate;
+  const matchedDiagnoses = diagnosed.matched;
+
+  const retryIncompleteQueries = () => {
+    failureQueries.forEach((query, index) => {
+      if (query.isError && sampledRepos[index]) void query.refetch();
+    });
+    if (diagnosesQuery.isError) void diagnosesQuery.refetch();
+  };
+  const retryingIncomplete =
+    failureQueries.some((query) => query.isError && query.isFetching) ||
+    (diagnosesQuery.isError && diagnosesQuery.isFetching);
 
   const windowBuckets = useMemo(() => {
     const { recent, previous } = windowSplit;
@@ -187,8 +240,8 @@ const OverviewPage: React.FC = () => {
   );
   const signatureRows = useMemo(() => topSignatures(diagnoses, 5), [diagnoses]);
   const repoRows = useMemo(
-    () => repoPulse(sampledRepos, failuresByRepo, windowDays),
-    [sampledRepos, failuresByRepo, windowDays]
+    () => repoPulse(sampledRepos, failuresByRepo, windowDays, new Date(), unavailableRepoIds),
+    [sampledRepos, failuresByRepo, windowDays, unavailableRepoIds]
   );
   const meanDuration = useMemo(() => meanFailureDuration(recentFailures), [recentFailures]);
 
@@ -269,9 +322,11 @@ const OverviewPage: React.FC = () => {
   };
 
   const samplingNote =
-    repositories.length > sampledRepos.length
-      ? `Sampled from ${sampledRepos.length} of ${repositories.length} repositories.`
-      : `All ${repositories.length} ${repositories.length === 1 ? 'repository' : 'repositories'} included.`;
+    repositories.length === 0
+      ? 'No repositories connected yet.'
+      : repositories.length > sampledRepos.length
+        ? `Sampled from ${sampledRepos.length} of ${repositories.length} repositories.`
+        : `All ${repositories.length} ${repositories.length === 1 ? 'repository' : 'repositories'} included.`;
 
   const activeRepositories = repositories.filter((repository) => repository.is_active).length;
   const flakySignatureCount = countFlakySignatures(diagnoses);
@@ -374,6 +429,26 @@ const OverviewPage: React.FC = () => {
         </div>
       ) : null}
 
+      {hasPartialData ? (
+        <div className="mb-4" data-testid="partial-data-notice">
+          <InlineNotice tone="warning" title="Workspace data is incomplete">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Some repository data could not be retrieved. Workspace metrics may be incomplete.
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={retryingIncomplete}
+                onClick={retryIncompleteQueries}
+              >
+                Retry
+              </Button>
+            </div>
+          </InlineNotice>
+        </div>
+      ) : null}
+
       <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-ink-muted">
         <span>Workspace health</span>
         <ContextualHelp
@@ -386,8 +461,12 @@ const OverviewPage: React.FC = () => {
         summary={summary}
         windowDays={windowDays}
         strip={dayStrip}
-        loading={loadingFeed || diagnosesQuery.isLoading}
+        loading={dataState === 'loading' || loadingFeed}
         delta={failureDelta}
+        dataState={dataState}
+        sampledRepoCount={sampledRepos.length}
+        totalRepoCount={repositories.length}
+        respondedRepoCount={respondedRepoCount}
       />
 
       <MotionStaggerGroup className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Workspace metrics">
@@ -397,14 +476,34 @@ const OverviewPage: React.FC = () => {
             stagger={0}
             to={ROUTES.activity}
             label={`Recent failures (${windowDays}d)`}
-            value={loadingFeed ? '…' : recentFailures.length}
-            tone={recentFailures.length > 0 ? 'warning' : 'success'}
-            delta={loadingFeed ? undefined : failureDelta}
-            spark={dayStrip.map((point) => point.value)}
+            value={loadingFeed ? '…' : failureFeedUnavailable ? 'Unavailable' : recentFailures.length}
+            tone={
+              failureFeedUnavailable
+                ? 'neutral'
+                : recentFailures.length > 0
+                  ? 'warning'
+                  : 'success'
+            }
+            delta={
+              loadingFeed || failureFeedUnavailable || failureFeedPartial
+                ? undefined
+                : failureDelta
+            }
+            spark={
+              failureFeedUnavailable || failureFeedPartial
+                ? undefined
+                : dayStrip.map((point) => point.value)
+            }
             hint={
               loadingFeed
                 ? 'Loading failure feed'
-                : `${activeRepositories} active of ${repositories.length} repositories`
+                : failureFeedUnavailable
+                  ? 'Repository failures could not be retrieved.'
+                  : failureFeedPartial
+                    ? `${respondedRepoCount} of ${sampledRepos.length} repository feeds responded · figures may be incomplete`
+                    : `${activeRepositories} active of ${repositories.length} ${
+                        repositories.length === 1 ? 'repository' : 'repositories'
+                      }${sampledRepos.length < repositories.length ? ' · sampled' : ''}`
             }
           />
         </MotionStaggerItem>
@@ -414,13 +513,42 @@ const OverviewPage: React.FC = () => {
             stagger={1}
             to={ROUTES.diagnoses}
             label="Diagnosed rate"
-            value={diagnosesQuery.isLoading ? '…' : diagnosedRate === null ? 'n/a' : diagnosedRate}
-            suffix={typeof diagnosedRate === 'number' ? '%' : undefined}
-            tone={diagnosedRate !== null && diagnosedRate < 100 ? 'warning' : 'neutral'}
+            value={
+              loadingFeed || diagnosesQuery.isLoading
+                ? '…'
+                : failureFeedUnavailable || failureFeedPartial || diagnosesUnavailable
+                  ? 'Unavailable'
+                  : diagnosedRate === null
+                    ? 'n/a'
+                    : diagnosedRate
+            }
+            suffix={
+              !loadingFeed &&
+              !diagnosesQuery.isLoading &&
+              !failureFeedUnavailable &&
+              !failureFeedPartial &&
+              !diagnosesUnavailable &&
+              typeof diagnosedRate === 'number'
+                ? '%'
+                : undefined
+            }
+            tone={
+              diagnosedRate !== null && diagnosedRate < 100 && !failureFeedUnavailable && !failureFeedPartial
+                ? 'warning'
+                : 'neutral'
+            }
             hint={
-              diagnosedRate === null
-                ? 'No failures in this window.'
-                : `${matchedDiagnoses} of ${recentFailures.length} failures have a stored diagnosis`
+              loadingFeed || diagnosesQuery.isLoading
+                ? 'Loading failure feed and diagnoses'
+                : diagnosesUnavailable
+                  ? 'Diagnosis history could not be retrieved.'
+                  : failureFeedUnavailable || failureFeedPartial
+                    ? 'Repository failure feed is incomplete, so no rate is reported.'
+                    : diagnosedRate === null
+                      ? 'No failures in this window.'
+                      : `${matchedDiagnoses} of ${recentFailures.length} ${
+                          recentFailures.length === 1 ? 'failure has' : 'failures have'
+                        } a stored diagnosis`
             }
           />
         </MotionStaggerItem>
@@ -430,9 +558,23 @@ const OverviewPage: React.FC = () => {
             stagger={2}
             to={ROUTES.trends}
             label="Flaky signatures detected"
-            value={diagnosesQuery.isLoading ? '…' : flakySignatureCount}
-            tone={flakySignatureCount > 0 ? 'warning' : 'neutral'}
-            hint={`${formatNumber(diagnoses.length)} stored diagnoses · score at or above 60`}
+            value={
+              diagnosesQuery.isLoading
+                ? '…'
+                : diagnosesUnavailable
+                  ? 'Unavailable'
+                  : flakySignatureCount
+            }
+            tone={!diagnosesUnavailable && flakySignatureCount > 0 ? 'warning' : 'neutral'}
+            hint={
+              diagnosesQuery.isLoading
+                ? 'Loading diagnoses'
+                : diagnosesUnavailable
+                  ? 'Diagnosis history could not be retrieved.'
+                  : `${formatNumber(diagnoses.length)} stored ${
+                      diagnoses.length === 1 ? 'diagnosis' : 'diagnoses'
+                    } · score at or above 60`
+            }
           />
         </MotionStaggerItem>
         <MotionStaggerItem>
@@ -441,14 +583,22 @@ const OverviewPage: React.FC = () => {
             stagger={3}
             to={ROUTES.repositories}
             label="Repository sync health"
-            value={syncStatusQuery.isLoading ? '…' : syncView.label}
-            tone={syncView.tone}
+            value={
+              syncStatusQuery.isLoading
+                ? '…'
+                : syncStatusQuery.isError
+                  ? 'Unavailable'
+                  : syncView.label
+            }
+            tone={syncStatusQuery.isError ? 'neutral' : syncView.tone}
             hint={
               syncStatusQuery.isLoading
                 ? 'Loading sync state'
-                : meanDuration !== null
-                  ? `${syncLastLabel} · mean failed run ${formatDuration(meanDuration)}`
-                  : syncLastLabel
+                : syncStatusQuery.isError
+                  ? 'GitHub sync status could not be retrieved.'
+                  : !failureFeedUnavailable && !failureFeedPartial && meanDuration !== null
+                    ? `${syncLastLabel} · mean failed run ${formatDuration(meanDuration)}`
+                    : syncLastLabel
             }
           />
         </MotionStaggerItem>
@@ -457,7 +607,9 @@ const OverviewPage: React.FC = () => {
       <Card className="mt-4 overflow-hidden" data-tour="overview-triage">
         <CardHeader
           title="Failure triage"
-          description={`Newest failures first with a root-cause one-liner, signature, provenance, and confidence. ${samplingNote}`}
+          description={`Newest failures first with a root-cause one-liner, signature, provenance, and confidence. ${samplingNote}${
+            failureFeedPartial ? ' Some repository feeds could not be retrieved.' : ''
+          }`}
         />
         <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-4 py-3">
           <SlidingPillGroup
@@ -646,7 +798,27 @@ const OverviewPage: React.FC = () => {
           onRowClick={(row) => navigate(ROUTES.failure(row.id))}
           rowAriaLabel={(row) => `Inspect failure ${row.id}`}
           empty={
-            triageRows.length === 0 ? (
+            failureFeedUnavailable ? (
+              <EmptyState
+                title="Repository failures unavailable"
+                description="Failure feeds for your repositories could not be retrieved. Missing data is not shown as zero failures."
+                action={
+                  <Button size="sm" variant="secondary" onClick={retryIncompleteQueries}>
+                    Retry
+                  </Button>
+                }
+              />
+            ) : failureFeedPartial && triageRows.length === 0 ? (
+              <EmptyState
+                title="No failures retrieved from responding repositories"
+                description={`${unavailableRepoIds.size} of ${sampledRepos.length} repository feeds could not be retrieved. Missing repositories are not counted as zero failures.`}
+                action={
+                  <Button size="sm" variant="secondary" onClick={retryIncompleteQueries}>
+                    Retry
+                  </Button>
+                }
+              />
+            ) : triageRows.length === 0 ? (
               <EmptyState
                 icon={<HopperEmptyMark />}
                 title="No failures recorded yet"
@@ -692,7 +864,9 @@ const OverviewPage: React.FC = () => {
         <Card variant="elevated" className="lg:col-span-7">
           <CardHeader
             title={`Failure activity (${windowDays} days)`}
-            description={`Recorded workflow failures over the selected window. ${samplingNote}`}
+            description={`Recorded workflow failures over the selected window. ${samplingNote}${
+              failureFeedPartial ? ' Some repository feeds are missing from this chart.' : ''
+            }`}
             actions={
               <SlidingPillGroup
                 activeKey={String(windowDays)}
@@ -726,6 +900,16 @@ const OverviewPage: React.FC = () => {
           />
           {loadingFeed ? (
             <Skeleton className="mx-5 mb-5 h-40" />
+          ) : failureFeedUnavailable ? (
+            <EmptyState
+              title="Failure activity unavailable"
+              description="Repository failure feeds could not be retrieved, so no activity chart can be shown."
+              action={
+                <Button size="sm" variant="secondary" onClick={retryIncompleteQueries}>
+                  Retry
+                </Button>
+              }
+            />
           ) : (
             <AreaChart
               key={windowDays}
@@ -746,8 +930,12 @@ const OverviewPage: React.FC = () => {
             <Skeleton className="mx-5 mb-5 h-24" />
           ) : (
             <StackedBand
-              segments={categorySegments}
-              emptyMessage="No diagnoses stored yet, so no mix can be derived."
+              segments={diagnosesUnavailable ? [] : categorySegments}
+              emptyMessage={
+                diagnosesUnavailable
+                  ? 'Diagnosis history could not be retrieved, so no category mix is shown.'
+                  : 'No diagnoses stored yet, so no mix can be derived.'
+              }
             />
           )}
         </Card>
@@ -757,13 +945,14 @@ const OverviewPage: React.FC = () => {
         <TopSignaturesCard
           rows={signatureRows}
           loading={diagnosesQuery.isLoading}
+          unavailable={diagnosesUnavailable}
           className="lg:col-span-7"
         />
         <RepoPulseCard
           rows={repoRows}
           windowDays={windowDays}
           note={samplingNote}
-          loading={repositoriesQuery.isLoading || failureQueries.some((query) => query.isLoading)}
+          loading={loadingFeed}
           className="lg:col-span-5"
         />
       </div>

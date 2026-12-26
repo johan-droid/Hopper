@@ -9,7 +9,7 @@ import { MOTION_SPRING, useReducedMotion } from '../../components/ui/motion';
 import { flakinessLabel, formatNumber, formatRelativeTime, shortSha, truncate } from '../../lib/format';
 import { ROUTES } from '../../lib/routes';
 import type { HealthSummary } from './health';
-import type { DayPoint, Delta, RepoPulse, SignatureRow } from './dashboard-data';
+import type { DataState, DayPoint, Delta, RepoPulse, SignatureRow } from './dashboard-data';
 
 /* -------------------------------------------------------------------------- */
 /* Tone maps (token-backed utilities only, no raw colours)                    */
@@ -260,7 +260,7 @@ export const KpiTile: React.FC<{
 /* -------------------------------------------------------------------------- */
 
 function heatClass(value: number, max: number): string {
-  if (value === 0) return 'bg-overlay';
+  if (value === 0) return 'bg-overlay ring-1 ring-inset ring-hairline';
   const ratio = value / Math.max(max, 1);
   if (ratio > 0.75) return 'bg-danger';
   if (ratio > 0.5) return 'bg-danger/70';
@@ -341,33 +341,60 @@ export const HealthHero: React.FC<{
   strip: DayPoint[];
   loading: boolean;
   delta: Delta;
-}> = ({ summary, windowDays, strip, loading, delta }) => {
+  dataState?: DataState;
+  sampledRepoCount?: number;
+  totalRepoCount?: number;
+  respondedRepoCount?: number;
+}> = ({
+  summary,
+  windowDays,
+  strip,
+  loading,
+  delta,
+  dataState = 'complete',
+  sampledRepoCount = 0,
+  totalRepoCount = 0,
+  respondedRepoCount = 0,
+}) => {
+  const reduced = useReducedMotion();
   const tone: Tone = summary.verdict.tone;
   const score = summary.score;
+  const unavailable = !loading && dataState === 'unavailable';
+  const partial = !loading && dataState === 'partial';
+  const sampled = !loading && dataState === 'sampled';
+  const hideDelta = unavailable || partial;
+
+  const scopeNote = sampled
+    ? `Health is calculated from ${sampledRepoCount} of ${totalRepoCount} sampled repositories and all stored diagnoses.`
+    : partial
+      ? `Health reflects ${respondedRepoCount} of ${sampledRepoCount} repository feeds that responded; missing repositories are not counted as zero failures.`
+      : null;
+
   return (
     <Card
       variant="focus"
       className="hp-enter relative overflow-hidden"
       data-testid="health-hero"
+      data-state={loading ? 'loading' : dataState}
       data-tour="overview-health"
     >
       <span aria-hidden className={cn('metric-rail', RAIL[tone])} />
       <div className="grid gap-6 p-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-0 lg:p-0">
         <div className="lg:p-6">
           <div className="flex items-center gap-2">
-            <StatusDot tone={tone} pulse={!loading && tone === 'danger'} />
+            <StatusDot tone={tone} pulse={!loading && !unavailable && tone === 'danger'} />
             <p className="text-xs font-medium text-ink-muted">Workspace health</p>
           </div>
           <div className="mt-3 flex items-end gap-4">
             <p
               className={cn(
                 'text-[34px] font-semibold leading-none tracking-display sm:text-[40px]',
-                loading ? 'text-ink-muted' : TONE_TEXT[tone]
+                loading || unavailable ? 'text-ink-muted' : TONE_TEXT[tone]
               )}
             >
-              {loading ? 'Reading signal…' : summary.verdict.label}
+              {loading ? 'Reading signal…' : unavailable ? 'Unavailable' : summary.verdict.label}
             </p>
-            {score !== null && !loading ? (
+            {score !== null && !loading && !unavailable ? (
               <p className="pb-1 font-mono text-sm tabular-nums text-ink-secondary">
                 <span className="text-lg font-semibold text-ink">
                   <CountUp value={score} />
@@ -382,12 +409,12 @@ export const HealthHero: React.FC<{
             aria-hidden
             className="mt-4 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-overlay ring-1 ring-inset ring-hairline"
           >
-            {score !== null && !loading ? (
+            {score !== null && !loading && !unavailable ? (
               <motion.div
                 key={score}
                 initial={{ scaleX: 0 }}
                 animate={{ scaleX: 1 }}
-                transition={MOTION_SPRING.gentle}
+                transition={reduced ? { duration: 0 } : MOTION_SPRING.gentle}
                 className={cn('h-full origin-left rounded-full', TONE_FILL[tone])}
                 style={{ width: `${score}%` }}
               />
@@ -395,28 +422,53 @@ export const HealthHero: React.FC<{
           </div>
 
           <p className="mt-4 max-w-sm text-sm leading-relaxed text-ink-secondary">
-            {loading ? 'Collecting failures and diagnoses.' : summary.verdict.sentence}
+            {loading
+              ? 'Collecting failures and diagnoses.'
+              : unavailable
+                ? 'Repository failure data could not be loaded. No health verdict is reported from missing data.'
+                : summary.verdict.sentence}
           </p>
+          {scopeNote ? (
+            <p className="mt-2 max-w-sm text-xs leading-relaxed text-ink-muted" data-testid="health-scope-note">
+              {scopeNote}
+            </p>
+          ) : null}
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            {!loading ? <DeltaChip delta={delta} /> : null}
+            {!loading && !hideDelta ? <DeltaChip delta={delta} /> : null}
+            {sampled ? <Badge tone="info">Sampled scope</Badge> : null}
+            {partial ? <Badge tone="warning">Partial data</Badge> : null}
+            {unavailable ? <Badge tone="warning">Data unavailable</Badge> : null}
             <Badge tone="neutral">Deterministic rule engine</Badge>
           </div>
         </div>
 
         <div className="min-w-0 border-hairline lg:border-l lg:p-6">
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <p className="text-xs font-medium text-ink-muted">Failures per day, last {windowDays} days</p>
-            <p className="font-mono text-xs tabular-nums text-ink-secondary">
-              {formatNumber(summary.recentCount)} now · {formatNumber(summary.previousCount)} before
+            <p className="text-xs font-medium text-ink-muted">
+              Failures per day, last {windowDays} days
+              {sampled ? ' (sampled repositories)' : partial ? ' (responding repositories)' : ''}
             </p>
+            {!unavailable ? (
+              <p className="font-mono text-xs tabular-nums text-ink-secondary">
+                {formatNumber(summary.recentCount)} now · {formatNumber(summary.previousCount)} before
+              </p>
+            ) : null}
           </div>
-          <DayStrip points={strip} />
-          <p className="mt-3 text-xs leading-relaxed text-ink-muted">
-            {summary.trendSentence}
-            {summary.repeatShare !== null
-              ? ` ${Math.round(summary.repeatShare * 100)}% of diagnoses repeat a known signature.`
-              : ''}
-          </p>
+          {unavailable ? (
+            <p className="rounded-md border border-hairline bg-inset/60 px-3 py-6 text-center text-xs text-ink-muted">
+              Failure activity is unavailable until the repository feeds respond.
+            </p>
+          ) : (
+            <>
+              <DayStrip points={strip} />
+              <p className="mt-3 text-xs leading-relaxed text-ink-muted">
+                {summary.trendSentence}
+                {summary.repeatShare !== null
+                  ? ` ${Math.round(summary.repeatShare * 100)}% of diagnoses repeat a known signature.`
+                  : ''}
+              </p>
+            </>
+          )}
         </div>
       </div>
     </Card>
@@ -447,8 +499,9 @@ const ROW_LINK =
 export const TopSignaturesCard: React.FC<{
   rows: SignatureRow[];
   loading?: boolean;
+  unavailable?: boolean;
   className?: string;
-}> = ({ rows, loading, className }) => (
+}> = ({ rows, loading, unavailable, className }) => (
   <Card className={cn('hp-enter flex flex-col', className)} data-testid="top-signatures" style={{ '--stagger': 4 } as React.CSSProperties}>
     <CardHeader
       title="Recurring signatures"
@@ -464,6 +517,12 @@ export const TopSignaturesCard: React.FC<{
           </div>
         ))}
       </div>
+    ) : unavailable ? (
+      <EmptyState
+        title="Signatures unavailable"
+        description="Stored diagnoses could not be retrieved, so recurring signatures are not shown."
+        className="flex-1 py-10"
+      />
     ) : rows.length === 0 ? (
       <EmptyState
         title="No signatures yet"
@@ -534,7 +593,7 @@ export const RepoPulseCard: React.FC<{
   className?: string;
 }> = ({ rows, windowDays, note, loading, className }) => {
   const visible = rows.slice(0, 6);
-  const max = Math.max(...visible.map((row) => row.failures), 1);
+  const max = Math.max(...visible.filter((row) => row.available).map((row) => row.failures), 1);
   return (
     <Card className={cn('hp-enter flex flex-col', className)} data-testid="repo-pulse" style={{ '--stagger': 5 } as React.CSSProperties}>
       <CardHeader
@@ -562,7 +621,7 @@ export const RepoPulseCard: React.FC<{
           {visible.map((row, index) => {
             const tone: Tone = row.failures === 0 ? 'success' : row.failures / max > 0.6 ? 'danger' : 'warning';
             return (
-              <li key={row.repoId}>
+              <li key={row.repoId} data-available={row.available}>
                 <Link
                   to={ROUTES.repository(row.repoId)}
                   style={{ '--stagger': index + 5 } as React.CSSProperties}
@@ -570,17 +629,25 @@ export const RepoPulseCard: React.FC<{
                 >
                   <span className="min-w-0">
                     <span className="flex items-center gap-2">
-                      <StatusDot tone={tone} />
+                      <StatusDot tone={row.available ? tone : 'neutral'} />
                       <span className="truncate text-sm text-ink">{row.fullName}</span>
                     </span>
                     <span className="mt-0.5 block pl-3.5 text-[11px] text-ink-muted">
-                      {row.lastFailureAt ? `Last failure ${formatRelativeTime(row.lastFailureAt)}` : 'No failures in window'}
+                      {!row.available
+                        ? 'Failure data unavailable · not counted as zero'
+                        : row.lastFailureAt
+                          ? `Last failure ${formatRelativeTime(row.lastFailureAt)}`
+                          : 'No failures in window'}
                       {row.isActive ? '' : ' · inactive'}
                     </span>
                   </span>
-                  <Sparkline values={row.trend} tone={tone} />
+                  {row.available ? (
+                    <Sparkline values={row.trend} tone={tone} />
+                  ) : (
+                    <span className="text-center text-[10px] uppercase tracking-wider text-ink-faint">n/a</span>
+                  )}
                   <span className="text-right font-mono text-sm font-semibold tabular-nums text-ink">
-                    {row.failures}
+                    {row.available ? row.failures : '—'}
                   </span>
                 </Link>
               </li>

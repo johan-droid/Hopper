@@ -1,5 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
 
+/** Wait for finite tour panel animations so layout measurements are stable. */
+async function settleTourPanel(page: Page) {
+  const popover = page.getByTestId('tour-popover');
+  if ((await popover.count()) === 0) return;
+  await popover.evaluate(async (el) => {
+    await Promise.all(
+      el.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => undefined))
+    );
+  });
+}
+
 const USER_ID = '00000000-0000-4000-8000-000000000001';
 
 const SESSION = {
@@ -350,11 +361,23 @@ test.describe('guided tour chapters, context awareness & lifecycle', () => {
     await setupTourMockApi(page);
     const popover = await launchTourFromWelcome(page);
 
-    // Jump to the final chapter and step to the completion card
+    // Jump to the final chapter and step to the completion card. Wait for each
+    // step to settle so a click cannot land during a route transition.
     await page.getByTestId('tour-chapter-button').click();
     await page.getByTestId('tour-chapter-overview').getByTestId('tour-chapter-item').nth(6).click();
     for (let i = 0; i < 4; i += 1) {
+      const counter = page.getByTestId('tour-step-counter');
+      const before = await counter.textContent();
       await page.getByRole('button', { name: /^next$/i }).click();
+      await expect
+        .poll(async () => {
+          if (await page.getByTestId('tour-completion-card').isVisible().catch(() => false)) {
+            return 'complete';
+          }
+          return (await counter.textContent().catch(() => null)) ?? 'gone';
+        })
+        .not.toBe(before);
+      await settleTourPanel(page);
     }
     const completion = page.getByTestId('tour-completion-card');
     await expect(completion).toBeVisible();
@@ -458,6 +481,7 @@ test.describe('guided tour chapters, context awareness & lifecycle', () => {
   test('tour footer stacks primary navigation and chapter sheet keeps readable rows', async ({ page }) => {
     await setupTourMockApi(page);
     const popover = await launchTourFromWelcome(page);
+    await settleTourPanel(page);
 
     const previous = popover.getByRole('button', { name: /^previous$/i });
     const next = popover.getByRole('button', { name: /^next$/i });

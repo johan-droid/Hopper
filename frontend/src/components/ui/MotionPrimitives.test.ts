@@ -9,7 +9,7 @@ import {
   TactileButton,
 } from './MotionPrimitives';
 import { ExecutionTimeline } from './ExecutionTimeline';
-import { LogViewer } from './LogViewer';
+import { LogViewer, inferLogSeverity } from './LogViewer';
 
 describe('MotionPrimitives', () => {
   it('TactileButton renders hp-press, children, and aria-busy loading state', () => {
@@ -73,7 +73,7 @@ describe('MotionPrimitives', () => {
     expect(css).toContain('.hp-live-ping');
   });
 
-  it('ExecutionTimeline renders all 5 stored pipeline stages without inventing missing data', () => {
+  it('ExecutionTimeline presents a pipeline execution summary, never a recorded stage timeline', () => {
     const html = renderToStaticMarkup(
       React.createElement(ExecutionTimeline, {
         failedAt: '2026-12-26T08:00:00.000Z',
@@ -90,27 +90,119 @@ describe('MotionPrimitives', () => {
         prNumber: 42,
       })
     );
-    expect(html).toContain('Webhook intake');
+    expect(html).toContain('Pipeline execution summary');
+    expect(html).toContain('no persisted stage events');
+    expect(html).not.toContain('Recorded execution stages');
+    expect(html).not.toContain('Recorded pipeline execution stages');
+    expect(html).not.toContain('Stored backend telemetry');
+    expect(html).toContain('Failure recorded');
     expect(html).toContain('Log scrub');
     expect(html).toContain('SHA-256 fingerprint');
     expect(html).toContain('Root-cause synthesis');
     expect(html).toContain('Execution outcome');
     expect(html).toContain('2 lines');
     expect(html).toContain('PR #42');
+    expect(html).toContain('12s');
     expect(html).toContain('openai/gpt-oss-120b');
+    expect(html).toContain('data-evidence="known"');
+    expect(html).toContain('data-evidence="inferred"');
+    expect(html).toContain('Known');
+    expect(html).toContain('Inferred');
   });
 
-  it('LogViewer renders terminal header chrome and ERR classification badges cleanly', () => {
+  it('ExecutionTimeline reports missing fields honestly without invented durations or diagnoses', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(ExecutionTimeline, {
+        failedAt: '2026-12-26T08:00:00.000Z',
+        commitSha: '',
+        exitCode: null,
+        durationMs: null,
+        snippet: '',
+        signatureHash: null,
+        hasDiagnosis: false,
+      })
+    );
+    expect(html).toContain('Not available');
+    expect(html).toContain('Duration not recorded');
+    expect(html).toContain('Exit code not recorded');
+    expect(html).toContain('Not assigned');
+    expect(html).toContain('No excerpt');
+    expect(html).not.toContain('Pending');
+    expect(html).not.toContain('Completed');
+    expect(html).not.toContain('Duration n/a');
+  });
+
+  it('ExecutionTimeline handles successful runs and legacy rows without stage events', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(ExecutionTimeline, {
+        failedAt: '2026-12-26T08:00:00.000Z',
+        commitSha: 'abcdef1',
+        exitCode: 0,
+        durationMs: 0,
+        snippet: 'ok',
+        signatureHash: null,
+        hasDiagnosis: false,
+        provenanceLabel: null,
+      })
+    );
+    expect(html).toContain('Passed (0)');
+    expect(html).toContain('Pipeline execution summary');
+    expect(html).toContain('0ms');
+    expect(html).toContain('No diagnosis report stored');
+  });
+
+  it('LogViewer renders terminal header chrome and inferred severity badges cleanly', () => {
     const html = renderToStaticMarkup(
       React.createElement(LogViewer, {
-        content: 'Installing packages\nERROR: build failed with exit code 1',
+        content: 'Installing packages\nERROR: build failed with exit code 1\nWARN deprecated flag',
         terminalTitle: 'ci / build',
         highlightLines: [2],
       })
     );
     expect(html).toContain('ci / build');
-    expect(html).toContain('2 lines');
+    expect(html).toContain('3 lines');
     expect(html).toContain('1 highlighted');
     expect(html).toContain('EVIDENCE');
+    expect(html).toContain('data-severity-source="inferred"');
+    expect(html).toContain('data-inferred-severity="error"');
+    expect(html).toContain('data-inferred-severity="warn"');
+    expect(html).toContain('severity inferred');
+  });
+
+  it('LogViewer gives simultaneous instances unique search input ids', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(LogViewer, { content: 'alpha', terminalTitle: 'first' }),
+        React.createElement(LogViewer, { content: 'beta', terminalTitle: 'second' })
+      )
+    );
+    expect(html).not.toContain('id="log-search"');
+    const ids = [...html.matchAll(/<input[^>]*id="([^"]+)"/g)].map((match) => match[1]);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
+    for (const id of ids) expect(html).toContain(`for="${id}"`);
+  });
+
+  it('LogViewer renders an explicit empty state for empty content', () => {
+    const html = renderToStaticMarkup(React.createElement(LogViewer, { content: '' }));
+    expect(html).toContain('0 lines');
+    expect(html).toContain('data-testid="log-empty"');
+    expect(html).toContain('No log lines captured for this excerpt.');
+    expect(html).not.toContain('data-line-number');
+  });
+
+  it('LogViewer windows very large logs instead of dumping every line into the DOM', () => {
+    const content = Array.from({ length: 250 }, (_, index) => `line ${index + 1}`).join('\n');
+    const html = renderToStaticMarkup(React.createElement(LogViewer, { content }));
+    expect(html).toContain('250 lines');
+    expect(html).toContain('windowed');
+  });
+
+  it('infers severity from log text without claiming backend severity', () => {
+    expect(inferLogSeverity('ERROR: boom')).toBe('error');
+    expect(inferLogSeverity('Warning: slow')).toBe('warn');
+    expect(inferLogSeverity('Installing packages')).toBe('info');
   });
 });
