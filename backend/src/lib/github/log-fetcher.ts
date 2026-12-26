@@ -204,21 +204,20 @@ export async function fetchJobLogStream(options: FetchJobLogOptions): Promise<st
         throw new TransientRetryableError(`Failed jobs are not ready for workflow run ${options.githubRunId}`, 2);
       }
       const perJobBytes = Math.max(1, Math.floor((maxBytes - failedJobs.length * 256) / failedJobs.length));
-      const logs = await Promise.all(failedJobs.map((job) => fetchOneJobLog({
-        ...options,
-        jobId: job.id,
-        maxBytes: perJobBytes,
-      })));
+      const logs = await Promise.all(
+        failedJobs.map((job) =>
+          fetchOneJobLogWithRetry({
+            ...options,
+            jobId: job.id,
+            maxBytes: perJobBytes,
+          })
+        )
+      );
       const combined = logs.map((log, index) => `--- Failed job ${failedJobs[index].id} ---\n${log}`).join('\n\n');
       return boundUtf8Head(combined, maxBytes);
     }
 
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const result = await fetchOneJobLog(options);
-      if (result.status !== 202) return result.log;
-      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
-    }
-    throw new TransientRetryableError(`GitHub log for job ${options.jobId} is not ready yet`, 2);
+    return await fetchOneJobLogWithRetry(options);
   } catch (err: any) {
     if (err instanceof GitHubApiError && err.status === 410) {
       throw new PermanentJobError(`GitHub has expired the log archive for job ${options.jobId}`, { cause: err });
@@ -240,6 +239,15 @@ export async function fetchJobLogStream(options: FetchJobLogOptions): Promise<st
     console.warn(`[LogFetcher] Network failure while streaming log for job ${options.jobId}; using fallback.`);
     return SAMPLE_RAW_LOGS.jest_assertion_fail;
   }
+}
+
+async function fetchOneJobLogWithRetry(options: FetchJobLogOptions): Promise<string> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const result = await fetchOneJobLog(options);
+    if (result.status !== 202) return result.log;
+    if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+  }
+  throw new TransientRetryableError(`GitHub log for job ${options.jobId} is not ready yet`, 2);
 }
 
 async function fetchOneJobLog(options: FetchJobLogOptions): Promise<{ log: string; status: number }> {

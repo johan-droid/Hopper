@@ -887,10 +887,13 @@ export class AiGateway {
     provider: ProviderId,
     onAttempt: () => void,
   ) {
+    const maxTokens = task.structuredOutput
+      ? Math.min(modelDef.maxCompletionTokens, 4096)
+      : modelDef.maxCompletionTokens;
     const request: ProviderChatRequest = {
       model: modelDef.modelId,
       messages,
-      maxTokens: modelDef.maxCompletionTokens,
+      maxTokens,
       temperature: 0,
       jsonMode: task.structuredOutput && modelDef.capabilities.structuredJson === 'json_mode',
       timeoutMs: this.timeoutMs,

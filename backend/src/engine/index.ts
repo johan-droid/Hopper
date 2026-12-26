@@ -271,12 +271,19 @@ export class HopperEngine {
         },
       });
 
-      // Update signature cache with fresh diagnosis
+      // Never poison the signature cache with degraded deterministic fallbacks
+      // or insufficient-evidence abstentions; only cache verified diagnoses.
+      const isFallbackOrInsufficient =
+        diagnosis.telemetry?.isFallback === true ||
+        diagnosis.telemetry?.provider === 'deterministic' ||
+        diagnosis.error_category === 'insufficient_evidence';
+
+      // Update flakiness score (and signature cache when diagnosis is authoritative)
       await this.failureSigRepo.updateFlakinessAndCache({
         signatureId: signatureRecord.id,
         flakinessScore: intelligence.flakinessScore,
-        cachedRootCause: diagnosis.root_cause_clues,
-        cachedNextCheck: diagnosis.suggested_next_check,
+        cachedRootCause: isFallbackOrInsufficient ? null : diagnosis.root_cause_clues,
+        cachedNextCheck: isFallbackOrInsufficient ? null : diagnosis.suggested_next_check,
       });
     }
 

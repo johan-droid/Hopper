@@ -125,5 +125,46 @@ describe('log-fetcher', () => {
       } as never);
       await expect(fetchJobLogStream(options)).rejects.toBeInstanceOf(TransientRetryableError);
     });
+
+    it('unwraps per-job logs for workflow_run events without [object Object] coercion and retries 202', async () => {
+      let job101Calls = 0;
+      const requestSpy = vi.spyOn(defaultGitHubApiClient, 'request').mockImplementation(async (url: string) => {
+        if (url.includes('/actions/runs/999888/jobs')) {
+          return {
+            status: 200,
+            data: {
+              jobs: [
+                { id: 101, conclusion: 'failure' },
+                { id: 102, conclusion: 'success' },
+                { id: 103, conclusion: 'failure' },
+              ],
+            },
+          } as never;
+        }
+        if (url.includes('/actions/jobs/101/logs')) {
+          job101Calls += 1;
+          if (job101Calls === 1) {
+            return { status: 202, rawText: '', data: '' } as never;
+          }
+          return { status: 200, rawText: 'FAIL backend format check', data: '' } as never;
+        }
+        if (url.includes('/actions/jobs/103/logs')) {
+          return { status: 200, rawText: 'FAIL frontend unit test', data: '' } as never;
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      });
+
+      const combined = await fetchJobLogStream({
+        ...options,
+        githubRunId: 999888,
+        workflowRunEvent: true,
+      });
+
+      expect(combined).toContain('--- Failed job 101 ---\nFAIL backend format check');
+      expect(combined).toContain('--- Failed job 103 ---\nFAIL frontend unit test');
+      expect(combined).not.toContain('[object Object]');
+      expect(job101Calls).toBe(2);
+      expect(requestSpy).toHaveBeenCalledTimes(4);
+    });
   });
 });
