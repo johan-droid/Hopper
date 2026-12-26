@@ -387,7 +387,7 @@ Verified on branch `audit/phase-04-auth-session-security` (`13/13` standalone ba
   - Rewrites `/api/(.*)` and `/auth` to `backend`; `/(.*)` to `frontend`.
   - Scheduled job `queue-drain`: `POST /api/cron/queue-drain` every 15 minutes (`*/15 * * * *`).
 - **CI workflows (`.github/workflows/`):**
-  - `ci.yml`: Quality gate (typecheck, local tests, migrations, backend/frontend tests, builds), Playwright E2E, fresh + repeat migration validation, Vercel config check, and security gate. *(Triggers on `main`, `migration/**` pushes, and PRs to `main`.)*
+  - `ci.yml`: Quality gate (repository hygiene, workflow lint, typecheck, local tests, migrations, backend/frontend tests, builds), Playwright E2E, fresh + repeat migration validation, and Vercel config check. *(Triggers on `main` pushes and `workflow_dispatch`.)*
   - `database-migrations.yml`: Fresh + re-apply idempotency validation.
   - `security.yml`: `npm audit --omit=dev --audit-level=high`, secret scanner, Gitleaks working-tree scan, tracked `.env` check, and security-header grep gates.
 - Deployment is performed by Vercel Git integration; CI is verification-only. See [`docs/deployment/VERCEL_DEPLOYMENT_RUNBOOK.md`](docs/deployment/VERCEL_DEPLOYMENT_RUNBOOK.md) and [`docs/deployment/VERCEL_ROLLBACK_RUNBOOK.md`](docs/deployment/VERCEL_ROLLBACK_RUNBOOK.md).

@@ -13,8 +13,8 @@
 | `scripts/ci/` | Automated CI & hygiene guards (`check-repo-hygiene.mjs`, `verify-no-committed-secrets.py`, `validate-workflows.py`, `bootstrap-pg-roles.mjs`) | Keep scripts dependency-free (Node 22+ or Python 3 stdlib/PyYAML). |
 | `scripts/local/` | Local orchestration (`start.mjs`, `start-prod.mjs`, `doctor.mjs`, `validate.mjs`, `infra.mjs`) | Managed local dev/prod-parity test runner. |
 | `docs/` | Canonical architecture, security, audit, deployment, operations, and development docs | One canonical doc per topic (indexed in [`docs/README.md`](../README.md)). Update existing docs instead of creating dated snapshots or duplicate plans. |
-| `.github/workflows/` | GitHub Actions (`ci.yml`, `database-migrations.yml`, `security.yml`) | Use Node 22+, least-privilege `permissions`, and explicit pinned SHAs or versioned tags (`vX`). |
-| `vercel.json` | Root multi-service Vercel config (`backend` container + `frontend` Next.js) & scheduled `/api/cron/queue-drain` | Single source of truth for Vercel routing and schedules. |
+| `.github/workflows/` | GitHub Actions (`ci.yml`, `database-migrations.yml`, `security.yml`) | Build only on `main` (restrict new branch builds); use Node 22+, least-privilege `permissions`, and explicit SHAs or `vX` tags. |
+| `vercel.json` | Root multi-service Vercel config (`backend` container + `frontend` Next.js) & scheduled `/api/cron/queue-drain` | Single source of truth for Vercel routing, schedules, and `git.deploymentEnabled` (`main` only). |
 
 ---
 
@@ -54,4 +54,4 @@ When running Playwright locally or `npm --prefix backend run lifecycle`, always 
 1. **No Duplicate Plans or Snapshots:** Record architectural changes in [`docs/architecture/`](../architecture/SYSTEM_OVERVIEW.md), decisions in [`ADR_INDEX.md`](../decisions/ADR_INDEX.md), and live implementation status in [`CURRENT_STATE.md`](../project/CURRENT_STATE.md). Delete superseded one-off plans rather than leaving stale copies in `docs/`.
 2. **Keep `docs/README.md` Synchronized:** Any newly added permanent doc under `docs/` must be listed in [`docs/README.md`](../README.md), and any deleted doc must be removed from the index.
 3. **Dependency Discipline:** Do not perform indiscriminate dependency upgrades during cleanup. When removing an unused workspace dependency, remove it from both the workspace manifest and the root + workspace lockfiles cleanly, and re-verify `npm run build`, `npm test`, and `npm run test:frontend`.
-4. **CI Enforcement:** `npm run repo:hygiene` and `python3 scripts/ci/validate-workflows.py` run automatically inside `.github/workflows/ci.yml` (`quality-gate`) on pushes and pull requests targeting `main`.
+4. **CI & Branch Policy:** Do not create new branches; `npm run repo:hygiene` and `python3 scripts/ci/validate-workflows.py` run automatically inside `.github/workflows/ci.yml` (`quality-gate`) on `main`, and [`vercel.json`](../../vercel.json) restricts automated deployments to `main`.

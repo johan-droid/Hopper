@@ -13,21 +13,10 @@ Hopper welcomes contributions that enhance diagnosis accuracy, platform reliabil
 
 ## 2. Branch Strategy & Repository Workflow
 
-Hopper follows a feature-branch workflow:
+Hopper operates on a **`main`-only delivery workflow** and restricts building new branches:
 
-```text
-main (protected, deployable)
- └── feat/investigation-sandbox-improvements
- └── fix/oauth-state-verification
- └── docs/consolidate-architecture
-```
-
-- **`main` Branch:** Always kept in a green, deployable state. Direct pushes to `main` are restricted in production repositories.
-- **Feature Branches:** Branch from `main` using descriptive names:
-  - `feat/<feature-description>` for new capabilities
-  - `fix/<issue-description>` for bug fixes and defect remediation
-  - `docs/<topic>` for technical documentation updates
-  - `refactor/<subsystem>` for internal code cleanup without behavioral changes
+- **`main` Branch Only:** All verified work is committed and pushed directly to `main`. Do not create new feature/audit/chore branches (`feat/*`, `fix/*`, `chore/*`, `migration/*`).
+- **Restricted Branch Builds:** `.github/workflows/*.yml` and [`vercel.json`](../../vercel.json) (`git.deploymentEnabled`) are restricted so automated CI and Vercel builds run only on `main`.
 
 ---
 

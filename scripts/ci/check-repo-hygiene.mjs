@@ -161,6 +161,12 @@ if (!exists('vercel.json')) {
     if (vercel.services?.frontend?.framework !== 'nextjs') {
       fail('vercel.json services.frontend.framework must be "nextjs"');
     }
+    if (
+      vercel.git?.deploymentEnabled?.main !== true ||
+      vercel.git?.deploymentEnabled?.['**'] !== false
+    ) {
+      fail('vercel.json must restrict branch deployments via git.deploymentEnabled: { "**": false, "main": true }');
+    }
   } catch (err) {
     fail(`Invalid JSON in vercel.json: ${err.message}`);
   }

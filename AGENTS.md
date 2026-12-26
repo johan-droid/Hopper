@@ -157,6 +157,7 @@ npm --prefix backend run lifecycle
 - **GitHub Actions CI:** Uses `NODE_VERSION: '22'` (Vitest 5 requires `Map.groupBy`).
 
 ### 5.4 Git Delivery Policy
+- **Restrict Building New Branches (`main`-Only Workflow):** Do **not** create new branches (`feat/*`, `fix/*`, `chore/*`, `audit/*`, `migration/*`) or trigger preview branch builds. Work and deliver verified commits directly on `main`. Both GitHub Actions (`.github/workflows/*.yml`) and Vercel (`vercel.json` `git.deploymentEnabled`) restrict automated builds and deployments to `main`.
 - Do not force-push, never rewrite published history, and never commit secrets, private keys, or real credentials (see §2).
 - Never bypass failing checks or branch protections; report the pushed commit SHA and verification results in the final response.
 - Do not casually move or delete core directories (`backend/src/`, `backend/supabase/migrations/`, `backend/tests/`, `frontend/app/`, `frontend/src/`, `frontend/e2e/`, `vercel.json`, `.github/workflows/`).

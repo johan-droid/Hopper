@@ -4,9 +4,8 @@ name: CI
 # single commit is never shipped by two competing pipelines.
 on:
   push:
-    branches: [main, 'migration/**']
-  pull_request:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}

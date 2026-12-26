@@ -2,7 +2,8 @@ name: Database Migration Validation
 
 on:
   workflow_dispatch:
-  pull_request:
+  push:
+    branches: [main]
     paths:
       - 'backend/supabase/migrations/**'
       - 'backend/src/db/**'
