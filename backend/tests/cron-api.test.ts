@@ -40,8 +40,15 @@ describe('Cron API (/api/cron/queue-drain)', () => {
     delete process.env.CRON_SECRET;
     const res = await fetch(drainUrl());
     expect(res.status).toBe(503);
-    const body = (await res.json()) as { error: string };
-    expect(body.error).toMatch(/CRON_SECRET is not configured/);
+    const body = (await res.json()) as {
+      success: boolean;
+      requestId: string;
+      error: { code: string; message: string };
+    };
+    expect(body.success).toBe(false);
+    expect(body.requestId).toBeTruthy();
+    expect(body.error.code).toBe('CRON_NOT_CONFIGURED');
+    expect(body.error.message).toMatch(/CRON_SECRET is not configured/);
   });
 
   it('returns 401 for a missing or wrong bearer token', async () => {
@@ -49,11 +56,26 @@ describe('Cron API (/api/cron/queue-drain)', () => {
 
     const noAuth = await fetch(drainUrl());
     expect(noAuth.status).toBe(401);
+    const noAuthBody = (await noAuth.json()) as {
+      success: boolean;
+      requestId: string;
+      error: { code: string; message: string };
+    };
+    expect(noAuthBody.success).toBe(false);
+    expect(noAuthBody.error.code).toBe('UNAUTHORIZED');
+    expect(noAuthBody.error.message).toBe('Unauthorized');
 
     const wrongAuth = await fetch(drainUrl(), { headers: { Authorization: 'Bearer not-the-secret' } });
     expect(wrongAuth.status).toBe(401);
-    const body = (await wrongAuth.json()) as { error: string };
-    expect(body.error).toBe('Unauthorized');
+    const body = (await wrongAuth.json()) as {
+      success: boolean;
+      requestId: string;
+      error: { code: string; message: string };
+    };
+    expect(body.success).toBe(false);
+    expect(body.requestId).toBeTruthy();
+    expect(body.error.code).toBe('UNAUTHORIZED');
+    expect(body.error.message).toBe('Unauthorized');
   });
 
   it('drains the queue and reports metrics for a valid token', async () => {

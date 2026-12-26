@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { drainQueue } from '../../queue/consumer.js';
 import { getJobStore } from '../../queue/job-store.js';
 import { pruneCoordination } from '../../queue/coordination.js';
@@ -7,6 +7,7 @@ import { pruneExtendedRecords, pruneOperationalTelemetry } from '../../lib/telem
 import { dispatchOperationalAlerts } from '../../lib/observability/alert-dispatch.js';
 import { AiBudgetController } from '../../lib/ai/budget-controller.js';
 import { scrubSecrets } from '../../lib/parser/secret-scrubber.js';
+import { ApiError } from '../middleware/error-handler.js';
 
 function isValidBearerToken(headerValue: string, expectedSecret: string): boolean {
   const expectedHeader = `Bearer ${expectedSecret}`;
@@ -19,15 +20,15 @@ function isValidBearerToken(headerValue: string, expectedSecret: string): boolea
 export function createCronRouter(): Router {
   const router = Router();
 
-  router.all('/queue-drain', async (req: Request, res: Response) => {
+  router.all('/queue-drain', async (req: Request, res: Response, next: NextFunction) => {
     const secret = process.env.CRON_SECRET;
     if (!secret) {
-      return res.status(503).json({ error: 'CRON_SECRET is not configured' });
+      return next(new ApiError(503, 'CRON_NOT_CONFIGURED', 'CRON_SECRET is not configured'));
     }
 
     const authorization = req.headers.authorization || '';
     if (!isValidBearerToken(authorization, secret)) {
-      return res.status(401).json({ error: 'Unauthorized' });
+      return next(ApiError.unauthorized('Unauthorized'));
     }
 
     try {
@@ -77,21 +78,21 @@ export function createCronRouter(): Router {
       });
     } catch (err: any) {
       console.error(`[CronDrain] failed: ${scrubSecrets(String(err?.message || 'unknown')).slice(0, 200)}`);
-      return res.status(500).json({ error: 'Queue drain failed' });
+      return next(ApiError.internal('Queue drain failed'));
     }
   });
 
   // Standalone alert dispatch (M4-08): evaluate operational alerts and deliver
   // them to ALERT_WEBHOOK_URL with dedupe/cooldown + retry. CRON_SECRET-gated.
-  router.all('/alert-dispatch', async (req: Request, res: Response) => {
+  router.all('/alert-dispatch', async (req: Request, res: Response, next: NextFunction) => {
     const secret = process.env.CRON_SECRET;
     if (!secret) {
-      return res.status(503).json({ error: 'CRON_SECRET is not configured' });
+      return next(new ApiError(503, 'CRON_NOT_CONFIGURED', 'CRON_SECRET is not configured'));
     }
 
     const authorization = req.headers.authorization || '';
     if (!isValidBearerToken(authorization, secret)) {
-      return res.status(401).json({ error: 'Unauthorized' });
+      return next(ApiError.unauthorized('Unauthorized'));
     }
 
     try {
@@ -99,7 +100,7 @@ export function createCronRouter(): Router {
       return res.status(200).json({ ok: true, ...summary });
     } catch (err: any) {
       console.error(`[CronAlertDispatch] failed: ${scrubSecrets(String(err?.message || 'unknown')).slice(0, 200)}`);
-      return res.status(500).json({ error: 'Alert dispatch failed' });
+      return next(ApiError.internal('Alert dispatch failed'));
     }
   });
 

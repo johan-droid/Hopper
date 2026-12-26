@@ -51,11 +51,11 @@ export function HeroSection() {
             </a>
           </div>
 
-          <ul className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs font-mono text-[var(--lp-text-muted)]">
+          <ul className="mt-6 flex flex-col sm:flex-row sm:flex-wrap items-center justify-center gap-x-5 gap-y-1.5 sm:gap-y-2 text-xs font-mono text-[var(--lp-text-muted)]">
             <li>Pre-LLM secret scrubbing</li>
-            <li aria-hidden="true">·</li>
+            <li aria-hidden="true" className="hidden sm:inline">·</li>
             <li>AI + heuristic provenance</li>
-            <li aria-hidden="true">·</li>
+            <li aria-hidden="true" className="hidden sm:inline">·</li>
             <li>Idempotent PR comments</li>
           </ul>
         </div>
