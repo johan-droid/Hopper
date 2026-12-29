@@ -5,18 +5,33 @@ import { SectionTitle } from './SectionTitle';
 const STEPS = [
   {
     number: '01',
-    title: 'Connect GitHub or paste a log',
-    body: 'Install the GitHub App on chosen repos in one click, or test immediately with any raw .log/.txt file in the Investigate sandbox.',
+    title: 'Connect your repository',
+    body: 'Install the GitHub App on selected repositories, or paste a raw workflow log in the Investigations sandbox.',
   },
   {
     number: '02',
-    title: 'Scrub, slice & fingerprint',
-    body: 'Hopper strips ANSI escape codes, redacts secrets locally, fingerprints the failure signature, and isolates only the error lines.',
+    title: 'Capture CI/CD failures',
+    body: 'Failed workflow events arrive via HMAC-verified webhooks and are persisted to a durable PostgreSQL outbox.',
   },
   {
     number: '03',
-    title: 'Triage in Split Inspector or PR',
-    body: 'Inspect cited log lines side-by-side with root cause, flakiness history, an idempotent PR comment, and a copy-ready fix prompt.',
+    title: 'Group recurring failures',
+    body: 'ANSI codes and secrets are scrubbed before volatile tokens are normalized into SHA-256 failure signatures.',
+  },
+  {
+    number: '04',
+    title: 'Analyze historical evidence',
+    body: 'Hopper compares occurrences across commits, retries, and branches to score flakiness with a transparent heuristic.',
+  },
+  {
+    number: '05',
+    title: 'Generate a diagnosis',
+    body: 'Multi-provider AI reasoning produces line-cited root-cause clues, falling back to deterministic rules when unavailable.',
+  },
+  {
+    number: '06',
+    title: 'Surface actionable results',
+    body: 'Review evidence side by side in the Split Inspector, update one sticky PR comment, or copy a structured fix prompt.',
   },
 ] as const;
 
@@ -24,33 +39,47 @@ export function HowItWorksSection() {
   return (
     <section
       id="how-it-works"
-      className="lp-section-anchor border-t border-[var(--lp-border)] py-20 sm:py-28 lg:py-32"
+      className="lp-section-anchor border-t border-[var(--lp-border)] py-20 sm:py-24 lg:py-28"
     >
       <div className="mx-auto w-full max-w-[1160px] px-5 sm:px-8">
         <SectionTitle
-          align="center"
-          eyebrow="ZERO-HUSTLE SETUP"
-          headline="From red build to root cause in under 60 seconds"
-          subtitle="No YAML rewrites, no custom CI runners, and no mandatory onboarding walls."
+          align="left"
+          eyebrow="Workflow"
+          headline="How Hopper turns failed runs into signal"
+          subtitle="A predictable six-stage pipeline with no custom CI runners and no hidden reasoning steps."
         />
 
-        <ol className="mt-12 grid grid-cols-1 md:grid-cols-3 gap-6">
-          {STEPS.map((step) => (
-            <li
-              key={step.number}
-              className="rounded-2xl border border-[var(--lp-border)] bg-[var(--lp-surface)] p-6 sm:p-7 shadow-[inset_0_1px_0_0_var(--lp-sheen)]"
-            >
-              <span className="inline-flex h-8 min-w-[2rem] items-center justify-center rounded-lg border border-[var(--lp-accent-border)] bg-[var(--lp-accent-soft)] px-2 font-mono text-xs font-medium text-[var(--lp-accent-text)]">
-                {step.number}
-              </span>
-              <h3 className="mt-4 text-[17px] font-semibold tracking-[-0.015em] text-[var(--lp-text)]">
-                {step.title}
-              </h3>
-              <p className="mt-1.5 text-sm leading-[1.55] text-[var(--lp-text-secondary)]">
-                {step.body}
-              </p>
-            </li>
-          ))}
+        <ol className="mt-12 grid grid-cols-1 border-t border-[var(--lp-border)] sm:grid-cols-2 lg:grid-cols-3">
+          {STEPS.map((step, index) => {
+            const isLastColLg = (index + 1) % 3 === 0;
+            const isLastColSm = (index + 1) % 2 === 0;
+            return (
+              <li
+                key={step.number}
+                className={[
+                  'border-b border-[var(--lp-border)] py-7 pr-6',
+                  index % 2 === 1 ? 'sm:pl-6' : '',
+                  isLastColSm ? 'sm:border-r-0' : 'sm:border-r sm:border-[var(--lp-border)]',
+                  index % 3 !== 0 ? 'lg:pl-6' : 'lg:pl-0',
+                  isLastColLg
+                    ? 'lg:border-r-0 lg:pr-0'
+                    : 'lg:border-r lg:border-[var(--lp-border)] lg:pr-6',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
+                <span className="font-mono text-[11px] font-medium tabular-nums text-[var(--lp-text-muted)]">
+                  {step.number}
+                </span>
+                <h3 className="mt-3 text-[15.5px] font-semibold tracking-[-0.015em] text-[var(--lp-text)]">
+                  {step.title}
+                </h3>
+                <p className="mt-1.5 max-w-[38ch] text-sm leading-[1.6] text-[var(--lp-text-secondary)]">
+                  {step.body}
+                </p>
+              </li>
+            );
+          })}
         </ol>
       </div>
     </section>

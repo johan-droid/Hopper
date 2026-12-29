@@ -14,6 +14,7 @@ const NAV_LINKS = [
   { label: 'Features', href: '#bento-features' },
   { label: 'Inspector', href: '#inspector-preview' },
   { label: 'How it works', href: '#how-it-works' },
+  { label: 'Security', href: '#security-architecture' },
 ] as const;
 
 export function LandingNav() {
@@ -80,20 +81,20 @@ export function LandingNav() {
   return (
     <header
       ref={headerRef}
-      className="sticky top-0 z-40 h-16 border-b border-[var(--lp-border)] bg-[var(--lp-bg)]/85 backdrop-blur-md"
+      className="sticky top-0 z-40 h-14 border-b border-[var(--lp-border)] bg-[var(--lp-bg)]/85 backdrop-blur-md"
     >
-      <div className="mx-auto flex h-full w-full max-w-[1160px] items-center justify-between px-5 sm:px-8">
+      <div className="mx-auto flex h-full w-full max-w-[1160px] items-center justify-between gap-4 px-5 sm:px-8">
         <a
           href={ROUTES.landing}
-          className="inline-flex items-center gap-2.5 text-[15px] font-semibold tracking-[-0.02em] text-[var(--lp-text)] whitespace-nowrap"
+          className="inline-flex shrink-0 items-center gap-2 text-[14px] font-semibold tracking-[-0.02em] text-[var(--lp-text)] whitespace-nowrap"
         >
-          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[var(--lp-border)]">
-            <HopperBadge className="h-8 w-8" />
+          <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-[6px] border border-[var(--lp-border)]">
+            <HopperBadge className="h-6 w-6" />
           </span>
           <span>Hopper</span>
         </a>
 
-        <nav aria-label="Primary" className="hidden md:flex items-center gap-7 text-sm">
+        <nav aria-label="Primary" className="hidden md:flex items-center gap-6 text-[13px]">
           {NAV_LINKS.map((link) => (
             <a
               key={link.href}
@@ -105,7 +106,7 @@ export function LandingNav() {
           ))}
         </nav>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2">
           <button
             ref={themeBtnRef}
             type="button"
@@ -113,7 +114,7 @@ export function LandingNav() {
             onClick={toggleTheme}
             aria-label="Toggle theme"
             aria-pressed={isDark}
-            className="hp-press inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--lp-border)] bg-[var(--lp-surface)] text-[var(--lp-text-secondary)] hover:border-[var(--lp-border-strong)] hover:text-[var(--lp-text)]"
+            className="hp-press inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--lp-text-secondary)] hover:bg-[var(--lp-elevated)] hover:text-[var(--lp-text)]"
           >
             <ClickPulseOverlay pulses={themePulses} onDone={removeThemePulse} />
             {isDark ? (
@@ -123,11 +124,11 @@ export function LandingNav() {
             )}
           </button>
 
-          <div className="hidden md:flex items-center gap-2.5">
+          <div className="hidden md:flex items-center gap-2">
             {isAuthenticated ? (
               <a
                 href={ROUTES.overview}
-                className="hp-press inline-flex h-9 items-center justify-center rounded-lg bg-[var(--lp-accent)] px-4 text-sm font-semibold text-[var(--lp-accent-fg)] hover:bg-[var(--lp-accent-hover)] whitespace-nowrap"
+                className="hp-press inline-flex h-8 items-center justify-center rounded-md bg-[var(--lp-accent)] px-3.5 text-[13px] font-medium text-[var(--lp-accent-fg)] hover:bg-[var(--lp-accent-hover)] whitespace-nowrap"
               >
                 Open Dashboard
               </a>
@@ -135,15 +136,15 @@ export function LandingNav() {
               <>
                 <a
                   href={ROUTES.login}
-                  className="hp-press inline-flex h-9 items-center justify-center rounded-lg px-3 py-2 text-sm font-medium text-[var(--lp-text-secondary)] hover:text-[var(--lp-text)] whitespace-nowrap"
+                  className="hp-press inline-flex h-8 items-center justify-center rounded-md px-2.5 text-[13px] font-medium text-[var(--lp-text-secondary)] hover:text-[var(--lp-text)] whitespace-nowrap"
                 >
                   Sign in
                 </a>
                 <a
                   href={ROUTES.login}
-                  className="hp-press inline-flex h-9 items-center justify-center rounded-lg bg-[var(--lp-accent)] px-4 text-sm font-semibold text-[var(--lp-accent-fg)] hover:bg-[var(--lp-accent-hover)] whitespace-nowrap"
+                  className="hp-press inline-flex h-8 items-center justify-center rounded-md bg-[var(--lp-accent)] px-3.5 text-[13px] font-medium text-[var(--lp-accent-fg)] hover:bg-[var(--lp-accent-hover)] whitespace-nowrap"
                 >
-                  Get Started
+                  Get started
                 </a>
               </>
             )}
@@ -156,7 +157,7 @@ export function LandingNav() {
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={menuOpen}
             aria-controls="mobile-menu"
-            className="hp-press inline-flex md:hidden h-9 w-9 items-center justify-center rounded-lg border border-[var(--lp-border)] bg-[var(--lp-surface)] text-[var(--lp-text)] hover:border-[var(--lp-border-strong)]"
+            className="hp-press inline-flex md:hidden h-8 w-8 items-center justify-center rounded-md border border-[var(--lp-border)] bg-[var(--lp-surface)] text-[var(--lp-text)] hover:border-[var(--lp-border-strong)]"
           >
             {menuOpen ? (
               <X className="h-4 w-4" aria-hidden="true" />
@@ -172,13 +173,13 @@ export function LandingNav() {
           id="mobile-menu"
           className="md:hidden border-b border-[var(--lp-border)] bg-[var(--lp-surface)] shadow-lg"
         >
-          <nav aria-label="Mobile" className="mx-auto w-full max-w-[1160px] px-5 py-4 space-y-1">
+          <nav aria-label="Mobile" className="mx-auto w-full max-w-[1160px] px-5 py-3 space-y-0.5">
             {NAV_LINKS.map((link) => (
               <a
                 key={link.href}
                 href={link.href}
                 onClick={() => setMenuOpen(false)}
-                className="block rounded-lg px-3 py-2.5 text-sm font-medium text-[var(--lp-text-secondary)] transition-colors hover:bg-[var(--lp-elevated)] hover:text-[var(--lp-text)]"
+                className="block rounded-md px-3 py-2.5 text-sm font-medium text-[var(--lp-text-secondary)] transition-colors hover:bg-[var(--lp-elevated)] hover:text-[var(--lp-text)]"
               >
                 {link.label}
               </a>
@@ -188,7 +189,7 @@ export function LandingNav() {
                 <a
                   href={ROUTES.overview}
                   onClick={() => setMenuOpen(false)}
-                  className="inline-flex h-10 w-full items-center justify-center rounded-lg bg-[var(--lp-accent)] px-4 text-sm font-semibold text-[var(--lp-accent-fg)] transition-colors hover:bg-[var(--lp-accent-hover)]"
+                  className="inline-flex h-10 w-full items-center justify-center rounded-md bg-[var(--lp-accent)] px-4 text-sm font-medium text-[var(--lp-accent-fg)] transition-colors hover:bg-[var(--lp-accent-hover)]"
                 >
                   Open Dashboard
                 </a>
@@ -197,16 +198,16 @@ export function LandingNav() {
                   <a
                     href={ROUTES.login}
                     onClick={() => setMenuOpen(false)}
-                    className="inline-flex h-10 w-full items-center justify-center rounded-lg border border-[var(--lp-border)] bg-[var(--lp-elevated)] px-4 text-sm font-medium text-[var(--lp-text)] transition-colors hover:border-[var(--lp-border-strong)]"
+                    className="inline-flex h-10 w-full items-center justify-center rounded-md border border-[var(--lp-border)] bg-[var(--lp-elevated)] px-4 text-sm font-medium text-[var(--lp-text)] transition-colors hover:border-[var(--lp-border-strong)]"
                   >
                     Sign in
                   </a>
                   <a
                     href={ROUTES.login}
                     onClick={() => setMenuOpen(false)}
-                    className="inline-flex h-10 w-full items-center justify-center rounded-lg bg-[var(--lp-accent)] px-4 text-sm font-semibold text-[var(--lp-accent-fg)] transition-colors hover:bg-[var(--lp-accent-hover)]"
+                    className="inline-flex h-10 w-full items-center justify-center rounded-md bg-[var(--lp-accent)] px-4 text-sm font-medium text-[var(--lp-accent-fg)] transition-colors hover:bg-[var(--lp-accent-hover)]"
                   >
-                    Get Started
+                    Get started
                   </a>
                 </>
               )}
