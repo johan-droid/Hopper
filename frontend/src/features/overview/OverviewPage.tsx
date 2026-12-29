@@ -25,11 +25,10 @@ import {
   Select,
   Skeleton,
 } from '../../components/ui/primitives';
-import { AreaChart, StackedBand } from '../../components/ui/Chart';
+import { DistributionBar, MultiSeriesLineChart } from '../../components/ui/Chart';
 import { DataTable } from '../../components/ui/DataTable';
 import { MotionStaggerGroup, MotionStaggerItem } from '../../components/ui/motion';
 import { SlidingPillGroup } from '../../components/ui/MotionPrimitives';
-import { bucketByDay } from '../../lib/filters';
 import { flakinessLabel, formatDuration, formatNumber, formatRelativeTime, shortSha } from '../../lib/format';
 import { parseEnumParam, patchSearchParams } from '../../lib/url-state';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
@@ -46,6 +45,7 @@ import { computeHealthSummary, splitByWindow } from './health';
 import {
   computeDelta,
   computeDiagnosedRate,
+  dailyOutcomeSeries,
   dailySeries,
   deriveDataState,
   meanFailureDuration,
@@ -225,13 +225,10 @@ const OverviewPage: React.FC = () => {
     failureQueries.some((query) => query.isError && query.isFetching) ||
     (diagnosesQuery.isError && diagnosesQuery.isFetching);
 
-  const windowBuckets = useMemo(() => {
-    const { recent, previous } = windowSplit;
-    return bucketByDay([...recent, ...previous]).map((bucket) => ({
-      label: bucket.date.slice(5),
-      value: bucket.count,
-    }));
-  }, [windowSplit]);
+  const outcomeSeries = useMemo(
+    () => dailyOutcomeSeries(failures, windowDays),
+    [failures, windowDays]
+  );
 
   const dayStrip = useMemo(() => dailySeries(failures, windowDays), [failures, windowDays]);
   const failureDelta = useMemo(
@@ -368,6 +365,34 @@ const OverviewPage: React.FC = () => {
         }
         actions={
           <>
+            <SlidingPillGroup
+              activeKey={String(windowDays)}
+              orientation="horizontal"
+              className="overflow-hidden rounded-md border border-hairline bg-inset/70 p-0.5"
+            >
+              <div role="group" aria-label="Time window" className="relative z-10 flex gap-0.5">
+                {WINDOWS.map((option) => (
+                  <button
+                    key={option.days}
+                    type="button"
+                    aria-pressed={windowDays === option.days}
+                    onClick={() =>
+                      setSearchParams(
+                        patchSearchParams(searchParams, { window: String(option.days) }, OVERVIEW_URL_DEFAULTS)
+                      )
+                    }
+                    className={
+                      'hp-press relative z-10 min-h-7 rounded-[4px] px-2.5 text-xs font-medium ' +
+                      (windowDays === option.days
+                        ? 'text-[var(--hp-accent-fg)]'
+                        : 'text-ink-secondary hover:text-ink')
+                    }
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </SlidingPillGroup>
             <Button
               size="sm"
               variant="ghost"
@@ -666,7 +691,7 @@ const OverviewPage: React.FC = () => {
             id="overview-repo-filter"
             value={repoFilter}
             onChange={(event) => setRepoFilter(event.target.value)}
-            className="h-8 w-full text-xs sm:w-48"
+            className="h-8 w-full text-xs sm:w-52"
           >
             <option value="all">All repositories</option>
             {repoFilterOptions.map((name) => (
@@ -675,32 +700,6 @@ const OverviewPage: React.FC = () => {
               </option>
             ))}
           </Select>
-          <label className="sr-only" htmlFor="overview-status-filter">
-            Filter failures by status
-          </label>
-          <Select
-            id="overview-status-filter"
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value as 'all' | 'failed' | 'passed')}
-            className="h-8 w-full text-xs sm:w-36"
-          >
-            <option value="all">All statuses</option>
-            <option value="failed">Failed</option>
-            <option value="passed">Passed</option>
-          </Select>
-          <button
-            type="button"
-            aria-pressed={flakyOnly}
-            onClick={() => setFlakyOnly((current) => !current)}
-            className={
-              'inline-flex min-h-8 items-center rounded-md border px-3 text-xs font-medium transition-colors duration-fast ease-standard ' +
-              (flakyOnly
-                ? 'border-action bg-action text-action-contrast'
-                : 'border-hairline bg-raised text-ink-secondary hover:bg-overlay hover:text-ink')
-            }
-          >
-            Flaky only
-          </button>
           {hasActiveFilters ? (
             <Button size="sm" variant="ghost" onClick={clearFilters}>
               Clear filters
@@ -861,45 +860,15 @@ const OverviewPage: React.FC = () => {
       </Card>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-12" data-tour="overview-trends">
-        <Card variant="elevated" className="lg:col-span-7">
+        <Card className="lg:col-span-8">
           <CardHeader
-            title={`Failure activity (${windowDays} days)`}
-            description={`Recorded workflow failures over the selected window. ${samplingNote}${
+            title={`CI failure trend (${windowDays} days)`}
+            description={`Daily UTC counts of failed vs exit-0 recorded events. ${samplingNote}${
               failureFeedPartial ? ' Some repository feeds are missing from this chart.' : ''
             }`}
-            actions={
-              <SlidingPillGroup
-                activeKey={String(windowDays)}
-                orientation="horizontal"
-                className="overflow-hidden rounded-md border border-hairline bg-inset/70 p-0.5"
-              >
-                <div role="group" aria-label="Time window" className="relative z-10 flex gap-0.5">
-                  {WINDOWS.map((option) => (
-                    <button
-                      key={option.days}
-                      type="button"
-                      aria-pressed={windowDays === option.days}
-                      onClick={() =>
-                        setSearchParams(
-                          patchSearchParams(searchParams, { window: String(option.days) }, OVERVIEW_URL_DEFAULTS)
-                        )
-                      }
-                      className={
-                        'hp-press relative z-10 min-h-7 rounded-[3px] px-3 text-xs font-medium ' +
-                        (windowDays === option.days
-                          ? 'text-[var(--hp-accent-fg)]'
-                          : 'text-ink-secondary hover:text-ink')
-                      }
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-              </SlidingPillGroup>
-            }
           />
           {loadingFeed ? (
-            <Skeleton className="mx-5 mb-5 h-40" />
+            <Skeleton className="mx-5 my-5 h-48" />
           ) : failureFeedUnavailable ? (
             <EmptyState
               title="Failure activity unavailable"
@@ -911,30 +880,40 @@ const OverviewPage: React.FC = () => {
               }
             />
           ) : (
-            <AreaChart
+            <MultiSeriesLineChart
               key={windowDays}
-              data={windowBuckets}
-              title={`Failures over the last ${windowDays} days`}
-              valueLabel="Failures"
-              tone={summary.verdict.tone === 'danger' ? 'danger' : 'accent'}
-              height={145}
+              data={outcomeSeries}
+              title={`CI failure trend over the last ${windowDays} days`}
+              height={196}
               className="page-enter"
-              emptyMessage="No failures were recorded in this window: the flat line you want."
+              emptyMessage="No workflow events were recorded in this window."
             />
           )}
         </Card>
 
-        <Card className="lg:col-span-5">
-          <CardHeader title="What is failing" description="Mix of error categories across stored diagnoses." />
+        <Card className="lg:col-span-4">
+          <CardHeader
+            title="Failure distribution"
+            description="Error categories across stored diagnoses."
+          />
           {diagnosesQuery.isLoading ? (
-            <Skeleton className="mx-5 mb-5 h-24" />
+            <Skeleton className="mx-5 my-5 h-36" />
           ) : (
-            <StackedBand
-              segments={diagnosesUnavailable ? [] : categorySegments}
+            <DistributionBar
+              items={
+                diagnosesUnavailable
+                  ? []
+                  : categorySegments.map((seg) => ({
+                      label: seg.label,
+                      value: seg.value,
+                      tone: seg.tone,
+                    }))
+              }
+              total={diagnosesUnavailable ? 0 : diagnoses.length}
               emptyMessage={
                 diagnosesUnavailable
-                  ? 'Diagnosis history could not be retrieved, so no category mix is shown.'
-                  : 'No diagnoses stored yet, so no mix can be derived.'
+                  ? 'Diagnosis history could not be retrieved, so no distribution is shown.'
+                  : 'No diagnoses stored yet, so no distribution can be derived.'
               }
             />
           )}

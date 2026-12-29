@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
-import { Sidebar } from './Sidebar';
-import { Topbar } from './Topbar';
+import { TopNavigation } from './TopNavigation';
 import { CommandPalette } from '../ui/CommandPalette';
 import { MotionPage } from '../ui/motion';
 import { OnboardingProvider } from '../../features/onboarding/OnboardingProvider';
@@ -13,21 +12,14 @@ import { QuickStartStrip } from './QuickStartStrip';
 import { AgeAttestationGate } from '../../features/auth/AgeAttestationGate';
 
 export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const location = useLocation();
 
   return (
     <OnboardingProvider>
-      {/*
-       * `isolate` makes this shell a stacking context, so the Layer 0 ambient
-       * environment can sit at -z-10: above the canvas fill it is painted on,
-       * below every piece of real content, and never intercepting a click.
-       */}
-      <div className="relative isolate flex min-h-screen bg-canvas text-ink">
+      <div className="relative isolate flex min-h-screen flex-col bg-canvas text-ink">
         <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
           <div className="absolute inset-0 hop-app-glow" />
-          <div className="absolute inset-x-0 top-0 h-[32rem] hop-app-grid" />
-          <div className="absolute inset-0 bg-radial-vignette opacity-60" />
+          <div className="absolute inset-x-0 top-0 h-[24rem] hop-app-grid opacity-50" />
         </div>
 
         <a
@@ -37,31 +29,29 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
           Skip to content
         </a>
 
-        <Sidebar mobileOpen={mobileNavOpen} onCloseMobile={() => setMobileNavOpen(false)} />
+        <TopNavigation />
 
-        <div className="flex min-w-0 flex-1 flex-col">
-          <Topbar onOpenMobileNav={() => setMobileNavOpen(true)} />
-          <main
-            id="main-content"
-            className="mx-auto w-full max-w-[1560px] flex-1 px-4 py-7 md:px-7 lg:px-9 lg:py-9"
-          >
-            <QuickStartStrip />
-            <MotionPage routeKey={location.pathname}>
-              {children ?? <Outlet />}
-            </MotionPage>
-          </main>
-          <footer className="mt-auto border-t border-hairline px-4 py-3.5 md:px-7 lg:px-9">
-            <div className="mx-auto flex w-full max-w-[1560px] flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
-              <span className="inline-flex items-center gap-2">
-                <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />
-                Hopper: CI failure diagnosis
-              </span>
-              <span className="text-ink-faint">
-                Signed webhooks · Scrubbed logs · SHA-256 signatures
-              </span>
-            </div>
-          </footer>
-        </div>
+        <main
+          id="main-content"
+          className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 md:px-6 lg:px-8 lg:py-8"
+        >
+          <QuickStartStrip />
+          <MotionPage routeKey={location.pathname}>
+            {children ?? <Outlet />}
+          </MotionPage>
+        </main>
+
+        <footer className="mt-auto border-t border-hairline px-4 py-3 md:px-6 lg:px-8">
+          <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
+            <span className="inline-flex items-center gap-2">
+              <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />
+              Hopper · CI failure diagnosis
+            </span>
+            <span className="font-mono text-[11px] text-ink-faint">
+              Signed webhooks · Scrubbed logs · SHA-256 signatures
+            </span>
+          </div>
+        </footer>
 
         <CommandPalette />
         <WelcomeModal />

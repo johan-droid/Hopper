@@ -265,3 +265,69 @@ export function meanFailureDuration(failures: WorkflowFailure[]): number | null 
   if (durations.length === 0) return null;
   return Math.round(durations.reduce((sum, value) => sum + value, 0) / durations.length);
 }
+
+export interface DailyOutcomePoint {
+  /** ISO calendar day (UTC), `YYYY-MM-DD`. */
+  date: string;
+  /** Short axis label, `MM-DD`. */
+  label: string;
+  /** Recorded events with non-zero exit code (or missing exit code). */
+  failed: number;
+  /** Recorded events with exit code 0. */
+  passed: number;
+  /** Total recorded events on this UTC day (`failed + passed`). */
+  total: number;
+  /**
+   * True when `failed >= 3` and `failed >= priorWindowMean * 2`.
+   * Explicit, deterministic rule — never marks small 0→1 blips as regressions.
+   */
+  isRegressionSpike: boolean;
+}
+
+/**
+ * Daily UTC outcome counts across the selected `days` window, oldest first.
+ * Uses only real recorded events; never fabricates or smooths counts.
+ */
+export function dailyOutcomeSeries(
+  failures: WorkflowFailure[],
+  days: number,
+  now: Date = new Date()
+): DailyOutcomePoint[] {
+  const todayStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const failedCounts = new Map<string, number>();
+  const passedCounts = new Map<string, number>();
+
+  for (const failure of failures) {
+    const at = new Date(failure.failedAt).getTime();
+    if (Number.isNaN(at)) continue;
+    const key = new Date(at).toISOString().slice(0, 10);
+    if (failure.exitCode === 0) {
+      passedCounts.set(key, (passedCounts.get(key) ?? 0) + 1);
+    } else {
+      failedCounts.set(key, (failedCounts.get(key) ?? 0) + 1);
+    }
+  }
+
+  const raw: Array<Omit<DailyOutcomePoint, 'isRegressionSpike'>> = [];
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    const date = new Date(todayStart - offset * DAY_MS).toISOString().slice(0, 10);
+    const failed = failedCounts.get(date) ?? 0;
+    const passed = passedCounts.get(date) ?? 0;
+    raw.push({
+      date,
+      label: date.slice(5),
+      failed,
+      passed,
+      total: failed + passed,
+    });
+  }
+
+  return raw.map((point, index) => {
+    const prior = raw.slice(0, index);
+    const priorMean =
+      prior.length > 0 ? prior.reduce((sum, item) => sum + item.failed, 0) / prior.length : 0;
+    const isRegressionSpike =
+      prior.length >= 3 && point.failed >= 3 && point.failed >= Math.max(priorMean * 2, 3);
+    return { ...point, isRegressionSpike };
+  });
+}

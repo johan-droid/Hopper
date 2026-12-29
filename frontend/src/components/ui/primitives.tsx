@@ -221,29 +221,26 @@ export const CardHeader: React.FC<{
 
 export const PageHeader: React.FC<{
   title: string;
-  /** Small editorial kicker, e.g. "Field notes / Overview". */
+  /** Small editorial kicker, e.g. "Workspace / Overview". */
   eyebrow?: string;
   description?: string;
   breadcrumbs?: React.ReactNode;
   actions?: React.ReactNode;
 }> = ({ title, eyebrow, description, breadcrumbs, actions }) => (
   <header className="mb-6 border-b border-hairline pb-4">
-    {breadcrumbs ? <div className="mb-2.5 text-xs text-ink-muted">{breadcrumbs}</div> : null}
+    {breadcrumbs ? <div className="mb-2 text-xs text-ink-muted">{breadcrumbs}</div> : null}
     {eyebrow ? (
-      <p className="mb-2 flex items-center gap-2 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-ink-muted">
-        <span aria-hidden className="inline-block h-1.5 w-1.5 bg-action" />
+      <p className="mb-1.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-ink-muted">
         {eyebrow}
       </p>
-    ) : (
-      <span aria-hidden className="mb-2 block h-1.5 w-6 bg-action" />
-    )}
-    <div className="flex flex-wrap items-start justify-between gap-3">
+    ) : null}
+    <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-[26px] font-semibold leading-[1.1] tracking-display text-ink sm:text-[32px]">
+        <h1 className="text-[24px] font-semibold leading-[1.15] tracking-display text-ink sm:text-[26px]">
           {title}
         </h1>
         {description ? (
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-secondary">
+          <p className="mt-1 max-w-2xl text-[13.5px] leading-relaxed text-ink-secondary">
             {description}
           </p>
         ) : null}

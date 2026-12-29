@@ -42,15 +42,6 @@ const TONE_TEXT: Record<Tone, string> = {
   info: 'text-info',
 };
 
-const RAIL: Record<Tone, string> = {
-  neutral: 'bg-ink-muted/60',
-  accent: 'brand-surface',
-  success: 'bg-success',
-  warning: 'bg-warning',
-  danger: 'bg-danger',
-  info: 'bg-info',
-};
-
 /* -------------------------------------------------------------------------- */
 /* CountUp                                                                    */
 /* -------------------------------------------------------------------------- */
@@ -149,7 +140,7 @@ export const Sparkline: React.FC<{
       <motion.path
         d={pathData}
         fill="none"
-        strokeWidth="1.5"
+        strokeWidth="1.25"
         strokeLinecap="round"
         strokeLinejoin="round"
         vectorEffect="non-scaling-stroke"
@@ -206,25 +197,24 @@ export const KpiTile: React.FC<{
 }> = ({ label, value, suffix, hint, tone = 'neutral', stagger = 0, delta, goodWhen, spark, testId, to }) => {
   const inner = (
     <>
-      <span aria-hidden className={cn('metric-rail', RAIL[tone])} />
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-ink-muted">{label}</span>
+        <span className="text-[12px] font-medium text-ink-muted">{label}</span>
         <div className="flex items-center gap-1.5">
           {to ? (
             <ArrowUpRight
-              className="h-3 w-3 text-ink-muted transition-[transform,color] duration-fast group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-accent"
+              className="h-3 w-3 text-ink-faint transition-[transform,color] duration-fast group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-ink"
               aria-hidden
             />
           ) : null}
           <StatusDot tone={tone} />
         </div>
       </div>
-      <p className="mt-2 font-mono text-[28px] font-semibold leading-none tracking-display text-ink tabular-nums">
+      <p className="mt-2.5 font-mono text-[26px] font-semibold leading-none tracking-display text-ink tabular-nums">
         {typeof value === 'number' ? <CountUp value={value} suffix={suffix} /> : value}
       </p>
       <div className="mt-2 min-h-5">{delta ? <DeltaChip delta={delta} goodWhen={goodWhen} /> : null}</div>
-      {spark ? <Sparkline values={spark} tone={tone === 'neutral' ? 'accent' : tone} className="mt-2" /> : null}
-      {hint ? <p className="mt-2 text-xs leading-snug text-ink-muted">{hint}</p> : null}
+      {spark ? <Sparkline values={spark} tone={tone === 'neutral' ? 'accent' : tone} className="mt-1.5" /> : null}
+      {hint ? <p className="mt-2 text-[11.5px] leading-snug text-ink-muted">{hint}</p> : null}
     </>
   );
 
@@ -373,30 +363,31 @@ export const HealthHero: React.FC<{
   return (
     <Card
       variant="focus"
-      className="hp-enter relative overflow-hidden"
+      className="hp-enter hop-depth-card relative overflow-hidden"
       data-testid="health-hero"
       data-state={loading ? 'loading' : dataState}
       data-tour="overview-health"
     >
-      <span aria-hidden className={cn('metric-rail', RAIL[tone])} />
       <div className="grid gap-6 p-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-0 lg:p-0">
         <div className="lg:p-6">
           <div className="flex items-center gap-2">
             <StatusDot tone={tone} pulse={!loading && !unavailable && tone === 'danger'} />
-            <p className="text-xs font-medium text-ink-muted">Workspace health</p>
+            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-ink-muted">
+              Workspace health
+            </p>
           </div>
-          <div className="mt-3 flex items-end gap-4">
+          <div className="mt-3 flex items-baseline gap-3">
             <p
               className={cn(
-                'text-[34px] font-semibold leading-none tracking-display sm:text-[40px]',
-                loading || unavailable ? 'text-ink-muted' : TONE_TEXT[tone]
+                'text-[30px] font-semibold leading-none tracking-display sm:text-[34px]',
+                loading || unavailable ? 'text-ink-muted' : 'text-ink'
               )}
             >
               {loading ? 'Reading signal…' : unavailable ? 'Unavailable' : summary.verdict.label}
             </p>
             {score !== null && !loading && !unavailable ? (
-              <p className="pb-1 font-mono text-sm tabular-nums text-ink-secondary">
-                <span className="text-lg font-semibold text-ink">
+              <p className="font-mono text-sm tabular-nums text-ink-muted">
+                <span className={cn('text-base font-semibold', TONE_TEXT[tone])}>
                   <CountUp value={score} />
                 </span>
                 /100
@@ -407,7 +398,7 @@ export const HealthHero: React.FC<{
           <div
             role="presentation"
             aria-hidden
-            className="mt-4 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-overlay ring-1 ring-inset ring-hairline"
+            className="mt-4 h-1 w-full max-w-sm overflow-hidden rounded-full bg-overlay"
           >
             {score !== null && !loading && !unavailable ? (
               <motion.div

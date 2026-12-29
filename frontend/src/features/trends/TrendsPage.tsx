@@ -20,9 +20,9 @@ import {
   Skeleton,
 } from '../../components/ui/primitives';
 import { ROUTES } from '../../lib/routes';
-import { BarChart, DistributionBar } from '../../components/ui/Chart';
-import { bucketByDay, countByCategory } from '../../lib/filters';
-import { selectReposForAggregate } from '../overview/dashboard-data';
+import { DistributionBar, MultiSeriesLineChart } from '../../components/ui/Chart';
+import { countByCategory } from '../../lib/filters';
+import { dailyOutcomeSeries, selectReposForAggregate } from '../overview/dashboard-data';
 import { formatNumber, formatPercent } from '../../lib/format';
 import { MotionStaggerGroup, MotionStaggerItem } from '../../components/ui/motion';
 import type { WorkflowFailure } from '../../api/schema';
@@ -65,8 +65,8 @@ const TrendsPage: React.FC = () => {
 
   const loading = repositoriesQuery.isLoading || failureQueries.some((query) => query.isLoading);
 
-  const daily = useMemo(
-    () => bucketByDay(failures).slice(-21).map((bucket) => ({ label: bucket.date.slice(5), value: bucket.count })),
+  const outcomeDaily = useMemo(
+    () => dailyOutcomeSeries(failures, 21),
     [failures]
   );
   const categories = useMemo(() => countByCategory(diagnoses), [diagnoses]);
@@ -319,13 +319,15 @@ const TrendsPage: React.FC = () => {
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Failures per day" description="Last 21 days with recorded failures." />
-          {loading ? <Skeleton className="mx-5 mb-5 h-36" /> : (
-            <BarChart
-              data={daily}
-              title="Failures per day"
-              valueLabel="Failures"
-              tone="danger"
+          <CardHeader
+            title="Daily failure & outcome trend"
+            description="21-day UTC series from sampled repositories. Spikes mark days ≥2× prior mean (min 3)."
+          />
+          {loading ? <Skeleton className="mx-5 mb-5 h-44" /> : (
+            <MultiSeriesLineChart
+              data={outcomeDaily}
+              title="Daily failure and outcome trend (21 days)"
+              height={176}
               emptyMessage="No failures recorded in the sampled repositories."
             />
           )}
