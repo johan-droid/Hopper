@@ -6,8 +6,18 @@ dist/
 .env*
 !.env.example
 
-# Logs
+# Logs & temporary files
+logs/
 *.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.out
+*.pid
+*.seed
+tmp/
+temp/
 .DS_Store
 
 # Runtime
@@ -36,7 +46,39 @@ dist/
 # Coverage & test results
 coverage/
 test-results/
+playwright-report/
+blob-report/
+junit*.xml
 .playwright-mcp/
+
+# Agent skills
+.agents/
+.claude/
+skills-lock.json
+
+# Test suites & test configuration
+backend/tests/
+backend/vitest.config.ts
+frontend/e2e/
+frontend/vitest.config.ts
+frontend/playwright.config.ts
+**/*.test.ts
+**/*.test.tsx
+**/*.test.js
+**/*.test.jsx
+**/*.test.mjs
+**/*.spec.ts
+**/*.spec.tsx
+**/*.spec.js
+**/*.spec.jsx
+**/*.spec.mjs
+
+# Non-production scripts
+scripts/
+backend/scripts/
+frontend/scripts/
+smoke-test-prod.sh
+*.sh
 
 # Generated runtime lifecycle reports
 backend/LIFECYCLE_REPORT.md

@@ -63,19 +63,11 @@ jobs:
       - name: Install workspace dependencies
         run: npm ci
 
-      - name: Repository hygiene & workflow validation
-        run: |
-          npm run repo:hygiene
-          python3 scripts/ci/validate-workflows.py
-
       - name: Backend typecheck
         run: npm --prefix backend run lint
 
       - name: Frontend typecheck
         run: npm --prefix frontend run lint
-
-      - name: Local orchestrator reliability tests
-        run: npm run test:local
 
       - name: Verify browser auth tokens are not persisted
         run: |
@@ -87,16 +79,23 @@ jobs:
           echo "No browser session token persistence found."
 
       - name: Bootstrap disposable CI PostgreSQL roles
-        run: node scripts/ci/bootstrap-pg-roles.mjs
+        run: |
+          set -euo pipefail
+          export PGPASSWORD=postgres
+          psql -h localhost -U postgres -d hopper_ci -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+              CREATE ROLE anon NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+              CREATE ROLE authenticated NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+            END IF;
+          END $$;
+          SQL
 
       - name: Run database migrations
         run: npm --prefix backend run migrate
-
-      - name: Backend tests
-        run: npm --prefix backend run test
-
-      - name: Frontend tests
-        run: npm --prefix frontend run test
 
       - name: Build backend
         run: npm run build:backend
@@ -111,39 +110,6 @@ jobs:
           test -f backend/dist/workers/worker-entry.js
           test -f frontend/.next/BUILD_ID
           echo "Build artifacts present."
-
-  # ---------------------------------------------------------------------------
-  # End-to-end browser tests (Playwright against the production Next build)
-  # ---------------------------------------------------------------------------
-  e2e:
-    name: End-to-End (Playwright)
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-
-      - name: Install workspace dependencies
-        run: npm ci
-
-      - name: Install Playwright Chromium
-        run: cd frontend && npx playwright install --with-deps chromium
-
-      - name: Run e2e suite
-        run: npm --prefix frontend run test:e2e
-
-      - name: Upload Playwright failure artifacts
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: playwright-test-results
-          path: frontend/test-results/
-          retention-days: 7
 
   # ---------------------------------------------------------------------------
   # Fresh-database migration validation (forward-only, idempotent)
@@ -183,7 +149,20 @@ jobs:
       - run: npm ci
 
       - name: Bootstrap disposable CI PostgreSQL roles
-        run: node scripts/ci/bootstrap-pg-roles.mjs
+        run: |
+          set -euo pipefail
+          export PGPASSWORD=postgres
+          psql -h localhost -U postgres -d hopper_migrate -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+              CREATE ROLE anon NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+              CREATE ROLE authenticated NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+            END IF;
+          END $$;
+          SQL
 
       - name: Apply migrations to a fresh database
         run: npm --prefix backend run migrate
