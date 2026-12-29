@@ -13,8 +13,17 @@
  * matrix-burst diagnosis lock.
  */
 
-import { WorkflowJobEventData, JobDiagnosticResult } from '../../queue/types.js';
-import { HopperEngine, CanonicalCIEvent, HopperEngineDependencies } from '../../engine/index.js';
+import {
+  WorkflowJobEventData,
+  JobDiagnosticResult,
+  buildWorkflowJobIdempotencyKey,
+} from '../../queue/types.js';
+import { CanonicalCIEvent, HopperEngineDependencies } from '../../engine/index.js';
+import {
+  BLACK_BOX_VERSION,
+  createBlackBox,
+  type CiEventBlackBoxOutput,
+} from '../../black-box/index.js';
 import { normalizeFailureLog } from '../../lib/parser/ci-log-pipeline.js';
 import {
   acquireDiagnosisLock,
@@ -42,7 +51,7 @@ export async function processWorkflowJob(
   deps: ProcessorDependencies = {},
   context: ProcessorContext = {}
 ): Promise<JobDiagnosticResult> {
-  const engine = new HopperEngine(deps);
+  const blackBox = createBlackBox({ ciEvent: { engineDeps: deps } });
 
   // Matrix Burst Lock: prevent parallel matrix failures sharing one fingerprint
   // from calling the LLM simultaneously. Contention is *deferred*, not failed.
@@ -113,10 +122,36 @@ export async function processWorkflowJob(
       timestamp: jobData.observedAt || new Date().toISOString(),
     };
 
-    const result = await engine.processEvent(canonicalEvent, {
+    const outcome = await blackBox.execute({
+      schemaVersion: BLACK_BOX_VERSION,
+      operation: 'ci_event',
+      correlationId: canonicalEvent.eventId,
+      idempotencyKey: buildWorkflowJobIdempotencyKey(jobData),
+      event: canonicalEvent,
       rawLog: jobData.rawLog,
       modifiedFiles: jobData.modifiedFiles,
     });
+
+    if (outcome.cause) {
+      throw outcome.cause;
+    }
+
+    const ciPayload = outcome.result.payload as CiEventBlackBoxOutput | undefined;
+    if (!ciPayload) {
+      throw new Error(outcome.result.error?.message || 'Black Box CI event execution failed without payload');
+    }
+
+    const result = {
+      status: ciPayload.engineStatus,
+      signatureHash: ciPayload.signatureHash,
+      flakinessScore: ciPayload.flakinessScore,
+      failureId: ciPayload.failureId,
+      reportId: ciPayload.reportId,
+      prComment: ciPayload.prComment,
+      reason: outcome.result.reason,
+      flakinessClassification: ciPayload.flakinessClassification,
+      deliveryWarnings: ciPayload.deliveryWarnings,
+    };
 
     if (result.status === 'diagnosed' && result.reportId && diagnosisLock) {
       await completeDiagnosisLock(diagnosisLock.key, diagnosisLock.token, result.reportId);

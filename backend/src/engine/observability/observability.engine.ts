@@ -7,12 +7,23 @@
  * - Enforces security scrubbing: NEVER logs passwords, JWTs, or full secrets.
  */
 
+import { scrubSecrets } from '../../lib/parser/secret-scrubber.js';
+
 export interface LogContext {
   correlationId?: string;
   orgId?: string;
   repoId?: string;
   jobId?: string | number;
   [key: string]: any;
+}
+
+const SENSITIVE_KEY_FRAGMENTS = ['secret', 'token', 'key', 'password', 'authorization', 'cookie'];
+const SAFE_KEY_ALLOWLIST = new Set(['idempotencykey', 'partitionkey', 'scopekey']);
+
+function isSensitiveKey(key: string): boolean {
+  const lower = key.toLowerCase();
+  if (SAFE_KEY_ALLOWLIST.has(lower)) return false;
+  return SENSITIVE_KEY_FRAGMENTS.some((s) => lower.includes(s));
 }
 
 export class ObservabilityEngine {
@@ -23,7 +34,7 @@ export class ObservabilityEngine {
       timestamp: new Date().toISOString(),
       service: this.serviceName,
       level,
-      message,
+      message: scrubSecrets(message),
       ...this.sanitizeContext(context),
     };
 
@@ -48,17 +59,30 @@ export class ObservabilityEngine {
     this.log('error', message, context);
   }
 
-  private sanitizeContext(context: LogContext): LogContext {
-    const sanitized = { ...context };
-    const sensitiveKeys = ['secret', 'token', 'key', 'password', 'authorization', 'cookie'];
-
-    for (const key of Object.keys(sanitized)) {
-      if (sensitiveKeys.some((s) => key.toLowerCase().includes(s))) {
-        sanitized[key] = '[REDACTED]';
-      }
+  private sanitizeValue(value: unknown, depth: number): unknown {
+    if (value === null || value === undefined) return value;
+    if (depth > 5) return '[TRUNCATED]';
+    if (typeof value === 'string') return scrubSecrets(value);
+    if (typeof value === 'number' || typeof value === 'boolean') return value;
+    if (Array.isArray(value)) {
+      return value.slice(0, 25).map((item) => this.sanitizeValue(item, depth + 1));
     }
+    if (typeof value === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const [key, val] of Object.entries(value as Record<string, unknown>).slice(0, 50)) {
+        if (isSensitiveKey(key)) {
+          out[key] = '[REDACTED]';
+        } else {
+          out[key] = this.sanitizeValue(val, depth + 1);
+        }
+      }
+      return out;
+    }
+    return scrubSecrets(String(value));
+  }
 
-    return sanitized;
+  private sanitizeContext(context: LogContext): LogContext {
+    return this.sanitizeValue(context, 0) as LogContext;
   }
 }
 

@@ -3,9 +3,7 @@
  */
 
 import { Router, Request, Response, NextFunction } from 'express';
-import { normalizeFailureLog } from '../../lib/parser/ci-log-pipeline.js';
-import { calculateFlakinessScore } from '../../lib/moat/flakiness-engine.js';
-import { synthesizeDiagnosis } from '../../lib/ai/diagnose.js';
+import { BLACK_BOX_VERSION, createBlackBox, type AdhocDiagnosisBlackBoxOutput } from '../../black-box/index.js';
 import { DiagnosticReportRepository } from '../../db/repositories/diagnostic-report.repository.js';
 import { WorkspaceRepository } from '../../db/repositories/workspace.repository.js';
 import { UserProfileRepository } from '../../db/repositories/user-profile.repository.js';
@@ -127,14 +125,10 @@ export function createDiagnoseRouter(
         ? modifiedFiles.filter((f): f is string => typeof f === 'string').slice(0, 50)
         : [];
 
-      const { sliced, fingerprint: signature } = normalizeFailureLog(rawLog, cleanJob, cleanStep);
-      const flakinessScore = calculateFlakinessScore({
-        sameShaRetryPasses: 0,
-        uniquePrsAffected: 1,
-        totalOccurrences: 1,
-        mainBranchOccurrences: 0,
-        cleanedSnippet: sliced.cleanedSnippet,
-      });
+      const requestId =
+        (res.getHeader('x-request-id') as string | undefined) ??
+        (req.headers['x-request-id'] as string | undefined) ??
+        null;
 
       // Resolve the caller's active tenant so AI budget reservations are scoped
       // to the organization, not the shared global ledger.
@@ -156,54 +150,54 @@ export function createDiagnoseRouter(
       }
 
       const startedAt = Date.now();
-      const diagnosis = await synthesizeDiagnosis({
-        organizationId,
-        workflowName: 'Adhoc Diagnostic',
+      const blackBox = createBlackBox();
+      const outcome = await blackBox.execute({
+        schemaVersion: BLACK_BOX_VERSION,
+        operation: 'adhoc_diagnosis',
+        correlationId: requestId || `adhoc-${startedAt}`,
+        rawLog,
         jobName: cleanJob,
         stepName: cleanStep,
-        exitCode: sliced.detectedExitCode,
-        commitSha: '0000000000000000000000000000000000000000',
         modifiedFiles: cleanFiles,
-        historicalStats: {
-          totalOccurrences: 1,
-          uniquePrsAffected: 1,
-          sameShaRetryPasses: 0,
-          computedFlakinessScore: flakinessScore,
-        },
-        slicedLogSnippet: sliced.cleanedSnippet,
+        organizationId,
+        workflowName: 'Adhoc Diagnostic',
+        commitSha: '0000000000000000000000000000000000000000',
       });
+
+      if (outcome.cause) {
+        throw outcome.cause;
+      }
+      if (outcome.result.status === 'failed' || !outcome.result.payload) {
+        throw ApiError.internal(outcome.result.error?.message || 'Ad-hoc diagnosis failed');
+      }
+
+      const adhoc = outcome.result.payload as AdhocDiagnosisBlackBoxOutput;
+      const { diagnosis, flakinessScore, detectedFramework, detectedExitCode, signatureHash, isFallback } = adhoc;
 
       await recordTelemetryEvent({
         workspaceId: telemetryWorkspaceId,
         eventName: 'diagnosis.adhoc_executed',
         category: 'ai',
-        status: diagnosis.telemetry?.isFallback ? 'fallback' : 'ok',
+        status: isFallback ? 'fallback' : 'ok',
         durationMs: Date.now() - startedAt,
         requestId: req.headers['x-request-id'] as string | undefined,
         attributes: {
-          framework: sliced.detectedFramework,
+          framework: detectedFramework,
           provider: diagnosis.telemetry?.provider || 'unknown',
-          isFallback: Boolean(diagnosis.telemetry?.isFallback),
+          isFallback,
         },
       });
 
-      const isFallback =
-        diagnosis.telemetry?.isFallback === true ||
-        diagnosis.telemetry?.provider === 'deterministic';
-      const requestId =
-        (res.getHeader('x-request-id') as string | undefined) ??
-        (req.headers['x-request-id'] as string | undefined) ??
-        null;
       return res.json({
         requestId,
-        source: isFallback ? 'fallback' : 'ai',
+        source: adhoc.source,
         rootCause: diagnosis.root_cause_clues,
         confidence: diagnosis.confidence,
         evidence: diagnosis.relevant_log_lines,
         suggestedFix: diagnosis.suggested_next_check,
-        signatureHash: signature.signatureHash,
-        detectedFramework: sliced.detectedFramework,
-        detectedExitCode: sliced.detectedExitCode,
+        signatureHash,
+        detectedFramework,
+        detectedExitCode,
         flakinessScore,
         provider: diagnosis.telemetry?.provider,
         isFallback,

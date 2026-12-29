@@ -19,3 +19,4 @@ export * from './queue/index.js';
 export * from './workers/index.js';
 export * from './server/index.js';
 export * from './engine/index.js';
+export * from './black-box/index.js';
