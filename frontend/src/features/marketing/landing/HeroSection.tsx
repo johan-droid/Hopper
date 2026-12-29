@@ -2,6 +2,7 @@
 
 import { ArrowRight, GitBranch, Hash, History } from 'lucide-react';
 import { ROUTES } from '../../../lib/routes';
+import { useAuthModalStore } from '../../auth/hooks/useAuthModal';
 import { useSession } from '../../auth/useSession';
 import { InteractiveInspectorPreview } from './InteractiveInspectorPreview';
 
@@ -104,6 +105,7 @@ function HeroIncidentCard() {
 
 export function HeroSection() {
   const { isAuthenticated } = useSession();
+  const openAuthModal = useAuthModalStore((state) => state.openModal);
 
   return (
     <section
@@ -137,6 +139,18 @@ export function HeroSection() {
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <a
                 href={isAuthenticated ? ROUTES.overview : ROUTES.login}
+                onClick={
+                  isAuthenticated
+                    ? undefined
+                    : (e) => {
+                        e.preventDefault();
+                        openAuthModal({
+                          mode: 'signup',
+                          destination: ROUTES.overview,
+                          openerEl: e.currentTarget,
+                        });
+                      }
+                }
                 className="hp-press inline-flex h-10 items-center gap-2 rounded-lg bg-[var(--lp-accent)] px-5 text-sm font-medium text-[var(--lp-accent-fg)] hover:bg-[var(--lp-accent-hover)]"
               >
                 <span>{isAuthenticated ? 'Open Dashboard' : 'Get started'}</span>
