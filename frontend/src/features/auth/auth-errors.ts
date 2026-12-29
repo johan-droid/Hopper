@@ -23,7 +23,7 @@ export function describeAuthError(input: AuthErrorInput): string {
     return 'GitHub did not return a verified email address, so Hopper could not safely link this account. Verify your email on GitHub and sign in again with GitHub.';
   }
   if (code === 'ACCESS_DENIED' || code === 'access_denied') {
-    return 'GitHub authorization was cancelled. Click "Continue with GitHub" to retry.';
+    return 'GitHub authorization was cancelled. Click "Sign in with GitHub" to retry.';
   }
   if (code === 'INVALID_STATE' || code === 'OAUTH_STATE_MISMATCH') {
     return 'The GitHub sign-in link expired or was opened in another tab. Return to the sign-in page and try again.';

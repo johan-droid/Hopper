@@ -2,12 +2,10 @@
 
 import { HopperBadge } from '../brand';
 import { ROUTES } from '../../../lib/routes';
-import { useAuthModalStore } from '../../auth/hooks/useAuthModal';
 import { useSession } from '../../auth/useSession';
 
 export function LandingFooter() {
   const { isAuthenticated } = useSession();
-  const openAuthModal = useAuthModalStore((state) => state.openModal);
 
   return (
     <footer className="border-t border-[var(--lp-border)] py-12">
@@ -52,18 +50,6 @@ export function LandingFooter() {
                 <li>
                   <a
                     href={isAuthenticated ? ROUTES.overview : ROUTES.login}
-                    onClick={
-                      isAuthenticated
-                        ? undefined
-                        : (e) => {
-                            e.preventDefault();
-                            openAuthModal({
-                              mode: 'signin',
-                              destination: ROUTES.overview,
-                              openerEl: e.currentTarget,
-                            });
-                          }
-                    }
                     className="transition-colors hover:text-[var(--lp-text)]"
                   >
                     {isAuthenticated ? 'Dashboard' : 'Sign in'}
@@ -90,18 +76,10 @@ export function LandingFooter() {
                 </li>
                 <li>
                   <a
-                    href={isAuthenticated ? ROUTES.investigations : ROUTES.login}
-                    onClick={
+                    href={
                       isAuthenticated
-                        ? undefined
-                        : (e) => {
-                            e.preventDefault();
-                            openAuthModal({
-                              mode: 'signin',
-                              destination: ROUTES.investigations,
-                              openerEl: e.currentTarget,
-                            });
-                          }
+                        ? ROUTES.investigations
+                        : `${ROUTES.login}?redirect=${encodeURIComponent(ROUTES.investigations)}`
                     }
                     className="transition-colors hover:text-[var(--lp-text)]"
                   >

@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { ArrowLeft, ArrowRight, Github, RefreshCw, Terminal } from 'lucide-react';
+import { ArrowLeft, Github, RefreshCw, Terminal } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { HopperBadge } from '../marketing/brand';
 import { ThemeToggle } from '../marketing/ThemeToggle';
 import { TactileButton } from '../../components/ui/MotionPrimitives';
+import { AccessSummary } from './components/AccessSummary';
 import {
   initiateGitHubOAuth,
   retrySignOut,
@@ -16,28 +17,23 @@ import {
 } from './useSession';
 import { describeAuthError, describeOAuthCallbackError } from './auth-errors';
 import { useResolvedTheme } from '../../lib/theme';
-import { AuthPipelinePreview } from './AuthPipelinePreview';
 
 const COPY = {
   signin: {
-    headline: 'Sign in to Hopper.',
-    sentence: 'Diagnose red CI builds in seconds.',
-    cta: 'Continue with GitHub',
+    headline: 'Welcome to Hopper',
+    sentence: 'Understand your CI failures. Fix what matters.',
+    cta: 'Sign in with GitHub',
     busyCta: 'Redirecting to GitHub…',
-    exchangingCta: 'Finishing sign-in…',
+    exchangingCta: 'Completing sign-in…',
     successCta: 'Signed in',
-    footnote:
-      'Identity authentication only (read:user, user:email). Repository access is granted separately via GitHub App installation. Not intended for children under 13; by continuing, you confirm you are 13+.',
   },
   signup: {
-    headline: 'Create your Hopper account.',
-    sentence: 'Diagnose red CI builds in seconds.',
-    cta: 'Continue with GitHub',
+    headline: 'Create your Hopper account',
+    sentence: 'Understand your CI failures. Fix what matters.',
+    cta: 'Sign in with GitHub',
     busyCta: 'Redirecting to GitHub…',
-    exchangingCta: 'Finishing sign-up…',
+    exchangingCta: 'Completing sign-in…',
     successCta: 'Signed in',
-    footnote:
-      'Identity authentication only (read:user, user:email). Repository access is granted separately via GitHub App installation. This product is not intended for children under 13. By signing up, you confirm you are 13+.',
   },
 } as const;
 
@@ -78,7 +74,7 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
       if (!result.serverRevoked) {
         setError(
           result.message ??
-          'Server-side session revocation still could not be confirmed. Retry again.'
+            'Server-side session revocation still could not be confirmed. Retry again.'
         );
       } else {
         setError(null);
@@ -104,8 +100,9 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
 
     setPhase('exchanging');
     setError(null);
-    const callbackUrl = `/api/auth/github/callback?code=${encodeURIComponent(code)}${params.get('state') ? `&state=${encodeURIComponent(params.get('state') as string)}` : ''
-      }`;
+    const callbackUrl = `/api/auth/github/callback?code=${encodeURIComponent(code)}${
+      params.get('state') ? `&state=${encodeURIComponent(params.get('state') as string)}` : ''
+    }`;
 
     fetch(callbackUrl, { headers: { Accept: 'application/json' } })
       .then(async (res) => {
@@ -166,77 +163,77 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
 
   return (
     <div
-      className="grid min-h-screen w-full grid-cols-1 overflow-x-clip bg-[var(--hp-bg)] text-[var(--hp-text)] antialiased lg:grid-cols-12"
+      className="relative flex min-h-screen w-full flex-col overflow-x-clip bg-[var(--hp-bg)] text-[var(--hp-text)] antialiased"
       data-theme={resolvedTheme}
       data-auth-state={phase}
     >
-      {/* LEFT STAGE */}
-      <div className="flex min-h-screen flex-col justify-between bg-[var(--hp-bg)] px-5 py-6 sm:px-8 lg:col-span-5 lg:border-r lg:border-[var(--hp-border)] lg:px-10">
-        {/* Top bar */}
-        <header className="flex items-center justify-between gap-3">
-          <Link
-            href="/"
-            className="hp-press inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium text-[var(--hp-text-secondary)] hover:bg-[var(--hp-elevated)] hover:text-[var(--hp-text)] whitespace-nowrap"
-          >
-            <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Back to Hopper</span>
-          </Link>
-          <ThemeToggle />
-        </header>
+      <div aria-hidden="true" className="hp-auth-dots pointer-events-none absolute inset-0 opacity-60" />
 
-        {/* Center Auth Form */}
-        <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-10">
-          <div className="hp-enter" style={stagger(0)}>
-            <span className="inline-flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] shadow-sm">
-              <HopperBadge className="h-9 w-9" />
+      <header className="relative z-10 mx-auto flex w-full max-w-[1160px] items-center justify-between gap-3 px-5 py-5 sm:px-8">
+        <Link
+          href="/"
+          className="hp-press inline-flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] font-medium text-[var(--hp-text-secondary)] hover:bg-[var(--hp-elevated)] hover:text-[var(--hp-text)] whitespace-nowrap"
+        >
+          <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Back to Hopper</span>
+        </Link>
+        <ThemeToggle />
+      </header>
+
+      <main className="relative z-10 mx-auto flex w-full max-w-[400px] flex-1 flex-col items-center justify-center px-5 py-10 sm:px-6">
+        <div className="hp-enter flex flex-col items-center text-center" style={stagger(0)}>
+          <div className="inline-flex items-center gap-2">
+            <span className="inline-flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)]">
+              <HopperBadge className="h-6 w-6" />
+            </span>
+            <span className="text-[13px] font-semibold tracking-[0.06em] uppercase text-[var(--hp-text-secondary)]">
+              Hopper
             </span>
           </div>
 
-          <h1
-            className="hp-enter mt-5 text-3xl font-semibold tracking-[-0.03em] text-[var(--hp-text)]"
-            style={stagger(1)}
-          >
+          <h1 className="mt-6 text-[26px] font-semibold tracking-[-0.03em] leading-[1.15] text-[var(--hp-text)]">
             {copy.headline}
           </h1>
 
-          <p
-            className="hp-enter mt-2 text-sm leading-relaxed text-[var(--hp-text-secondary)]"
-            style={stagger(2)}
-          >
+          <p className="mt-2 max-w-[40ch] text-balance text-[14px] leading-[1.55] text-[var(--hp-text-secondary)]">
             {copy.sentence}
           </p>
+        </div>
+
+        <div
+          className="hp-enter mt-7 w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-6 shadow-sm"
+          style={stagger(1)}
+        >
+          <AccessSummary />
 
           {mode === 'signup' ? (
-            <div className="hp-enter mt-5" style={stagger(2)}>
-              <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2.5 text-xs text-[var(--hp-text-secondary)]">
-                <input
-                  type="checkbox"
-                  checked={ageVerified}
-                  onChange={(e) => setAgeVerified(e.target.checked)}
-                  className="h-4 w-4 rounded border-[var(--hp-border-strong)] accent-[var(--hp-accent)]"
-                />
-                <span>I am 13 years of age or older</span>
-              </label>
-            </div>
+            <label className="mt-5 flex cursor-pointer items-center gap-2.5 border-t border-[var(--hp-border)] pt-4 text-xs text-[var(--hp-text-secondary)]">
+              <input
+                type="checkbox"
+                checked={ageVerified}
+                onChange={(e) => setAgeVerified(e.target.checked)}
+                className="h-4 w-4 rounded border-[var(--hp-border-strong)] accent-[var(--hp-accent)]"
+              />
+              <span>I am 13 years of age or older</span>
+            </label>
           ) : null}
 
           {pendingSignOutRetry ? (
             <div
               role="status"
               aria-live="polite"
-              className="hp-alert-enter mt-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
+              className="hp-alert-enter mt-5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-3 text-xs leading-relaxed text-amber-800 dark:text-amber-200"
             >
               <p className="font-semibold">Finish signing out</p>
-              <p className="mt-1 text-xs leading-relaxed">
-                Your local session is cleared. Hopper could not confirm that the server session was
-                revoked.
+              <p className="mt-1">
+                Your local session is cleared, but server revocation could not be confirmed.
               </p>
               <TactileButton
                 type="button"
                 loading={retryBusy}
                 leadingIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
                 onClick={() => void handleRetrySignOut()}
-                className="mt-3 h-8 rounded-lg border border-amber-500/40 bg-[var(--hp-surface)] px-3 text-xs font-medium text-[var(--hp-text)] hover:border-amber-500/60"
+                className="mt-2.5 h-8 rounded-md border border-amber-500/40 bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:border-amber-500/60"
               >
                 {retryBusy ? 'Retrying…' : 'Retry Sign Out'}
               </TactileButton>
@@ -247,13 +244,13 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
             <p
               key={error}
               role="alert"
-              className="hp-alert-enter mt-6 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs leading-relaxed text-rose-700 dark:text-rose-200"
+              className="hp-alert-enter mt-5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-rose-700 dark:text-rose-200"
             >
               {error}
             </p>
           ) : null}
 
-          <div className="hp-enter mt-6" style={stagger(3)}>
+          <div className="mt-5">
             <TactileButton
               type="button"
               loading={busy}
@@ -261,94 +258,68 @@ export function AuthScreen({ mode }: { mode: 'signin' | 'signup' }) {
               leadingIcon={<Github className="h-4 w-4 shrink-0" aria-hidden="true" />}
               onClick={() => void handleSignIn()}
               disabled={busy || (mode === 'signup' && !ageVerified)}
-              className="group h-11 w-full rounded-xl bg-[var(--hp-accent)] px-5 text-sm font-semibold text-[var(--hp-accent-fg)] hover:bg-[var(--hp-accent-hover)]"
+              className="h-10 w-full rounded-lg bg-[var(--hp-accent)] px-4 text-[13.5px] font-medium text-[var(--hp-accent-fg)] hover:bg-[var(--hp-accent-hover)]"
             >
               <span>{label}</span>
-              {!busy ? (
-                <ArrowRight
-                  className="h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-1"
-                  aria-hidden="true"
-                />
-              ) : null}
             </TactileButton>
           </div>
+        </div>
 
-          <div
-            className="hp-enter mt-6 border-t border-[var(--hp-border)] pt-5 text-center"
-            style={stagger(4)}
+        <div className="hp-enter mt-5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-[var(--hp-text-muted)]" style={stagger(2)}>
+          <Link
+            href={mode === 'signin' ? '/signup' : '/login'}
+            className="transition-colors hover:text-[var(--hp-text)]"
           >
-            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--hp-text-muted)]">
-              — Zero setup required to test —
-            </p>
-            <p className="mt-2 text-xs leading-relaxed text-[var(--hp-text-secondary)]">
-              Your personal workspace provisions automatically on first sign-in.
-            </p>
-            <p className="mt-3 text-xs leading-relaxed text-[var(--hp-text-muted)]">
-              {copy.footnote}
-            </p>
-          </div>
+            {mode === 'signin' ? 'Need an account?' : 'Already have an account?'}
+          </Link>
+          <span aria-hidden="true">·</span>
+          <Link href="/dmca" className="transition-colors hover:text-[var(--hp-text)]">
+            DMCA &amp; Copyright
+          </Link>
+        </div>
 
-          <div className="hp-enter mt-5 text-center" style={stagger(4)}>
-            <Link
-              href={mode === 'signin' ? '/signup' : '/login'}
-              className="text-xs font-medium text-[var(--hp-text-secondary)] underline decoration-[var(--hp-border-strong)] underline-offset-4 transition-colors hover:text-[var(--hp-text)]"
+        {isDev ? (
+          <div className="mt-6 w-full border-t border-[var(--hp-border)] pt-4">
+            <button
+              type="button"
+              aria-expanded={devOpen}
+              onClick={() => setDevOpen((prev) => !prev)}
+              className="hp-press inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2 text-xs font-medium text-[var(--hp-text-muted)] hover:text-[var(--hp-text)]"
             >
-              {mode === 'signin' ? 'Need an account?' : 'Already have an account?'}
-            </Link>
-          </div>
-
-          {isDev ? (
-            <div className="mt-6 border-t border-[var(--hp-border)] pt-4">
-              <button
-                type="button"
-                aria-expanded={devOpen}
-                onClick={() => setDevOpen((prev) => !prev)}
-                className="hp-press inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2 text-xs font-medium text-[var(--hp-text-muted)] hover:text-[var(--hp-text)]"
-              >
-                <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Development sign-in</span>
-              </button>
-              <div className="hp-collapse" data-collapsed={!devOpen}>
-                <div>
-                  <form onSubmit={handleDevLogin} className="mt-3 flex gap-2">
-                    <label htmlFor="dev-login-input" className="sr-only">
-                      Development username
-                    </label>
-                    <input
-                      id="dev-login-input"
-                      type="text"
-                      value={devLogin}
-                      onChange={(e) => setDevLogin(e.target.value)}
-                      className="h-9 flex-1 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 font-mono text-xs text-[var(--hp-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hp-accent)]"
-                      placeholder="dev-user"
-                    />
-                    <TactileButton
-                      type="submit"
-                      loading={devBusy}
-                      className="h-9 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-elevated)] px-3 text-xs font-medium text-[var(--hp-text)]"
-                    >
-                      Sign in
-                    </TactileButton>
-                  </form>
-                </div>
+              <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Development sign-in</span>
+            </button>
+            <div className="hp-collapse" data-collapsed={!devOpen}>
+              <div>
+                <form onSubmit={handleDevLogin} className="mt-3 flex gap-2">
+                  <label htmlFor="dev-login-input" className="sr-only">
+                    Development username
+                  </label>
+                  <input
+                    id="dev-login-input"
+                    type="text"
+                    value={devLogin}
+                    onChange={(e) => setDevLogin(e.target.value)}
+                    className="h-9 flex-1 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 font-mono text-xs text-[var(--hp-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hp-accent)]"
+                    placeholder="dev-user"
+                  />
+                  <TactileButton
+                    type="submit"
+                    loading={devBusy}
+                    className="h-9 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-elevated)] px-3 text-xs font-medium text-[var(--hp-text)]"
+                  >
+                    Sign in
+                  </TactileButton>
+                </form>
               </div>
             </div>
-          ) : null}
-        </main>
+          </div>
+        ) : null}
+      </main>
 
-        <footer className="text-center text-xs text-[var(--hp-text-muted)] lg:text-left">
-          Hopper CI/CD failure diagnosis · Apache-2.0
-        </footer>
-      </div>
-
-      {/* RIGHT STAGE (Desktop) */}
-      <aside
-        aria-label="Hopper pipeline overview"
-        className="relative hidden overflow-hidden bg-[var(--hp-surface)] px-10 py-12 lg:col-span-7 lg:flex lg:items-center lg:justify-center"
-      >
-        <div aria-hidden="true" className="hp-auth-dots pointer-events-none absolute inset-0" />
-        <AuthPipelinePreview />
-      </aside>
+      <footer className="relative z-10 py-5 text-center text-[11.5px] text-[var(--hp-text-muted)]">
+        GitHub handles authorization · Apache-2.0
+      </footer>
     </div>
   );
 }

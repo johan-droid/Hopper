@@ -8,7 +8,6 @@ import { HopperBadge } from '../brand';
 import { ROUTES } from '../../../lib/routes';
 import { useResolvedTheme } from '../../../lib/theme';
 import { useUiStore } from '../../../store/useAppStore';
-import { useAuthModalStore } from '../../auth/hooks/useAuthModal';
 import { useSession } from '../../auth/useSession';
 
 const NAV_LINKS = [
@@ -24,7 +23,6 @@ export function LandingNav() {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const themeBtnRef = useRef<HTMLButtonElement>(null);
   const { isAuthenticated } = useSession();
-  const openAuthModal = useAuthModalStore((state) => state.openModal);
   const setTheme = useUiStore((state) => state.setTheme);
   const resolvedTheme = useResolvedTheme();
   const isDark = resolvedTheme === 'dark';
@@ -138,20 +136,12 @@ export function LandingNav() {
               <>
                 <a
                   href={ROUTES.login}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    openAuthModal({ mode: 'signin', destination: ROUTES.overview, openerEl: e.currentTarget });
-                  }}
                   className="hp-press inline-flex h-8 items-center justify-center rounded-md px-2.5 text-[13px] font-medium text-[var(--lp-text-secondary)] hover:text-[var(--lp-text)] whitespace-nowrap"
                 >
                   Sign in
                 </a>
                 <a
                   href={ROUTES.signup}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    openAuthModal({ mode: 'signup', destination: ROUTES.overview, openerEl: e.currentTarget });
-                  }}
                   className="hp-press inline-flex h-8 items-center justify-center rounded-md bg-[var(--lp-accent)] px-3.5 text-[13px] font-medium text-[var(--lp-accent-fg)] hover:bg-[var(--lp-accent-hover)] whitespace-nowrap"
                 >
                   Get started
@@ -207,22 +197,14 @@ export function LandingNav() {
                 <>
                   <a
                     href={ROUTES.login}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setMenuOpen(false);
-                      openAuthModal({ mode: 'signin', destination: ROUTES.overview, openerEl: triggerRef.current });
-                    }}
+                    onClick={() => setMenuOpen(false)}
                     className="inline-flex h-10 w-full items-center justify-center rounded-md border border-[var(--lp-border)] bg-[var(--lp-elevated)] px-4 text-sm font-medium text-[var(--lp-text)] transition-colors hover:border-[var(--lp-border-strong)]"
                   >
                     Sign in
                   </a>
                   <a
                     href={ROUTES.signup}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setMenuOpen(false);
-                      openAuthModal({ mode: 'signup', destination: ROUTES.overview, openerEl: triggerRef.current });
-                    }}
+                    onClick={() => setMenuOpen(false)}
                     className="inline-flex h-10 w-full items-center justify-center rounded-md bg-[var(--lp-accent)] px-4 text-sm font-medium text-[var(--lp-accent-fg)] transition-colors hover:bg-[var(--lp-accent-hover)]"
                   >
                     Get started
